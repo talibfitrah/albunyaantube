@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.text.method.LinkMovementMethod
+import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuInflater
@@ -24,7 +25,11 @@ import androidx.annotation.OptIn
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.activity.addCallback
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -439,6 +444,38 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.appBarLayout.followDpadFocus(header = binding.collapsingToolbar, content = binding.playerScrollView)
         view.post { binding.playerView.takeDpadFocusFrom(view) }
         view.keepDpadFocusOn(binding.playerView)
+        // Remote: Back leaves fullscreen first instead of closing the player (touch keeps its current Back). Bound to
+        // the activity so it stays above MainActivity's fallback after a stop/start (see leaveAppOnBack); removed with
+        // the view.
+        val host = requireActivity()
+        val fullscreenBack = host.onBackPressedDispatcher.addCallback(host) {
+            if (isFullscreen && !view.isInTouchMode) return@addCallback toggleFullscreen()
+            isEnabled = false
+            host.onBackPressedDispatcher.onBackPressed()
+            isEnabled = true
+        }
+        viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = fullscreenBack.remove()
+        })
+        // Remote: Up from the progress bar goes to Play and Up from the centre controls (previous, rewind, play,
+        // forward, next) to Fullscreen in the top bar, not to the nav rail; Down comes back. The top bar sits outside
+        // PlayerView, so moving in it must also restart the controls' auto-hide timer or they vanish mid-way.
+        binding.playerView.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+            ?.nextFocusUpId = androidx.media3.ui.R.id.exo_play_pause
+        binding.playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_center_controls)
+            ?.children?.forEach { it.nextFocusUpId = R.id.fullscreenButton }
+        listOf(
+            binding.minimizeButton, binding.audioLanguageButton, binding.subtitleButton,
+            binding.qualityButton, binding.fullscreenButton, binding.castButton,
+        ).forEach { button ->
+            button.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) binding.playerView.showController() }
+            // Over the error or recovery panel, Down falls through to its Retry instead of the Play behind it.
+            button.setOnKeyListener { _, keyCode, event ->
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN &&
+                    !binding.playerErrorOverlay.isVisible && !binding.playerRecoveryOverlay.isVisible &&
+                    binding.playerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() == true
+            }
+        }
 
         // FIT is the safe default until AspectPolicy computes from actual video dimensions.
         fullscreenResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -864,6 +901,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // first made the restore set the shell root background to null, which revives
         // the white dead-band behind the transparent system nav. restoreShellRootView()
         // clears the field itself once it has restored.
+        val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
         pendingFullscreenExit = false
         pendingExitSafetyRunnable?.let { binding?.root?.removeCallbacks(it) }
         pendingExitSafetyRunnable = null
@@ -902,7 +940,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         // CRITICAL: If leaving while in fullscreen, restore system bars and bottom nav
         // This prevents the fullscreen state from "leaking" to other screens
-        if (isFullscreen) {
+        if (leavingFullscreen) {
             restoreSystemUiOnExit()
         }
         // Unconditionally restore shell root — guards against edge case where
@@ -1282,8 +1320,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
                         binding?.playerView?.postDelayed({
                             val currentBinding = binding ?: return@postDelayed
-                            if (player.isPlaying) {
-                                val pv = currentBinding.playerView
+                            val pv = currentBinding.playerView
+                            // A remote user moving through the controls keeps them; Media3's own timeout hides them.
+                            val remoteInControls = !pv.isInTouchMode &&
+                                (currentBinding.playerOverlayControls.hasFocus() || (pv.hasFocus() && !pv.isFocused))
+                            if (player.isPlaying && !remoteInControls) {
                                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "Auto-hiding controls: BEFORE - resizeMode=${pv.resizeMode}, " +
                                     "width=${pv.width}, height=${pv.height}")
                                 currentBinding.playerView.hideController()
@@ -3555,7 +3596,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // so on a tablet the requests below are no-ops and NO onConfigurationChanged will
         // arrive. Both branches park state waiting for that callback, so they have to
         // settle inline instead. See OrientationPolicy.
-        val orientationRequestHonored = OrientationPolicy.honorsRequestedOrientation(currentConfig)
+        // A landscape-only screen (a TV) can't turn: a request would only letterbox the app, so none is made or awaited.
+        val canTurnPortrait = OrientationPolicy.canTurnPortrait(requireContext().packageManager)
+        val orientationRequestHonored = canTurnPortrait && OrientationPolicy.honorsRequestedOrientation(currentConfig)
 
         if (isFullscreen) {
             // Entering fullscreen via button — clear dismiss flag so auto-fullscreen works
@@ -3570,7 +3613,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             targetOrientationIsLandscape = !isPortraitVideo
             val targetIsLandscape = !isPortraitVideo
             if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "toggleFullscreen: lock set, target=${if (isPortraitVideo) "PORTRAIT" else "LANDSCAPE"}, current=${if (isCurrentlyLandscape) "LANDSCAPE" else "PORTRAIT"} (no unlock scheduled)")
-            requireActivity().requestedOrientation = if (isPortraitVideo)
+            if (canTurnPortrait) requireActivity().requestedOrientation = if (isPortraitVideo)
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -3598,7 +3641,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             weLockedOrientation = true
             targetOrientationIsLandscape = false
             if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "toggleFullscreen: lock set, target=PORTRAIT, current=${if (isCurrentlyLandscape) "LANDSCAPE" else "PORTRAIT"}, userDismissed=$userDismissedFullscreen")
-            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            if (canTurnPortrait) requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 
             // Check if already in target orientation - onConfigurationChanged may not fire
             val alreadyInTarget = !isCurrentlyLandscape

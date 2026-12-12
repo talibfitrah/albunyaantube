@@ -24,6 +24,7 @@ import androidx.media3.ui.TimeBar
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.albunyaan.tube.player.OrientationPolicy
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.extractor.AudioLanguageOption
 import com.albunyaan.tube.data.extractor.AudioTrackSource
@@ -108,7 +109,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
     /** True if playback was running when the fragment was last stopped — drives auto-resume on onStart. */
     private var wasPlayingBeforeStop = false
     /** Saved activity orientation so we can restore it when leaving the shorts player. */
-    private var previousOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var previousOrientation: Int? = null // null = nothing to restore; UNSPECIFIED is a real value
     /** Position for which the download picker is waiting on a dialog result. */
     private var pendingDownloadPosition: Int = -1
     /** Video id for which the audio-language picker is awaiting a dialog result. */
@@ -913,12 +914,12 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
 
         // Shorts are a portrait-only format. Lock orientation while the
         // fragment is in the foreground and restore the activity's prior
-        // policy when we leave (onPause / onDestroyView).
+        // policy when we leave (onPause / onDestroyView). A screen that can't turn (a TV) is left alone.
         val activity = requireActivity()
-        if (previousOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-            previousOrientation = activity.requestedOrientation
+        if (OrientationPolicy.canTurnPortrait(activity.packageManager)) {
+            if (previousOrientation == null) previousOrientation = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     override fun onPause() {
@@ -926,10 +927,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         // Restore the activity's orientation policy immediately on pause so
         // other fragments don't inherit our portrait lock on a fragment swap.
         val activity = activity ?: return
-        if (previousOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-            activity.requestedOrientation = previousOrientation
-            previousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
+        previousOrientation?.let { activity.requestedOrientation = it }
+        previousOrientation = null
     }
 
     override fun onStop() {

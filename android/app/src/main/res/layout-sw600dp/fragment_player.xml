@@ -228,6 +228,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:src="@drawable/ic_arrow_back"
                         android:contentDescription="@string/navigate_back"
                         app:tint="@android:color/white" />
@@ -243,6 +244,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:src="@drawable/ic_shorts_audio_track"
                         android:contentDescription="@string/shorts_audio_track_cd"
                         android:visibility="gone"
@@ -254,6 +256,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:src="@drawable/ic_closed_captions"
                         android:contentDescription="@string/subtitle_picker_cd"
                         android:visibility="gone"
@@ -265,6 +268,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:src="@android:drawable/ic_menu_view"
                         android:contentDescription="@string/player_quality_selector"
                         android:tint="@android:color/white" />
@@ -275,6 +279,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:src="@drawable/ic_fullscreen"
                         android:contentDescription="@string/player_action_fullscreen"
                         app:tint="@android:color/white" />
@@ -285,6 +290,7 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:background="?attr/selectableItemBackgroundBorderless"
+                        android:foreground="@drawable/player_overlay_button_focus"
                         android:contentDescription="@string/player_action_cast"
                         app:mediaRouteButtonTint="@android:color/white" />
 

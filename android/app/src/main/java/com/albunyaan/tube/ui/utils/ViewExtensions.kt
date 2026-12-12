@@ -104,13 +104,16 @@ fun AppBarLayout.followDpadFocus(header: View, content: View) = onGlobalFocusCha
 /**
  * A focused control that hides (e.g. auto-hiding player controls) drops remote focus onto the nav rail; keep it on
  * [target]. Android clears focus before refocusing the rail, so that callback's `old` is null: remember the last one.
+ * Posted: [target] may hand focus to its own children, which are still mid-hide during this callback.
  */
 fun View.keepDpadFocusOn(target: View) {
     var last: View? = null
     onGlobalFocusChange { old, new ->
         val lost = old ?: last
         last = new
-        if (!isInTouchMode && lost != null && !lost.isShown && contains(lost) && (new == null || !contains(new))) target.requestFocus()
+        if (!isInTouchMode && lost != null && !lost.isShown && contains(lost) && (new == null || !contains(new))) {
+            post { if (isAttachedToWindow && !isInTouchMode && findFocus() == null) target.requestFocus() }
+        }
     }
 }
 

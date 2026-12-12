@@ -68,6 +68,7 @@
     <!-- Dividers -->
     <color name="divider_light">#1A000000</color>
     <color name="divider_dark">#1AFFFFFF</color>
+    <color name="player_overlay_focus">#66FFFFFF</color>
 
     <!-- Live badges -->
     <color name="live_badge_bg">#F44336</color>

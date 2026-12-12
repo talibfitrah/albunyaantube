@@ -1,5 +1,6 @@
 package com.albunyaan.tube.player
 
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 
@@ -51,6 +52,19 @@ object OrientationPolicy {
     fun honorsRequestedOrientation(sdkInt: Int, smallestScreenWidthDp: Int): Boolean =
         sdkInt < Build.VERSION_CODES.BAKLAVA ||
             smallestScreenWidthDp < LARGE_SCREEN_MIN_WIDTH_DP
+
+    /**
+     * Whether a portrait request can turn this screen at all. A landscape-only screen (a TV) can't: Android letterboxes
+     * the whole app into a portrait-shaped column instead, so callers make no request there. A device declaring
+     * neither screen feature supports both.
+     */
+    fun canTurnPortrait(hasPortraitScreen: Boolean, hasLandscapeScreen: Boolean): Boolean =
+        hasPortraitScreen || !hasLandscapeScreen
+
+    fun canTurnPortrait(packageManager: PackageManager): Boolean = canTurnPortrait(
+        packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_PORTRAIT),
+        packageManager.hasSystemFeature(PackageManager.FEATURE_SCREEN_LANDSCAPE),
+    )
 
     /** Convenience overload for the live window configuration. */
     fun honorsRequestedOrientation(configuration: Configuration): Boolean =

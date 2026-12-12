@@ -64,4 +64,11 @@ class OrientationPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `a landscape-only screen (TV) can't turn portrait, a device declaring neither feature can`() {
+        assertFalse(OrientationPolicy.canTurnPortrait(hasPortraitScreen = false, hasLandscapeScreen = true))
+        assertTrue(OrientationPolicy.canTurnPortrait(hasPortraitScreen = true, hasLandscapeScreen = true))
+        assertTrue(OrientationPolicy.canTurnPortrait(hasPortraitScreen = false, hasLandscapeScreen = false))
+    }
 }

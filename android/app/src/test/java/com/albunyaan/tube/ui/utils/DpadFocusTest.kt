@@ -1,6 +1,7 @@
 package com.albunyaan.tube.ui.utils
 
 import android.app.Activity
+import android.os.Looper
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -12,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** TV remote focus on the collapsing detail/player headers (followDpadFocus, takeDpadFocusFrom, keepDpadFocusOn). */
@@ -99,6 +101,7 @@ class DpadFocusTest {
 
         s.contentButton.requestFocus()
         s.content.visibility = android.view.View.GONE // e.g. player controls auto-hide
+        shadowOf(Looper.getMainLooper()).idle() // the hand-off is posted, after the hide finishes
         assertTrue(s.headerButton.isFocused)
     }
 }

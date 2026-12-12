@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Player top-bar buttons: a disc over the (white) icon when a TV remote focuses one. Foreground, so touch keeps
+     the theme's borderless ripple. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="@color/player_overlay_focus" />
+        </shape>
+    </item>
+</selector>
