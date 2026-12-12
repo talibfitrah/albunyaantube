@@ -1,0 +1,23 @@
+android/app/build.gradle.kts
+  s_b5b26f639cc72e::t_a1687644c6c931 90-91
+releases-meta.json
+  s_b5b26f639cc72e::t_a1687644c6c931 2-6
+CHANGELOG.md
+  s_b5b26f639cc72e::t_a1687644c6c931 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e276f2010e323d26baa1519a68e3396135790ef2",
+  "prompts": {},
+  "sessions": {
+    "s_b5b26f639cc72e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbf4535a-dd68-4a8b-a848-2281e1996141",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
