@@ -172,6 +172,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/spacing_sm"
+                        app:strokeColor="@color/button_focus_stroke"
+                        app:strokeWidth="@dimen/focus_stroke_width"
                         android:text="@string/channel_subscribe"
                         android:textAlignment="viewStart"
                         app:layout_constraintStart_toStartOf="@id/channelNameContainer"

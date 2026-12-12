@@ -173,6 +173,8 @@
     <dimen name="channel_banner_height">180dp</dimen>
     <dimen name="channel_avatar_size">80dp</dimen>
     <dimen name="channel_avatar_stroke">3dp</dimen>
+    <!-- Ring around a button a TV remote has focused (color/button_focus_stroke) -->
+    <dimen name="focus_stroke_width">3dp</dimen>
     <dimen name="channel_header_overlap">32dp</dimen>
     <dimen name="channel_header_horizontal_margin">16dp</dimen>
 

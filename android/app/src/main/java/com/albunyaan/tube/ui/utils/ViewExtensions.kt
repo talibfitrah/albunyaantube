@@ -3,6 +3,10 @@ package com.albunyaan.tube.ui.utils
 import android.content.Context
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.core.view.doOnLayout
+import androidx.core.view.doOnNextLayout
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
 import com.albunyaan.tube.R
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.chip.Chip
@@ -137,3 +141,42 @@ private fun View.onGlobalFocusChange(listener: ViewTreeObserver.OnGlobalFocusCha
 }
 
 private fun View.contains(view: View?): Boolean = generateSequence<Any>(view) { (it as? View)?.parent }.any { it === this }
+
+/**
+ * Remote: the list row that had focus when the screen stopped (a video opened) gets focus again when the screen's view
+ * is rebuilt by Back. Keep one per fragment: the fragment outlives its view on the back stack.
+ */
+class DpadReturnFocus {
+    private var left = RecyclerView.NO_POSITION
+    private var pending = RecyclerView.NO_POSITION
+
+    /** From onStop. */
+    fun remember(list: RecyclerView?) {
+        left = list?.focusedChild?.let(list::getChildAdapterPosition) ?: RecyclerView.NO_POSITION
+    }
+
+    /** From onViewCreated. Only a rebuilt view restores; after Home and back the view kept its own focus. */
+    fun viewCreated() {
+        pending = left
+        left = RecyclerView.NO_POSITION
+    }
+
+    /** Once [list] holds its rows again. */
+    fun restore(list: RecyclerView) {
+        val position = pending
+        pending = RecyclerView.NO_POSITION
+        if (position == RecyclerView.NO_POSITION || !list.isVisible) return
+        fun focusRow(): Boolean {
+            if (list.isInTouchMode || !list.isAttachedToWindow || position >= (list.adapter?.itemCount ?: 0)) return true
+            val row = list.findViewHolderForAdapterPosition(position)?.itemView ?: return false
+            row.requestFocus()
+            return true
+        }
+        list.doOnLayout {
+            if (!focusRow()) {
+                list.scrollToPosition(position)
+                list.doOnNextLayout { focusRow() }
+            }
+        }
+    }
+}

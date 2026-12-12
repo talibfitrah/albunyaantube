@@ -16,6 +16,7 @@ import com.albunyaan.tube.data.channel.Page
 import com.albunyaan.tube.databinding.FragmentChannelListTabBinding
 import com.albunyaan.tube.ui.detail.ChannelDetailViewModel
 import com.albunyaan.tube.ui.detail.adapters.ListFooterAdapter
+import com.albunyaan.tube.ui.utils.DpadReturnFocus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -47,9 +48,12 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     // Footer adapter for pagination (Load More button, loading spinner, error)
     private var footerAdapter: ListFooterAdapter? = null
 
+    private val returnFocus = DpadReturnFocus()
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentChannelListTabBinding.bind(view)
+        returnFocus.viewCreated()
 
         setupRecyclerView()
         setupSwipeRefresh()
@@ -348,6 +352,8 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
 
     override fun onResume() {
         super.onResume()
+        // Posted: the pager's restoring layout clears focus (ViewPager2 calls clearFocus() on page selection) after this.
+        binding?.tabRecycler?.let { list -> list.post { returnFocus.restore(list) } }
         // Load content when tab becomes visible, but only if still in Idle state
         // This avoids double-loading: Videos is pre-loaded by ViewModel.loadHeader(),
         // other tabs load when first viewed
@@ -357,6 +363,11 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     }
 
     protected abstract fun updateAdapterData(items: List<T>)
+
+    override fun onStop() {
+        super.onStop()
+        returnFocus.remember(binding?.tabRecycler)
+    }
 
     override fun onDestroyView() {
         delayedAppendRecheckJob?.cancel()

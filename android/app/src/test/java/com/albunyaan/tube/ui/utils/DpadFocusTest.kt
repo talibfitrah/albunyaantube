@@ -104,4 +104,38 @@ class DpadFocusTest {
         shadowOf(Looper.getMainLooper()).idle() // the hand-off is posted, after the hide finishes
         assertTrue(s.headerButton.isFocused)
     }
+
+    private fun list(activity: Activity, rows: Int) = androidx.recyclerview.widget.RecyclerView(activity).apply {
+        layoutManager = androidx.recyclerview.widget.LinearLayoutManager(activity)
+        adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun getItemCount() = rows
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(Button(parent.context)) {}
+            override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) = Unit
+        }
+    }
+
+    @Test
+    fun backToARebuiltListFocusesTheRowThatWasPicked() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val returnFocus = DpadReturnFocus()
+        val before = list(activity, rows = 5)
+        activity.setContentView(before)
+        shadowOf(Looper.getMainLooper()).idle()
+        before.findViewHolderForAdapterPosition(2)!!.itemView.requestFocus()
+        returnFocus.remember(before) // onStop: a video opened from row 2
+
+        val after = list(activity, rows = 5) // Back: the view is rebuilt
+        returnFocus.viewCreated()
+        activity.setContentView(after)
+        returnFocus.restore(after)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(after.findViewHolderForAdapterPosition(2)!!.itemView.isFocused)
+
+        after.findViewHolderForAdapterPosition(0)!!.itemView.requestFocus()
+        returnFocus.restore(after) // used once: a later list update doesn't pull focus back
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(after.findViewHolderForAdapterPosition(0)!!.itemView.isFocused)
+    }
 }

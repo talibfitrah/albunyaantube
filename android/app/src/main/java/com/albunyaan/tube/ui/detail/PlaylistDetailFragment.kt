@@ -50,6 +50,7 @@ import com.albunyaan.tube.util.ImageLoading
 import com.albunyaan.tube.util.ImageLoading.loadThumbnailUrl
 import com.albunyaan.tube.util.showIcons
 import com.albunyaan.tube.ui.utils.followDpadFocus
+import com.albunyaan.tube.ui.utils.DpadReturnFocus
 import com.albunyaan.tube.ui.utils.takeDpadFocusFrom
 
 /**
@@ -114,9 +115,12 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     private var appBarOffsetListener: AppBarLayout.OnOffsetChangedListener? = null
     private var currentHeader: PlaylistHeader? = null
 
+    private val returnFocus = DpadReturnFocus()
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentPlaylistDetailBinding.bind(view)
+        returnFocus.viewCreated()
 
         setupToolbar()
         setupRecyclerView()
@@ -374,6 +378,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
                     errorState.root.isVisible = false
 
                     updateVideosList(state.items)
+                    returnFocus.restore(videosRecyclerView)
                 }
                 is PlaylistDetailViewModel.PaginatedState.Empty -> {
                     Log.d(TAG, "Playlist is empty")
@@ -391,8 +396,13 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
                 }
                 is PlaylistDetailViewModel.PaginatedState.ErrorAppend -> {
                     Log.e(TAG, "Append error: ${state.message}")
-                    // Keep showing existing items
+                    // Keep showing existing items; a view rebuilt by Back starts with the list hidden.
+                    listSkeletonContainer.isVisible = false
+                    videosRecyclerView.isVisible = true
+                    emptyState.root.isVisible = false
+                    errorState.root.isVisible = false
                     updateVideosList(state.items)
+                    returnFocus.restore(videosRecyclerView)
                     context?.let { Toast.makeText(it, state.message, Toast.LENGTH_SHORT).show() }
                 }
             }
@@ -717,6 +727,11 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
             hours > 0 -> "${hours}h ${mins}m"
             else -> "${mins}m"
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        returnFocus.remember(binding?.videosRecyclerView)
     }
 
     override fun onDestroyView() {

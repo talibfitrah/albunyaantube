@@ -464,16 +464,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             ?.nextFocusUpId = androidx.media3.ui.R.id.exo_play_pause
         binding.playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_center_controls)
             ?.children?.forEach { it.nextFocusUpId = R.id.fullscreenButton }
+        // The error/recovery panel's buttons too (by position Up picked the nav rail), and the video itself, which holds
+        // focus while a panel blocks its controls: the top bar sits inside its bounds, so search by position misses it.
+        listOf(binding.playerRetryButton, binding.playerRefreshStreamButton, binding.playerRecoveryRetryButton, binding.playerView)
+            .forEach { it.nextFocusUpId = R.id.fullscreenButton }
         listOf(
             binding.minimizeButton, binding.audioLanguageButton, binding.subtitleButton,
             binding.qualityButton, binding.fullscreenButton, binding.castButton,
         ).forEach { button ->
             button.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) binding.playerView.showController() }
-            // Over the error or recovery panel, Down falls through to its Retry instead of the Play behind it.
+            // Over the error or recovery panel, Down goes to its Retry instead of the Play behind it.
             button.setOnKeyListener { _, keyCode, event ->
                 keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN &&
-                    !binding.playerErrorOverlay.isVisible && !binding.playerRecoveryOverlay.isVisible &&
-                    binding.playerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() == true
+                    (if (binding.panelUp()) binding.panelAction() ?: binding.playerView
+                    else binding.playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause))?.requestFocus() == true
             }
         }
 
@@ -2236,7 +2240,21 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 binding.playerErrorOverlay.visibility = View.GONE
             }
         }
+        // Remote: a panel over the video hides the controls behind it, so they can't take focus. Focus the panel
+        // covered (on the video or its controls) moves to the panel's first action (Retry), or to the video itself.
+        val panelUp = binding.panelUp()
+        binding.playerView.descendantFocusability =
+            if (panelUp) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS // Media3's default
+        if (panelUp && !binding.root.isInTouchMode && binding.playerView.hasFocus()) {
+            (binding.panelAction() ?: binding.playerView).requestFocus()
+        }
     }
+
+    private fun FragmentPlayerBinding.panelUp() = playerErrorOverlay.isVisible || playerRecoveryOverlay.isVisible
+
+    /** The first action shown on the error or recovery panel, if any. */
+    private fun FragmentPlayerBinding.panelAction(): View? =
+        listOf(playerRetryButton, playerRefreshStreamButton, playerRecoveryRetryButton).firstOrNull { it.isShown }
 
     private fun updateDownloadControls(binding: FragmentPlayerBinding, state: PlayerState) {
         val button = binding.downloadButton

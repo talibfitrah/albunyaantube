@@ -24,6 +24,7 @@ import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.detail.ChannelDetailViewModel
 import com.albunyaan.tube.ui.detail.adapters.ChannelShortsAdapter
 import com.albunyaan.tube.ui.detail.adapters.ListFooterAdapter
+import com.albunyaan.tube.ui.utils.DpadReturnFocus
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.Job
@@ -57,6 +58,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
     // Footer adapter for pagination (Load More button, loading spinner, error)
     private var footerAdapter: ListFooterAdapter? = null
+    private val returnFocus = DpadReturnFocus()
 
     private val channelId: String by lazy {
         requireNotNull(requireParentFragment().arguments?.getString("channelId")) {
@@ -109,6 +111,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentChannelShortsTabBinding.bind(view)
+        returnFocus.viewCreated()
 
         setupRecyclerView()
         setupSwipeRefresh()
@@ -397,6 +400,17 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
                 delayedAutofillRecheckJob = null
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Posted: the pager's restoring layout clears focus (ViewPager2 calls clearFocus() on page selection) after this.
+        binding?.shortsRecycler?.let { list -> list.post { returnFocus.restore(list) } }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        returnFocus.remember(binding?.shortsRecycler)
     }
 
     override fun onDestroyView() {

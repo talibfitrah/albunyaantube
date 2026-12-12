@@ -8,6 +8,7 @@ stable release.
 - TV remote (Android): channel, playlist and player screens work with a D-pad. Opening one puts focus on Subscribe, Play all or the video instead of the side menu; moving down into the list or Up next slides the header away and moving back up brings it back; auto-hiding player controls no longer drop focus onto the side menu; picking an Up next video shows it.
 - TV remote (Android) player: Up from the play controls goes straight to Fullscreen (and Down comes back), the focused top-bar button gets a visible highlight, the controls stay up while you move through them, and Back leaves fullscreen before closing the player.
 - Shorts (Android): leaving Shorts no longer keeps the app locked to portrait; on a TV, which can't turn, Shorts no longer shrink the whole app into a narrow column.
+- TV remote (Android) follow-ups: the selected Subscribe button shows a clear ring; Down from Subscribe goes to the selected tab; Back from a video puts the selection on the video you picked (channel Videos, Live, Playlists and Shorts tabs, playlists); when a video fails, Retry gets the selection and the hidden controls behind the error can't. A playlist whose next page failed no longer comes back empty after Back.
 
 - Android 1.0.9 and iOS 1.0.11 ship the app changes listed below, from Kids videos down to Me.
 - Kids videos (Android, iOS): videos made for kids play again (they showed "not available"); the apps fall back to a second YouTube client when the first refuses them.

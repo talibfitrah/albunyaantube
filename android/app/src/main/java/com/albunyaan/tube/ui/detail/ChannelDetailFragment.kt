@@ -3,6 +3,7 @@ package com.albunyaan.tube.ui.detail
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
@@ -173,6 +174,11 @@ class ChannelDetailFragment : Fragment(R.layout.fragment_channel_detail) {
                 // Remote Up from a tab goes back to the header, not to the pinned back arrow (Down from there hits the nav rail).
                 tab.view.nextFocusUpId = R.id.subscribeButton
             }.also { it.attach() }
+            // Remote Down from Subscribe goes to the selected tab; by position it picked the nearest one ("Live").
+            subscribeButton.setOnKeyListener { _, keyCode, event ->
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN &&
+                    tabLayout.getTabAt(tabLayout.selectedTabPosition)?.view?.requestFocus() == true
+            }
 
             // Track selected tab for state restoration
             pageChangeCallback = object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
