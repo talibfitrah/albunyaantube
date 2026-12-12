@@ -311,7 +311,7 @@ class PlayerViewModelDownloadPlaybackTest {
         vm.loadVideo(videoId = "v15", title = "From Home", channelName = "Lecturer", durationSeconds = 1800)
         advanceUntilIdle()
         assertTrue(vm.state.value.playingDownload)
-        assertEquals("the heart shows for a known channel", "Lecturer", vm.state.value.currentItem?.channelName)
+        assertTrue("the heart shows for a known channel", vm.state.value.canFavorite)
 
         vm.toggleFavorite()
         advanceUntilIdle()

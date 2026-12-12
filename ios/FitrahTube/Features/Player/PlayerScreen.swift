@@ -168,6 +168,9 @@ struct PlayerScreen: View {
                                      },
                                      linkCheck: { [catalog = container.catalog] video in
                                          try await catalog.liveLink(videoId: video)
+                                     },
+                                     channelApproved: { [gate = container.browseGate] id in
+                                         await gate.channelIsApproved(id)
                                      })
             }
             model = vm
@@ -460,7 +463,8 @@ struct PlayerScreen: View {
     /// Up Next (B5): one column on compact, two on regular/large (`PlayerFragment.kt:895-908`),
     /// collapsing to one at `.accessibility1+`. `VideoRow`/`VideoGridCell` unmodified -- they
     /// already carry `videoAccessibilityLabel`, `DurationChip` and `Format` (rulings 37/48).
-    /// `subtitle: channelTitle` is the same override Favorites uses.
+    /// Owner ruling 2026-12-12: a row's channel is not checked against the registry, so it names none, spoken
+    /// label included (`withoutChannel`).
     @ViewBuilder
     private func upNextList(_ model: PlayerViewModel) -> some View {
         let columns = GridRules.columns(widthClass == .compact ? 1 : 2, dynamicTypeSize: dynamicTypeSize)
@@ -471,7 +475,7 @@ struct PlayerScreen: View {
         // address a row by video.
         if columns == 1 {
             ForEach(Array(zip(model.queue.upcoming.indices, model.queue.upcoming)), id: \.0) { index, item in
-                VideoRow(item: item, subtitle: item.channelTitle) { Self.playUpNext(model, at: index) }
+                VideoRow(item: item.withoutChannel) { Self.playUpNext(model, at: index) }
                     .accessibilityIdentifier("player.upNext.row.\(index).\(item.id)")
                     .modifier(UpNextEnd(model: model, index: index))
             }
@@ -479,7 +483,7 @@ struct PlayerScreen: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: GridRules.cardGap(widthClass)),
                                      count: columns), spacing: GridRules.cardGap(widthClass)) {
                 ForEach(Array(zip(model.queue.upcoming.indices, model.queue.upcoming)), id: \.0) { index, item in
-                    VideoGridCell(item: item, subtitle: item.channelTitle) { Self.playUpNext(model, at: index) }
+                    VideoGridCell(item: item.withoutChannel) { Self.playUpNext(model, at: index) }
                         .accessibilityIdentifier("player.upNext.row.\(index).\(item.id)")
                         .modifier(UpNextEnd(model: model, index: index))
                 }
@@ -737,6 +741,10 @@ private struct UpNextEnd: ViewModifier {
             Task { await model.loadMoreUpNext() }
         }
     }
+}
+
+private extension ContentItem {
+    var withoutChannel: ContentItem { var row = self; row.channelTitle = nil; return row }
 }
 
 #if DEBUG

@@ -318,6 +318,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var userWantsToPlay = true
     /** Tracks the last item synced to MediaSession metadata to avoid redundant updates */
     private var lastMetadataSyncedItemId: String? = null
+    private var lastMetadataSyncedArtist: String? = null
 
     private fun sourceIdentityForLog(url: String?): String {
         if (url.isNullOrBlank()) return "null"
@@ -529,6 +530,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     .show(childFragmentManager, ContentReportBottomSheet.TAG)
             }
         }
+
+        binding.authorName.setOnClickListener {
+            val item = viewModel.state.value.currentItem ?: return@setOnClickListener
+            val channelId = item.approvedChannelId ?: return@setOnClickListener
+            findNavController().navigate(
+                R.id.action_global_channelDetailFragment,
+                Bundle().apply {
+                    putString(com.albunyaan.tube.ui.detail.ChannelDetailFragment.ARG_CHANNEL_ID, channelId)
+                    putString(com.albunyaan.tube.ui.detail.ChannelDetailFragment.ARG_CHANNEL_NAME, item.channelName)
+                }
+            )
+        }
+        binding.authorName.isClickable = false // until the first render: only an approved channel's name links
 
         binding.favoriteButton.setOnClickListener {
             val wasFavorite = viewModel.state.value.isFavorite
@@ -1590,6 +1604,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
                 // An empty name still takes a line: collapse it (empty on downloads that predate it).
                 binding.authorName.isVisible = binding.authorName.text.isNotEmpty()
+                // Only an approved channel is a link: clickable (focus, ripple, TalkBack action) exactly then.
+                binding.authorName.isClickable = currentItem?.approvedChannelId != null
+                // The approval lands after prepare synced the MediaSession without a name: give the lock screen it too.
+                if (currentItem != null && lastMetadataSyncedItemId == currentItem.id &&
+                    lastMetadataSyncedArtist != currentItem.channelName
+                ) {
+                    syncMediaSessionMetadata(currentItem, force = true)
+                }
 
                 // Update favorite button UI based on state
                 binding.favoriteIcon.setImageResource(
@@ -4404,6 +4426,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         playbackService?.setCurrentVideoId(item.streamId)
 
         lastMetadataSyncedItemId = item.id
+        lastMetadataSyncedArtist = item.channelName
         if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "Synced MediaSession metadata for: ${item.title}${if (force) " (forced)" else ""}")
     }
 

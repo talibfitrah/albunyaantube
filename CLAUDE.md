@@ -14,6 +14,7 @@ Ad-free, admin-curated halal YouTube client. Native Android app + Vue 3 admin da
 3. Make changes minimal — only what the task requires.
 4. **Find root causes; never patch over symptoms.** No temp fixes.
 5. **After any coding work that changes repo files, run the mandatory 9-stage review pipeline** (defined in `AGENTS.md` → "Mandatory Post-Coding Review Pipeline"). If a stage can't run, say which and why — never skip silently.
+6. **Karpathy guidelines + ponytail are the backbone.** Invoke `andrej-karpathy-skills:karpathy-guidelines` and `ponytail:ponytail` (full) before any implementation, and judge every review stage against them: think before coding, simplest change, surgical diff, verifiable success; ponytail's ladder (reuse → stdlib → platform → installed dep → minimum code).
 
 ---
 

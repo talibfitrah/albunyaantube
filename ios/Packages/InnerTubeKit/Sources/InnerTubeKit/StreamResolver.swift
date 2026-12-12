@@ -476,6 +476,10 @@ public actor StreamResolver {
             // muxed format (adaptive-only), so the POST would be a wasted player call.
             if requiresMuxed { return .advance }
             return try await runPlayerRung(family: .visionos, videoId: videoId, config: config, expectHLS: true, canRotate: true)
+        case "iosProducerHLS":
+            // VISIONOS's HLS shape, for the videos it refuses (made-for-kids): no muxed format either.
+            if requiresMuxed { return .advance }
+            return try await runPlayerRung(family: .iosProducer, videoId: videoId, config: config, expectHLS: true, canRotate: true)
         case "androidItag18":
             // The mirror image: an HLS-required walk wants the itag 140 only VISIONOS carries.
             if requiresHLS { return .advance }
@@ -689,6 +693,7 @@ public actor StreamResolver {
     static func family(of strategy: String) -> ClientFamily? {
         switch strategy {
         case "visionosHLS": return .visionos
+        case "iosProducerHLS": return .iosProducer
         case "androidItag18": return .android
         case "tvSamsungAdaptive": return .tvSamsung
         default: return nil
@@ -706,6 +711,7 @@ public actor StreamResolver {
         case .android: return "android"
         case .web: return "web"
         case .tvSamsung: return "tvSamsung"
+        case .iosProducer: return "iosProducer"
         }
     }
 

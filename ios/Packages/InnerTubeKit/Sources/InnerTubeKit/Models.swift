@@ -44,6 +44,9 @@ public enum ClientFamily: Sendable {
     case web
     /// The tv_samsung TVHTML5 client of the HD upgrade (spec R3).
     case tvSamsung
+    /// yt-dlp's `ios_producer`: HLS for made-for-kids videos, which VISIONOS refuses and ANDROID no longer serves
+    /// (SABR-only, no itag 18). No poToken, no JS player; segments sustain to the end (live probe 2026-12-11).
+    case iosProducer
 
     /// The `context.client.clientName` value this family's `ClientContext` must carry
     /// (`remote-config-default.json`) — guards against mixing a family with the wrong
@@ -54,6 +57,7 @@ public enum ClientFamily: Sendable {
         case .android: return "ANDROID"
         case .web: return "WEB"
         case .tvSamsung: return "TVHTML5"
+        case .iosProducer: return "IOS_PRODUCER"
         }
     }
 }

@@ -111,6 +111,7 @@ public actor SessionStore {
         case .android: return "android"
         case .web: return "web"
         case .tvSamsung: return "tvSamsung"
+        case .iosProducer: return "iosProducer"
         }
     }
 

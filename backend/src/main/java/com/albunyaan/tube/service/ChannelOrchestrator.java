@@ -775,7 +775,7 @@ public class ChannelOrchestrator {
         dto.setId(YouTubeUrlUtils.extractYouTubeId(playlist.getUrl()));
         dto.setName(playlist.getName());
         dto.setUrl(playlist.getUrl());
-        dto.setDescription(playlist.getDescription() != null ? playlist.getDescription().getContent() : "");
+        dto.setDescription(playlist.getDescription() != null ? playlist.getDescription().content() : "");
         dto.setUploaderName(playlist.getUploaderName());
         dto.setUploaderUrl(playlist.getUploaderUrl());
         dto.setStreamCount(playlist.getStreamCount());
@@ -808,7 +808,7 @@ public class ChannelOrchestrator {
         dto.setId(YouTubeUrlUtils.extractYouTubeId(stream.getUrl()));
         dto.setName(stream.getName());
         dto.setUrl(stream.getUrl());
-        dto.setDescription(stream.getDescription() != null ? stream.getDescription().getContent() : "");
+        dto.setDescription(stream.getDescription() != null ? stream.getDescription().content() : "");
         dto.setUploaderName(stream.getUploaderName());
         dto.setUploaderUrl(stream.getUploaderUrl());
         dto.setViewCount(stream.getViewCount());

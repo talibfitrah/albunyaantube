@@ -1,6 +1,6 @@
 # NewPipeExtractor Library Reference
 
-> **Version**: 0.26.5
+> **Version**: 0.27.1
 > **Purpose**: Java framework for scraping video platform websites as a structured API
 > **No API Keys Required**: Extracts data directly from public web pages
 > **JavaDoc**: https://teamnewpipe.github.io/NewPipeExtractor/javadoc/
@@ -328,7 +328,7 @@ All exceptions extend `ExtractionException`:
 | `YoutubeMusicPremiumContentException` | YouTube Music premium |
 | `SoundCloudGoPlusContentException` | SoundCloud Go+ premium |
 
-**`ContentNotAvailableException` is not proof that content is gone.** In 0.26.5, NewPipe throws a plain (untyped)
+**`ContentNotAvailableException` is not proof that content is gone.** In 0.26.5 (re-checked on 0.27.1 by the backend capture tests), NewPipe throws a plain (untyped)
 `ContentNotAvailableException` for:
 - any InnerTube JSON `error` object on a channel request (500, 503, 403, 400, 429): `Got error:"<STATUS>": <message>`;
 - any ERROR alert on a channel or playlist page: `Got error: "<alert text>"`;

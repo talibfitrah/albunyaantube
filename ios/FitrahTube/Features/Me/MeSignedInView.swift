@@ -219,12 +219,17 @@ struct MeSignedInView: View {
                 ForEach(model.chips) { chip in
                     MeChip(title: chip.title, avatarURL: chip.avatarURL,
                            isSelected: model.selectedChipId == chip.id) {
-                        // Tap-to-select, tap-again-to-clear.
+                        // Android `MeFragment.onChipClicked`: a saved playlist's chip opens the playlist.
+                        if chip.kind == .playlist {
+                            router.push(.playlist(id: chip.id, title: chip.title, category: nil, count: nil,
+                                                  thumbnailURL: chip.avatarURL))
+                            return
+                        }
+                        // A channel chip: tap-to-select, tap-again-to-clear.
                         let next = model.selectedChipId == chip.id ? nil : chip.id
                         model.setFilter(next)
-                        // I4's ruling: the chip always SELECTS, but only a channel chip filters
-                        // the feed — the Atom feed is per channel, so a playlist chip filtered it
-                        // to a section with no rows and no explanation.
+                        // Only a channel chip filters the feed (the Atom feed is per channel); feedFilter
+                        // still drops a playlist id restored from an older selection.
                         let feedFilter = MeViewModel.feedFilter(for: next, in: model.chips)
                         // Cleared in the TAP, not in the rebucket that follows: a `.task(id:)` runs
                         // after the render, so the frame between the tap and the rebucket would

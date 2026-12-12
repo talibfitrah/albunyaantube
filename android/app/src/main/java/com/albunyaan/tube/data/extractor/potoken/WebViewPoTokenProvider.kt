@@ -16,12 +16,10 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
  * Supplies WebView-minted poTokens to NewPipeExtractor's YouTube client, fixing the HTTP 403
  * "Resolving stream…" loop caused by YouTube requiring a GVS PO Token on stream URLs.
  *
- * **Version contract:** NewPipeExtractor 0.26.5's `YoutubeStreamExtractor` consumes the token via
- * [getAndroidClientPoToken] (and [getIosClientPoToken], but only inside `if (fetchIosClient)`;
- * verified in bytecode — it never calls `getWebClientPoToken`). The app fetches no IOS client
- * (its audio 403s at 40-50 s, probe 2026-11-11), so [getIosClientPoToken] returns null and only
- * the Android getter feeds NewPipe; the web getter feeds `DubAudioResolver`. The same
- * WebView-minted token backs both.
+ * **Version contract:** NewPipeExtractor 0.27.1's `YoutubeStreamExtractor` fetches streams from the
+ * VISIONOS client only and never asks this provider for a token (verified in bytecode; 0.27.0
+ * removed the ANDROID/IOS clients and their getters, #1529). [getWebClientPoToken] feeds
+ * `DubAudioResolver`.
  *
  * The extractor calls these methods synchronously from a background extraction thread, so we bridge
  * the suspend [PoTokenGenerator] with [runBlocking]. This must never be invoked on the main thread
@@ -44,12 +42,6 @@ class WebViewPoTokenProvider(
     private var poTokenGenerator: PoTokenGenerator? = null
 
     override fun getWebClientPoToken(videoId: String): PoTokenResult? = poTokenOrNull(videoId)
-
-    override fun getAndroidClientPoToken(videoId: String): PoTokenResult? = poTokenOrNull(videoId)
-
-    override fun getIosClientPoToken(videoId: String): PoTokenResult? = null
-
-    override fun getWebEmbedClientPoToken(videoId: String): PoTokenResult? = null
 
     private fun poTokenOrNull(videoId: String): PoTokenResult? {
         // runBlocking here would deadlock on the main thread: the WebView callbacks that resolve the

@@ -280,13 +280,13 @@ object DataModule {
         downloader: com.albunyaan.tube.data.extractor.RateLimitedDownloader,
         cache: MetadataCache,
         metrics: ExtractorMetricsReporter,
-        poTokenProvider: com.albunyaan.tube.data.extractor.potoken.WebViewPoTokenProvider,
+        playerClient: com.albunyaan.tube.data.extractor.DubAudioEnumerator,
     ): NewPipeExtractorClient {
         return NewPipeExtractorClient(
             downloader,
             cache,
             metrics,
-            poTokenProvider,
+            playerClient,
         )
     }
 

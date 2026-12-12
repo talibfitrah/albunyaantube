@@ -152,6 +152,22 @@ struct ExclusionsTests {
         #expect(await gate.exclusions(playlistId: "PL1", fresh: true) == nil)
     }
 
+    /// Owner ruling 2026-12-12: the player names a channel only on a fresh 200; a 404, 410 or garbage names none,
+    /// even after an earlier good answer for it.
+    @Test func thePlayersChannelCheckIsFreshAndFailsClosed() async {
+        let backend = Backend()
+        backend.answer("/api/v1/channels/UC1", .lists(videos: [], playlists: []))
+        backend.answer("/api/v1/channels/UC2", .status(410))
+        backend.answer("/api/v1/channels/UC3", .body("not json"))
+        let gate = Self.gate(backend)
+        #expect(await gate.channelIsApproved("UC1"))
+        #expect(await gate.channelIsApproved("UC2") == false)
+        #expect(await gate.channelIsApproved("UC3") == false)
+        #expect(await gate.channelIsApproved("UC4") == false) // 404
+        backend.answer("/api/v1/channels/UC1", .throwing)
+        #expect(await gate.channelIsApproved("UC1") == false)  // unreachable: no remembered yes
+    }
+
     @Test func a404IsAnUnregisteredSourceWithNothingExcluded() async {
         let lists = await Self.gate(Backend()).exclusions(playlistId: "PLchannelOwn", fresh: true)
         #expect(lists == Exclusions(registered: false))

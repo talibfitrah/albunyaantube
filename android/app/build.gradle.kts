@@ -87,8 +87,8 @@ android {
         //    MediaStore#getVersion, Safer Intents, health/Bluetooth permissions,
         //    GPU syscall filtering: not used by this app.
         targetSdk = 36
-        versionCode = 70
-        versionName = "1.0.8"
+        versionCode = 71
+        versionName = "1.0.9"
 
         testInstrumentationRunner = "com.albunyaan.tube.HiltTestRunner"
         vectorDrawables.useSupportLibrary = true
@@ -542,13 +542,13 @@ dependencies {
     implementation("com.squareup.moshi:moshi:1.15.2")
     implementation("com.squareup.moshi:moshi-kotlin:1.15.2")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-    // NewPipeExtractor v0.26.5 (hotfix on v0.26.4, which fixes YouTube playlist
-    // continuations — PR #1518). Carries forward v0.26.3's lockupViewModel
-    // playlist-item fix (PR #1503) and v0.26.2's channel-tab fix (PR #1492):
-    // YouTube moved playlist items to lockupViewModel, which made PlaylistInfo
-    // report a correct streamCount but an empty item list ("Nothing here").
-    // Release notes: https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.26.5
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    // NewPipeExtractor v0.27.1. v0.27.0 updated n-sig parsing (#1545 #1556) and
+    // removed the dead ANDROID/IOS poToken clients and their PoTokenProvider
+    // methods (#1529). Made-for-kids videos still get no stream from it (VISIONOS
+    // refuses them, ANDROID is SABR-only): NewPipeExtractorClient falls back to
+    // the IOS_PRODUCER client for those.
+    // Release notes: https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/v0.27.1
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("io.coil-kt:coil:2.7.0")

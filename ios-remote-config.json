@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "minAppVersion": "1.0.3",
-  "resolverOrder": ["visionosHLS", "androidItag18", "tvSamsungAdaptive"],
+  "resolverOrder": ["visionosHLS", "androidItag18", "iosProducerHLS", "tvSamsungAdaptive"],
   "manifestCacheSeconds": 3600,
   "featuredCategoryId": "itirf9pGpAvoBT5VSkEc",
   "downloadsEnabled": true,
@@ -11,6 +11,12 @@
       "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
       "osName": "visionOS", "osVersion": "26.5.23O471",
       "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+    },
+    "iosProducer": {
+      "clientName": "IOS_PRODUCER", "clientVersion": "0.147.945", "clientNameId": 92,
+      "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+      "osName": "iPhone", "osVersion": "18.3.2.22D82",
+      "userAgent": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     },
     "android": {
       "clientName": "ANDROID", "clientVersion": "21.26.364", "clientNameId": 3,

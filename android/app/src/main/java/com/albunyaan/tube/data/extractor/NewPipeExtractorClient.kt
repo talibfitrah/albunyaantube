@@ -15,12 +15,12 @@ import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
-import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeChannelLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubePlaylistLinkHandlerFactory
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
@@ -36,11 +36,8 @@ class NewPipeExtractorClient(
     private val downloader: org.schabi.newpipe.extractor.downloader.Downloader,
     private val cache: MetadataCache,
     private val metrics: ExtractorMetricsReporter,
-    /**
-     * Supplies WebView-minted poTokens to the YouTube web client. Null in tests / contexts without
-     * a WebView, in which case extraction proceeds without a token (the pre-poToken behavior).
-     */
-    private val poTokenProvider: org.schabi.newpipe.extractor.services.youtube.PoTokenProvider? = null,
+    /** Raw InnerTube `/player` caller: its IOS_PRODUCER client streams what NewPipe's VISIONOS refuses. */
+    private val playerClient: DubAudioEnumerator,
     /**
      * Clock provider for timestamps. Uses SystemClock.elapsedRealtime() by default
      * to match StreamModels.areUrlsExpired() which also uses elapsedRealtime().
@@ -153,17 +150,26 @@ class NewPipeExtractorClient(
         }
     }
 
-    /** One NewPipe extraction: resolve, cache non-live results, record success. Null when nothing is playable. */
-    private fun extractAndCache(videoId: String, start: Long): ResolvedStreams? {
-        val extractor = youtubeService.getStreamExtractor(streamLinkHandlerFactory.fromId(videoId))
-        // CRITICAL: Must call fetchPage() before getInfo() to get ALL video formats!
-        extractor.fetchPage()
-        val info = StreamInfo.getInfo(extractor)
-        val urlGeneratedAt = clock()
-        val resolved = info.toResolvedStreams(videoId, urlGeneratedAt, ExtractionClient.NEWPIPE_IOS) ?: return null
+    /**
+     * One extraction: NewPipe first, then IOS_PRODUCER for anything it cannot stream. NewPipe 0.27.1 reads
+     * streams from VISIONOS only, which answers UNPLAYABLE for made-for-kids videos; ANDROID, their old path,
+     * went SABR-only (no URLs). Live probe 2026-12-11. Only that untyped refusal falls back: a bot check, a typed
+     * verdict (private, age, geo, paid…) or a parse error is final, as on iOS.
+     * Caches non-live results and records success. Null when nothing is playable.
+     */
+    private suspend fun extractAndCache(videoId: String, start: Long): ResolvedStreams? {
+        val resolved = try {
+            val extractor = youtubeService.getStreamExtractor(streamLinkHandlerFactory.fromId(videoId))
+            // CRITICAL: Must call fetchPage() before getInfo() to get ALL video formats!
+            extractor.fetchPage()
+            StreamInfo.getInfo(extractor).toResolvedStreams(videoId, clock(), ExtractionClient.NEWPIPE_IOS)
+        } catch (e: ContentNotAvailableException) {
+            if (e.javaClass != ContentNotAvailableException::class.java) throw e
+            producerStreams(videoId) ?: throw e
+        } ?: producerStreams(videoId) ?: return null
         // Live is never cached — see isStreamCacheUsable.
         if (!resolved.isLive) {
-            synchronized(streamCacheLock) { streamCache[videoId] = CacheEntry(resolved, urlGeneratedAt) }
+            synchronized(streamCacheLock) { streamCache[videoId] = CacheEntry(resolved, resolved.urlGeneratedAt) }
         }
         metrics.onStreamResolveSuccess(videoId, clock() - start)
         return resolved
@@ -841,25 +847,13 @@ class NewPipeExtractorClient(
                 NewPipe.init(downloader, localization, contentCountry)
                 NewPipe.setupLocalization(localization, contentCountry)
             }
-            // Supply WebView-minted poTokens to the YouTube web client. YouTube now requires a GVS
-            // PO Token on stream URLs; without one, every stream URL returns HTTP 403 and playback
-            // falls into the "Resolving stream…" retry loop. Registered once, globally, on the
-            // static extractor. See WebViewPoTokenProvider.
-            // Registered but minted lazily — no eager startup WebView spin-up. NewPipe 0.26.5
-            // currently resolves sustainable URLs without needing it (see resolveStreams), so this
-            // is belt-and-braces for the next time YouTube tightens enforcement.
-            poTokenProvider?.let { provider ->
-                YoutubeStreamExtractor.setPoTokenProvider(provider)
-                android.util.Log.i(
-                    ADAPTIVE_PROBE_TAG,
-                    "poToken provider registered (fallback): ${provider.javaClass.simpleName}"
-                )
-            }
-            // IOS client off for every resolve: its audio 403s at ~40-50 s (probe 2026-11-11,
-            // docs/superpowers/plans/2026-11-11-android-playback-stop.md).
-            YoutubeStreamExtractor.setFetchIosClient(false)
         }
     }
+
+    private suspend fun producerStreams(videoId: String): ResolvedStreams? =
+        playerClient.fetchMwebPlayerResponse(videoId, client = DubAudioEnumerator.DubClient.IOS_PRODUCER)
+            ?.let { parseProducerStreams(it, videoId, clock()) }
+            ?.also { android.util.Log.i(ADAPTIVE_PROBE_TAG, "IOS_PRODUCER fallback resolved $videoId") }
 
     /**
      * Clear the stream URL cache.
@@ -884,6 +878,60 @@ class NewPipeExtractorClient(
     }
 
     companion object {
+        /**
+         * An IOS_PRODUCER `/player` answer as streams: its direct H.264/AAC adaptive formats, whose byte ranges feed
+         * the synthetic DASH ladder, plus HLS. The URLs are not bound to a User-Agent, so the iOS-UA fetch path
+         * serves them. Null unless playable with at least one video and one audio track.
+         */
+        internal fun parseProducerStreams(json: org.json.JSONObject, videoId: String, generatedAt: Long): ResolvedStreams? {
+            if (json.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
+            // The answer must be for the video asked: its streams are cached and played under that id.
+            val details = json.optJSONObject("videoDetails")?.takeIf { it.optString("videoId") == videoId } ?: return null
+            val streaming = json.optJSONObject("streamingData") ?: return null
+            val formats = streaming.optJSONArray("adaptiveFormats") ?: return null
+            val video = ArrayList<VideoTrack>()
+            val audio = ArrayList<AudioTrack>()
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                val url = f.optString("url").takeIf { it.isNotEmpty() } ?: continue
+                val mime = f.optString("mimeType")
+                val dash = DubAudioResolver.parseDashMetadata(f, mime)
+                val bitrate = f.optInt("bitrate").takeIf { it > 0 }
+                when {
+                    mime.startsWith("video/") -> {
+                        val height = f.optInt("height")
+                        val fps = f.optInt("fps")
+                        video += VideoTrack(
+                            url = url, mimeType = mime.substringBefore(';'), width = f.optInt("width").takeIf { it > 0 },
+                            height = height.takeIf { it > 0 }, bitrate = bitrate,
+                            qualityLabel = f.optString("qualityLabel").ifEmpty { "${height}p" }, fps = fps.takeIf { it > 0 },
+                            isVideoOnly = true, syntheticDashMetadata = dash, codec = dash?.codec,
+                        )
+                    }
+                    // Original audio only: a dub would otherwise win on bitrate (no language is carried here).
+                    f.optJSONObject("audioTrack")?.optBoolean("audioIsDefault", true) == false -> continue
+                    mime.startsWith("audio/") ->
+                        audio += AudioTrack(url = url, mimeType = mime.substringBefore(';'), bitrate = bitrate, codec = dash?.codec, syntheticDashMetadata = dash)
+                }
+            }
+            if (video.isEmpty() || audio.isEmpty()) return null
+            return ResolvedStreams(
+                streamId = videoId,
+                videoTracks = video.sortedWith(compareByDescending<VideoTrack> { it.height ?: 0 }.thenByDescending { it.bitrate ?: 0 }),
+                audioTracks = audio,
+                durationSeconds = details.optString("lengthSeconds").toIntOrNull()?.takeIf { it > 0 },
+                hlsUrl = streaming.optString("hlsManifestUrl").takeIf { it.isNotEmpty() },
+                isLive = details.optBoolean("isLive"),
+                urlGeneratedAt = generatedAt,
+                extractionClient = ExtractionClient.NEWPIPE_IOS,
+                title = details.optString("title").takeIf { it.isNotBlank() },
+                uploaderChannelId = details.optString("channelId").takeIf { CHANNEL_ID.matches(it) },
+                uploaderName = details.optString("author").takeIf { it.isNotBlank() },
+            )
+        }
+
+        private val CHANNEL_ID = Regex("^UC[A-Za-z0-9_-]{22}$")
+
         /** RV I11: live means LIVE_STREAM/AUDIO_LIVE_STREAM only; an ended broadcast reads VIDEO_STREAM. */
         internal fun isLiveStreamType(type: StreamType): Boolean =
             type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM

@@ -50,6 +50,27 @@ extension Tag {
         }
     }
 
+    /// A made-for-kids catalog video (هادي والهدهد, reported 2026-12-11): VISIONOS refuses it and ANDROID is
+    /// SABR-only, so the IOS_PRODUCER rung must answer an HLS manifest that serves.
+    @Test(.tags(.live), .enabled(if: ProcessInfo.processInfo.environment["INNERTUBE_LIVE"] == "1"))
+    func resolvesAKidsVideoThroughIOSProducer() async throws {
+        let innerTube = InnerTube(
+            keyValueStore: InMemoryKeyValueStore(),
+            availabilityGate: AlwaysAvailable(),
+            locale: InnerTubeLocale(hl: "en", gl: "US"),
+            remoteConfigURL: URL(string: "https://example.invalid/remote-config.json")!
+        )
+
+        let resolved = try await innerTube.resolver.resolve("RROmgeOe-_A", purpose: .player, sourceChannelId: nil, forceRefresh: false)
+
+        guard case .hls(let url, _, _, _, _) = resolved.stream else { Issue.record("expected .hls, got \(resolved.stream)"); return }
+        #expect(resolved.client == .iosProducer)
+        var request = URLRequest(url: url)
+        request.setValue(resolved.userAgent, forHTTPHeaderField: "User-Agent")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        #expect((response as? HTTPURLResponse)?.statusCode == 200)
+    }
+
     /// Muxed save-walk live leg (Task 4 fix round / save-purpose walk): the `requiresMuxed` walk
     /// must land on the ANDROID itag-18 rung against live YouTube, and one 10 MB `Range` chunk of
     /// that URL must answer 206 with bytes (the `ProgressiveEngine` walk shape). Deliberately does

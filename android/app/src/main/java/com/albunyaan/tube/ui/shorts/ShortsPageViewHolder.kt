@@ -41,11 +41,10 @@ class ShortsPageViewHolder(
     ) {
         binding.shortTitle.text = item.title
 
-        // Hide the channel row when we have no channel info (feed mode often
-        // lacks channelName until the item is hydrated). Title and the video
-        // itself stay visible. Subscribe UX lives on the channel detail
-        // screen — the shorts overlay is read-only channel attribution.
-        val hasChannelInfo = item.channelName.isNotBlank()
+        // The channel row only for a Short that carries its approved channel's id (a channel's
+        // Shorts tab). Owner ruling 2026-12-12: a feed or id-seeded Short names no channel, even
+        // once its resolve fills channelName (kept for favourites). Title and video stay visible.
+        val hasChannelInfo = item.channelName.isNotBlank() && item.channelId.isNotBlank()
         binding.shortChannelAvatar.visibility = if (hasChannelInfo) View.VISIBLE else View.GONE
         binding.shortChannelHandle.visibility = if (hasChannelInfo) View.VISIBLE else View.GONE
 

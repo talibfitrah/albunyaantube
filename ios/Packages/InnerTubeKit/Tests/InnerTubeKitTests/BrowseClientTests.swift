@@ -210,6 +210,18 @@ import Testing
         #expect(transport.capturedBodies[0].contains("\"browseId\":\"VL\(Self.playlistId)\""))
     }
 
+    /// A Shorts-only playlist (Noor International's `PLFPn0tJJRUKY`, LIVE 2026-12-11, trimmed to 3 of its 10 items, same
+    /// stripping as the fixtures above plus `ustreamerConfig`/`loggingContext`): one `richGridRenderer` of
+    /// `shortsLockupViewModel` items. iOS read none of it and showed the empty state for 144 of that channel's playlists.
+    @Test func playlistItemsParsesAShortsGrid() async throws {
+        let client = makeClient(RecordingTransport([try fixtureResponse("browse-playlist-shorts-grid")]))
+
+        let page = try await client.playlistItems("PLFPn0tJJRUKY", continuation: nil)
+
+        #expect(page.items.map(\.id) == ["1LaoolDvIMA", "cBs2E8wVPhA", "SgXD00oXxvo"])
+        #expect(page.nextContinuation == "4qmFsgIxEg9WTFBMRlBuMHRKSlJVS1kaDGtnRURDTGNMNEFzQpoCD1ZMUExGUG4wdEpKUlVLWQ%3D%3D")
+    }
+
     // MARK: - c2) the legacy `playlistVideoListRenderer` shape (captured 2026-11-01)
 
     /// "White Noise for Babies" (`PL0IYpdlafdv278Cn5HfCs5fmedQrQbhmT`, 154 videos) is served as

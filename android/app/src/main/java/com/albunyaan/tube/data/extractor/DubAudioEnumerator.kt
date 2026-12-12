@@ -1,6 +1,7 @@
 package com.albunyaan.tube.data.extractor
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.NewPipe
@@ -56,6 +57,7 @@ class DubAudioEnumerator @Inject constructor() {
         }
         try {
             val session = ensureSession()
+            ensureActive() // a cancel during the blocking bootstrap GET sends no POST
             val headers = linkedMapOf(
                 "Content-Type" to listOf("application/json"),
                 "User-Agent" to listOf(client.userAgent),
@@ -69,6 +71,8 @@ class DubAudioEnumerator @Inject constructor() {
             val resp = NewPipe.getDownloader().post(PLAYER_URL, headers, body.toByteArray(Charsets.UTF_8))
             android.util.Log.i(TAG, "${client.clientName} fetch $videoId: ${resp.responseBody().length}b status=${resp.responseCode()}")
             JSONObject(resp.responseBody())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             android.util.Log.w(TAG, "${client.clientName} player fetch failed for $videoId: ${t.javaClass.simpleName} ${t.message}")
             null
@@ -146,6 +150,15 @@ class DubAudioEnumerator @Inject constructor() {
             userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
                 "(KHTML, like Gecko) Version/15.6 Safari/605.1.15",
             clientNameHeader = "1",
+            origin = "https://www.youtube.com",
+        ),
+        /** Playback fallback for videos VISIONOS refuses (made-for-kids): direct H.264/AAC URLs that
+         *  sustain without poToken, nsig or a bound UA (probe 2026-12-11). yt-dlp's `ios_producer`. */
+        IOS_PRODUCER(
+            clientName = "IOS_PRODUCER",
+            clientVersion = "0.147.945",
+            userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            clientNameHeader = "92",
             origin = "https://www.youtube.com",
         ),
     }

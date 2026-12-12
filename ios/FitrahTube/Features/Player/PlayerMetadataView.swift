@@ -8,6 +8,7 @@ struct PlayerMetadataView: View {
     let args: PlayerArgs
 
     @Environment(\.widthClass) private var widthClass
+    @Environment(\.router) private var router
     @Environment(\.locale) private var locale
     // Task 10 (spec §6.11 "no clipped title" at `.accessibility3`): the fixed `.lineLimit(2)`
     // below (Task 8's `text_section_title` "max 2 lines" port) reduced a real title down to
@@ -32,14 +33,16 @@ struct PlayerMetadataView: View {
                     .accessibilityIdentifier("player.metadata.title")
             }
 
-            // Ruling 39: `args.channelName` already resolved the real-title-over-category fallback
-            // upstream (`PlayerArgs.init(item:)`, `Route.swift`) -- this view renders exactly what
-            // it was given and never substitutes anything else when it's nil.
-            if let channelName = args.channelName {
-                Text(channelName)
-                    .font(TypeScale.subtitle)
-                    .foregroundStyle(Color.textSecondary)
-                    .accessibilityIdentifier("player.metadata.channelName")
+            // Ruling 39 + owner ruling 2026-12-12 (`PlayerArgs.shownChannelName`): only an approved channel is named,
+            // and the name opens it (Android's `authorName`).
+            if let channelId = args.approvedChannelId, let channelName = args.channelName {
+                Button {
+                    router.push(.channel(id: channelId, name: channelName, avatarURL: nil))
+                } label: {
+                    Text(channelName).font(TypeScale.subtitle).foregroundStyle(Color.brand)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("player.metadata.channelName")
             }
 
             Text(Self.viewsText(viewCount: args.viewCount, locale: locale))

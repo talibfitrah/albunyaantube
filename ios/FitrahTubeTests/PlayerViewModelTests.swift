@@ -123,6 +123,22 @@ struct PlayerViewModelTests {
         #expect(named.args.channelName == "The list's channel")
     }
 
+    /// 2026-12-11 report: the channel line opens the channel, but only for an uploader the registry approved.
+    @Test(arguments: [true, false])
+    func theChannelLineLinksOnlyAnApprovedUploader(approved: Bool) async throws {
+        var resolved = Self.hls
+        resolved.author = "Alafasy"
+        resolved.channelId = "UCmMcOjsVehVlEOteyrhjI2Q"
+        let vm = PlayerViewModel(resolver: FakeResolver(outcomes: [.success(resolved)]), settings: makeSettings(),
+                                 args: PlayerArgs(videoId: "abcdefghijk", channelName: "Fiqh (a category)"),
+                                 channelApproved: { $0 == "UCmMcOjsVehVlEOteyrhjI2Q" && approved })
+        await vm.open()
+        for _ in 0..<50 where vm.args.approvedChannelId == nil { await Task.yield() }
+        #expect(vm.args.approvedChannelId == (approved ? "UCmMcOjsVehVlEOteyrhjI2Q" : nil))
+        #expect(vm.args.shownChannelName == (approved ? "Alafasy" : nil))   // the link sits under the uploader's name
+        #expect(vm.args.channelId == nil)   // Round 11: the gate's key stays untouched
+    }
+
     @Test func aTitlelessResolveKeepsTheListTitle() async {
         let vm = makeViewModel(resolver: FakeResolver(outcomes: [.success(Self.hls)]), args: listTitledArgs())
         await vm.open()

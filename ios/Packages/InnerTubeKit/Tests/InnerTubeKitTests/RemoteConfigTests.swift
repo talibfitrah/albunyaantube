@@ -5,8 +5,10 @@ import Testing
 @Suite struct RemoteConfigTests {
     @Test func bundledDefaultDecodesWithConfirmedClientTable() {
         let config = RemoteConfig.bundledDefault
-        // The bundled default is exactly the two native rungs; there is no third.
-        #expect(config.resolverOrder == ["visionosHLS", "androidItag18"])
+        // The bundled default is the native rungs; IOS_PRODUCER, last, carries the made-for-kids videos VISIONOS
+        // refuses and ANDROID (SABR-only since 2026-12) answers without an itag 18.
+        #expect(config.resolverOrder == ["visionosHLS", "androidItag18", "iosProducerHLS"])
+        #expect(config.clients["iosProducer"]?.clientName == "IOS_PRODUCER")
         #expect(config.schemaVersion == 1)
         #expect(config.minAppVersion == "1.0.0")
         #expect(config.manifestCacheSeconds == 3600)
@@ -227,9 +229,10 @@ import Testing
         // Playback Phase 2 (spec R2): the two native rungs, then the HD upgrade's switch, and the TV context as the fourth
         // family. The published ladder lost its `embed` rung to owner directive 2026-10-14, and `sanitized` would drop
         // that entry even if it came back.
-        #expect(config.resolverOrder == ["visionosHLS", "androidItag18", "tvSamsungAdaptive"])
+        #expect(config.resolverOrder == ["visionosHLS", "androidItag18", "iosProducerHLS", "tvSamsungAdaptive"])
         #expect(config.resolverOrder == raw.resolverOrder)   // no fallback may mask a bad published order
-        #expect(config.clients.count == 4)            // no clientName mismatch dropped a family
+        #expect(config.clients.count == 5)            // no clientName mismatch dropped a family
+        #expect(config.clients["iosProducer"]?.clientName == "IOS_PRODUCER")
         #expect(config.clients["tvSamsung"]?.clientName == "TVHTML5")
         #expect(config.featuredCategoryId != nil)     // ruling 63's key is present
     }
@@ -279,7 +282,7 @@ import Testing
         #expect(tv.clientName == "TVHTML5")
         #expect(tv.clientNameId == 7)
         #expect(tv.userAgent == "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1")
-        #expect(RemoteConfig.bundledDefault.resolverOrder == ["visionosHLS", "androidItag18"])
+        #expect(!RemoteConfig.bundledDefault.resolverOrder.contains("tvSamsungAdaptive"))
     }
 
     @Test func aPublishedTVRungIsKeptAndAMisnamedTVContextIsDropped() async {

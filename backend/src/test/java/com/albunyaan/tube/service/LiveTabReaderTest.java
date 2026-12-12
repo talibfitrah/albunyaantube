@@ -67,9 +67,9 @@ class LiveTabReaderTest {
         @Override
         public Response execute(Request request) throws ReCaptchaException {
             String url = request.url();
-            if (url.equals("https://www.youtube.com/sw.js")) {   // getClientVersion's first source; cached per JVM after
+            if (url.equals(com.albunyaan.tube.NewPipeSwJsData.URL)) {   // getClientVersion's first source; cached per JVM after
                 return new Response(200, "OK", Map.of(),
-                        "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", url);
+                        com.albunyaan.tube.NewPipeSwJsData.BODY, url);
             }
             if (url.contains("/youtubei/v1/browse")) {
                 browseUrls.add(url);
@@ -195,10 +195,10 @@ class LiveTabReaderTest {
     /** NewPipe through the real prod downloader (NewPipeConfiguration); every browse answers HTTP 429 with this body. */
     static void initProdDownloaderAnswering429(String contentType, String body) {
         OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain -> {
-            boolean swJs = chain.request().url().toString().equals("https://www.youtube.com/sw.js");
+            boolean swJs = chain.request().url().toString().equals(com.albunyaan.tube.NewPipeSwJsData.URL);
             return new okhttp3.Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2)
                     .code(swJs ? 200 : 429).message("")
-                    .body(ResponseBody.create(swJs ? "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"" : body,
+                    .body(ResponseBody.create(swJs ? com.albunyaan.tube.NewPipeSwJsData.BODY : body,
                             MediaType.get(swJs ? "text/javascript" : contentType)))
                     .build();
         }).build();

@@ -451,9 +451,9 @@ class InnerCrawlerTest {
             @Override
             public org.schabi.newpipe.extractor.downloader.Response execute(org.schabi.newpipe.extractor.downloader.Request r)
                     throws IOException {
-                if (r.url().equals("https://www.youtube.com/sw.js")) { // getClientVersion's first source; cached per JVM after
+                if (r.url().equals(com.albunyaan.tube.NewPipeSwJsData.URL)) { // getClientVersion's first source; cached per JVM after
                     return new org.schabi.newpipe.extractor.downloader.Response(200, "OK", Map.of(),
-                            "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", r.url());
+                            com.albunyaan.tube.NewPipeSwJsData.BODY, r.url());
                 }
                 pacer.before(r.url()); // as the prod downloader's hook: every browse is a counted crawler request
                 String hl = UploadsFetcherTest.hl(r);
@@ -669,9 +669,9 @@ class InnerCrawlerTest {
             @Override
             public org.schabi.newpipe.extractor.downloader.Response execute(org.schabi.newpipe.extractor.downloader.Request r)
                     throws IOException {
-                if (r.url().equals("https://www.youtube.com/sw.js")) { // getClientVersion's first source; cached per JVM after
+                if (r.url().equals(com.albunyaan.tube.NewPipeSwJsData.URL)) { // getClientVersion's first source; cached per JVM after
                     return new org.schabi.newpipe.extractor.downloader.Response(200, "OK", Map.of(),
-                            "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", r.url());
+                            com.albunyaan.tube.NewPipeSwJsData.BODY, r.url());
                 }
                 pacer.before(r.url()); // as the prod downloader's hook: every browse is a counted crawler request
                 boolean items = new String(r.dataToSend(), java.nio.charset.StandardCharsets.UTF_8).contains("\"continuation\"");

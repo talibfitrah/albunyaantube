@@ -34,9 +34,9 @@ struct NowPlayingSnapshot: Equatable, Sendable {
         }
         let isLive = state.isLive
         let title = args.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Ruling 39: the real channel title, never the category, never a placeholder. `PlayerArgs`
-        // already applied that preference at its `ContentItem` boundary (ruling 17).
-        let channel = args.channelName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Ruling 39: the real channel title, never the category, never a placeholder -- and only an approved
+        // channel's (owner ruling 2026-12-12, `PlayerArgs.shownChannelName`).
+        let channel = args.shownChannelName?.trimmingCharacters(in: .whitespacesAndNewlines)
         return NowPlayingSnapshot(
             title: title?.isEmpty == false ? title! : String(localized: "player_default_title"),
             channel: channel?.isEmpty == false ? channel : nil,

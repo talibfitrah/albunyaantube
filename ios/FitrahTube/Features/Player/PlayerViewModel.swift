@@ -435,6 +435,9 @@ extension StreamState {
     private let liveCheck: (@Sendable (_ channelId: String, _ videoId: String) async throws -> LiveChannelLives)?
     /// The catalog's `liveLink(videoId:)`, the heartbeat's question for an exact live link (`args.liveLink`). nil = none.
     private let linkCheck: (@Sendable (_ videoId: String) async throws -> Void)?
+    /// Whether the registry approved a channel (`BackendAvailabilityGate.exclusions(channelId:)` registered): only an
+    /// approved uploader's channel line is a link. nil = no link.
+    private let channelApproved: (@Sendable (_ channelId: String) async -> Bool)?
     /// The heartbeat loop (`startLiveHeartbeat`). Ignored by observation so `deinit` can cancel it.
     @ObservationIgnored private var liveHeartbeat: Task<Void, Never>?
     /// What the running heartbeat checks (id|channel|link) and which run it is: a cancelled run's exit never clears a newer one.
@@ -484,6 +487,7 @@ extension StreamState {
          liveLookup: LiveLookup? = nil,
          liveCheck: (@Sendable (_ channelId: String, _ videoId: String) async throws -> LiveChannelLives)? = nil,
          linkCheck: (@Sendable (_ videoId: String) async throws -> Void)? = nil,
+         channelApproved: (@Sendable (_ channelId: String) async -> Bool)? = nil,
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          clock: @escaping @Sendable () -> Date = { Date() },
          masterTransport: any BoundedHTTPTransport = QualityOption.masterTransport) {
@@ -497,6 +501,7 @@ extension StreamState {
         self.liveLookup = liveLookup
         self.liveCheck = liveCheck
         self.linkCheck = linkCheck
+        self.channelApproved = channelApproved
         self.sleep = sleep
         self.clock = clock
         self.audioOnly = settings.audioOnly
@@ -1876,6 +1881,17 @@ extension StreamState {
         if (args.channelName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let author = result.resolved?.author, !author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             args.channelName = author
+        }
+        // The channel line's link: the uploader, once the registry approved it. Display only, its own field: never
+        // `args.channelId`, the source channel the availability gate probes instead of the video (Round 11).
+        // Its name is the uploader's too, so the link never sits under another name (a category, an old row's).
+        if let uploader = result.resolved?.channelId, args.approvedChannelId != uploader, let channelApproved {
+            let uploaderName = result.resolved?.author.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            Task { [weak self] in
+                guard await channelApproved(uploader), let self, self.args.videoId == videoId else { return }
+                if let uploaderName { self.args.channelName = uploaderName }
+                self.args.approvedChannelId = uploader
+            }
         }
         // Spec §4.9: the kept 360p goes only when a resolve replaces the stream on screen. A silent refresh that never
         // lands (it failed, or is still out) keeps it, so the HD stream still drops back and never reaches `decide`,

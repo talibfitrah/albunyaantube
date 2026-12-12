@@ -138,16 +138,24 @@ nonisolated struct PlayerArgs: Hashable, Sendable {
     /// Short's swipe), paged by `ChannelQueueSource`. Its own key, never `playlistId`: the report's parent stays the
     /// channel (`reportContext`). Rides along in `swapArgs`, as `playlistId` does.
     var queueChannelId: String? = nil
+    /// The resolved uploader's channel, set by the player once the registry approved it: the channel line's link.
+    /// Display only -- never `channelId`, which the availability gate probes instead of the video.
+    var approvedChannelId: String? = nil
+
+    /// Owner ruling 2026-12-12: the player names a video's channel only when the registry approved it (and then the
+    /// name opens it). An unapproved or not-yet-checked channel is mentioned nowhere -- name line, lock screen, Cast.
+    /// `channelName` itself stays for favourites (`PutFavoriteRequest` @NotBlank).
+    var shownChannelName: String? { approvedChannelId == nil ? nil : channelName }
 }
 
 extension PlayerArgs {
     /// The catalog-item mapping every screen that can open the player needs. One copy (gate s1-2):
     /// it was pasted identically into `HomeViewModel`, `ContentListView`, `FeaturedView` and
-    /// `SearchView`, which made RULINGS #17 -- `channelName` prefers the video's real
-    /// `channelTitle`, falling back to `category` only when nil (Android always used `category`, a
-    /// mapping bug) -- something that had to stay independently correct in four places.
+    /// `SearchView`, which made RULINGS #17 -- `channelName` is the video's real `channelTitle`
+    /// -- something that had to stay independently correct in four places. Never the category
+    /// (ruling 39): a catalog row without a channel title leaves it nil, and the resolve's uploader fills it.
     init(item: ContentItem) {
-        self.init(videoId: item.id, title: item.title, channelName: item.channelTitle ?? item.category,
+        self.init(videoId: item.id, title: item.title, channelName: item.channelTitle,
                   thumbnailURL: item.thumbnailURL, description: item.description,
                   durationSeconds: item.durationSeconds, viewCount: item.viewCount, channelId: item.liveChannelId)
         liveChannelId = item.liveChannelId          // §9.3(b): the availability gate checks the channel (F15)

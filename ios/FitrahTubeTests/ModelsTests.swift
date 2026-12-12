@@ -15,9 +15,9 @@ struct ModelsTests {
     }
 
     /// Moved off `HomeViewModel` when the four identical copies of this mapping collapsed into
-    /// `PlayerArgs(item:)` (gate s1-2). RULINGS #17: `channelName` prefers the video's real
-    /// `channelTitle`, falling back to `category` only when nil.
-    @Test func playerArgsFromItemPrefersChannelTitleFallingBackToCategory() {
+    /// `PlayerArgs(item:)` (gate s1-2). RULINGS #17: `channelName` is the video's real
+    /// `channelTitle`; ruling 39: never the category, so a row without one leaves it nil for the resolve to fill.
+    @Test func playerArgsFromItemTakesTheChannelTitleNeverTheCategory() {
         let withChannelTitle = ContentItem(
             id: "v1", type: .video, title: "Title", category: "Fiqh", description: "Desc",
             thumbnailURL: URL(string: "https://example.com/a.jpg"), durationSeconds: 90,
@@ -41,7 +41,7 @@ struct ModelsTests {
             thumbnailURL: nil, durationSeconds: nil, uploadedDaysAgo: nil, viewCount: nil,
             channelTitle: nil, subscribers: nil, videoCount: nil, itemCount: nil
         )
-        #expect(PlayerArgs(item: withoutChannelTitle).channelName == "Fallback Category")
+        #expect(PlayerArgs(item: withoutChannelTitle).channelName == nil)
     }
 
     /// B4 task 1: `channelAvatarURL` is new and defaults to nil, so this mapping -- pasted nowhere

@@ -181,8 +181,8 @@ data class ResolvedStreams(
  */
 enum class ExtractionClient {
     /**
-     * Every NewPipe resolve (VISIONOS + ANDROID URLs); fetched with the iOS-app UA they were
-     * proven with, probe 2026-11-11. The NewPipe IOS client itself is off.
+     * Every resolve: NewPipe's VISIONOS URLs and the IOS_PRODUCER fallback's; fetched with the iOS-app
+     * UA (VISIONOS proven with it 2026-11-11; IOS_PRODUCER URLs are not UA-bound, probe 2026-12-11).
      */
     NEWPIPE_IOS,
     /** NewPipe Android client; Android UA. */

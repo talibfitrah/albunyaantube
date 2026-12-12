@@ -96,10 +96,13 @@ class PlayerViewModelPlaylistPagingTest {
         }
     }
 
-    private fun createViewModel() = playerViewModel(
+    private fun createViewModel(
+        contentService: com.albunyaan.tube.data.source.ContentService = com.albunyaan.tube.data.source.FakeContentService(),
+    ) = playerViewModel(
         repository = fakePlayerRepository,
         playlistDetailRepository = fakePlaylistRepository,
         favoritesRepository = fakeFavoritesRepository,
+        contentService = contentService,
     )
 
     // =============================================================================
@@ -772,6 +775,28 @@ class PlayerViewModelPlaylistPagingTest {
         assertEquals("Test Channel", fakeFavoritesRepository.getAllFavorites().first().single().channelName)
     }
 
+    // 2026-12-11 report: a standalone playlist hid the name of a video whose own channel IS approved.
+    @Test
+    fun `a standalone playlist shows the name of a video whose uploader is approved`() = runTest {
+        fakePlaylistRepository.setPages(listOf(PlaylistPage(listOf(createPlaylistItem(1, "video_1")), null)))
+        fakePlayerRepository.resolvedStreams = createResolvedStreams("video_1").copy(uploaderChannelId = APPROVED_UPLOADER)
+        val content = object : com.albunyaan.tube.data.source.ContentService by com.albunyaan.tube.data.source.FakeContentService() {
+            override suspend fun isInApprovedRegistry(
+                type: com.albunyaan.tube.data.source.AvailabilityCheckType, youtubeId: String,
+            ) = youtubeId == APPROVED_UPLOADER   // the playlist's own owner is not
+        }
+        val viewModel = createViewModel(content)
+        try {
+            viewModel.loadPlaylist("PL123", startIndexHint = 0)
+            advanceUntilIdle()
+
+            assertEquals("Test Channel", viewModel.state.value.currentItem?.channelName)
+            assertEquals(APPROVED_UPLOADER, viewModel.state.value.currentItem?.approvedChannelId)
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
+    }
+
     // Owner issue 1 (a): the player takes videoDetails.title; Up Next rows stay the list's titles (ruling (b) is separate).
     @Test
     fun `a playlist start shows the resolved title while Up Next keeps the row titles`() = runTest {
@@ -836,3 +861,5 @@ class PlayerViewModelPlaylistPagingTest {
         urlTimebaseVersion = ResolvedStreams.URL_TIMEBASE_VERSION
     )
 }
+
+private const val APPROVED_UPLOADER = "UCVu5FacwjtXO1M9haBiFFGw"

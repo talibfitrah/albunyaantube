@@ -88,6 +88,11 @@ injection, reflection, Retrofit/Jackson-bound DTOs, layout-inflated views), and
 **never delete pre-existing code without an explicit yes from the user**. Bloat
 introduced by the current change may be removed directly.
 
+Every stage, and every implementation before it, applies the Karpathy guidelines
+(`andrej-karpathy-skills:karpathy-guidelines`) and ponytail (`ponytail:ponytail`,
+full; `ponytail:ponytail-review` over the diff in stages 1 and 8). Reviewers flag
+violations of either as findings.
+
 1. **Bloat audit (pre)**: run the `code-upgrade` Bloat Audit scoped to the diff
    and the files just touched, before any other review. Strip self-introduced
    bloat now; queue pre-existing findings as questions for the user.

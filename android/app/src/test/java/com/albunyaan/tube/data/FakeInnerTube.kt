@@ -17,7 +17,7 @@ class FakeInnerTube : Downloader() {
     var onCall: () -> Unit = {}
 
     override fun execute(request: Request): Response {
-        // NewPipe reads the web client version off sw.js before its first InnerTube call.
+        // NewPipe 0.27.1 reads the web client version off sw.js_data before its first InnerTube call.
         if (request.url().contains("sw.js")) return Response(200, "", emptyMap(), SW_JS, request.url())
         onCall()
         val body = request.dataToSend()?.let { String(it) }.orEmpty()
@@ -26,8 +26,8 @@ class FakeInnerTube : Downloader() {
     }
 
     companion object {
-        private const val SW_JS =
-            """var x={"INNERTUBE_API_KEY":"AIzaTest","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20260120.01.00"};"""
+        /** sw.js_data: the version sits at [0][2][0][0][16] (same body as the backend's NewPipeSwJsData). */
+        private val SW_JS = ")]}'\n[[null,null,[[[" + "null,".repeat(16) + "\"2.20260120.01.00\"]]]]]"
 
         /** A continuation answer listing [items] (videoId to its channel's UC id), followed by [next] when there is more. */
         fun continuation(items: List<Pair<String, String>>, next: String? = null): String {

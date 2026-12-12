@@ -97,7 +97,8 @@ class PlayerViewModelChannelQueueTest {
         assertTrue(state.hasNext)
         // Channel videos are approved through their channel, not one by one: each keeps it for the stream gate.
         assertTrue(state.upNext.all { it.sourceChannelId == "UC_lectures" })
-        assertTrue(state.upNext.all { it.channelName == "Lecture Channel" })
+        // Owner ruling 2026-12-12: a row whose own channel the registry has not approved names no channel.
+        assertTrue(state.upNext.all { it.channelName.isEmpty() })
     }
 
     @Test

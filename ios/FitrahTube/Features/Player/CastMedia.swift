@@ -43,7 +43,7 @@ nonisolated enum CastMedia {
             return nil
         }
         return CastMediaInfo(contentURL: url,
-                             title: args.title ?? args.videoId, channelName: args.channelName,
+                             title: args.title ?? args.videoId, channelName: args.shownChannelName,
                              thumbnailURL: args.thumbnailURL)
     }
 

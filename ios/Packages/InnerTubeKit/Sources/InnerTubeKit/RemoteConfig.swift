@@ -92,7 +92,7 @@ extension RemoteConfig {
     ///
     /// `tvSamsungAdaptive` is the HD upgrade's switch (spec R43): walks skip it; listing it turns `StreamResolver.upgrade` on.
     public static let knownResolverStrategies: Set<String> = [
-        "visionosHLS", "androidItag18", "tvSamsungAdaptive",
+        "visionosHLS", "iosProducerHLS", "androidItag18", "tvSamsungAdaptive",
     ]
 
     /// Loaded once from the bundled `remote-config-default.json` (Task 1's frozen client table).
@@ -186,12 +186,12 @@ public actor RemoteConfigStore {
 
     /// The `clientName` each known `clients[key]` must carry (mirrors `ClientFamily.expectedClientName`).
     private static let expectedClientNames: [String: String] = [
-        "visionos": "VISIONOS", "android": "ANDROID", "web": "WEB", "tvSamsung": "TVHTML5",
+        "visionos": "VISIONOS", "android": "ANDROID", "web": "WEB", "tvSamsung": "TVHTML5", "iosProducer": "IOS_PRODUCER",
     ]
 
     /// The strategies a resolve walk POSTs for (`StreamResolver.runRung`); every other known one (`tvSamsungAdaptive`)
     /// is skipped by walks.
-    private static let walkStrategies: Set<String> = ["visionosHLS", "androidItag18"]
+    private static let walkStrategies: Set<String> = ["visionosHLS", "iosProducerHLS", "androidItag18"]
     private static let log = Logger(subsystem: "com.albunyaan.tube", category: "RemoteConfig")
 
     private static func sanitized(_ config: RemoteConfig) -> RemoteConfig {

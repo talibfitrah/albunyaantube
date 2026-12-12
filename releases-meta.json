@@ -1,4 +1,9 @@
 {
+  "1.0.9": {
+    "en": "Kids videos play again. The player names a channel only when it is on FitrahTube, and tapping it opens the channel.",
+    "ar": "مقاطع الأطفال تعمل من جديد. المشغّل يذكر القناة فقط إن كانت على فطرة تيوب، والنقر عليها يفتح القناة.",
+    "nl": "Kindervideo's spelen weer. De speler noemt een kanaal alleen als het op FitrahTube staat; tikken opent het kanaal."
+  },
   "1.0.8": {
     "en": "Search puts exact matches first; a channel's videos continue in Up next; channel Shorts swipe one to the next.",
     "ar": "البحث يعرض المطابقة التامة أولاً، ومقاطع القناة تتواصل في «التالي»، وشورتس القناة تُسحب واحدًا تلو الآخر.",

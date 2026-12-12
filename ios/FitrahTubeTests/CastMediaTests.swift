@@ -11,10 +11,12 @@ import Testing
 @Suite(.perTest)
 struct CastMediaTests {
     /// Approved lecture id (never a music-video id).
-    private let args = PlayerArgs(videoId: "xc7keR2piUM",
-                                  title: "Tafsir of Surah Al-Kahf",
-                                  channelName: "Fixture Channel",
-                                  thumbnailURL: URL(string: "https://i.example/thumb.jpg"))
+    private let args: PlayerArgs = {
+        var args = PlayerArgs(videoId: "xc7keR2piUM", title: "Tafsir of Surah Al-Kahf", channelName: "Fixture Channel",
+                              thumbnailURL: URL(string: "https://i.example/thumb.jpg"))
+        args.approvedChannelId = "UCmMcOjsVehVlEOteyrhjI2Q"   // owner ruling 2026-12-12: only an approved one is named
+        return args
+    }()
 
     private func resolved(_ stream: ResolvedStream) -> Resolved {
         Resolved(stream: stream, client: .visionos, userAgent: "FitrahTube/Test",

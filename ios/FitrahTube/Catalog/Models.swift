@@ -24,7 +24,8 @@ nonisolated struct ContentItem: Identifiable, Hashable, Sendable {
     let durationSeconds: Int?
     let uploadedDaysAgo: Int?
     let viewCount: Int64?
-    let channelTitle: String?
+    /// `var` for the player's Up next rows, which name no channel (`withoutChannel`).
+    var channelTitle: String?
     let subscribers: Int64?
     let videoCount: Int?
     let itemCount: Int?

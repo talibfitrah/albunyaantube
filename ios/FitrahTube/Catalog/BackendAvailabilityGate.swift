@@ -64,6 +64,13 @@ struct BackendAvailabilityGate: AvailabilityGate {
         await answer("api/v1/channels/\(channelId)", fresh: fresh)
     }
 
+    /// The player's channel line (owner ruling 2026-12-12): true only on a fresh 200 for the channel. Fail-closed, so
+    /// never a remembered answer: a channel withdrawn since, or an unreachable server, names nothing.
+    func channelIsApproved(_ channelId: String) async -> Bool {
+        if case .lists(let lists) = await fetch("api/v1/channels/\(channelId)") { return lists.registered }
+        return false
+    }
+
     /// The playlist's, same semantics. A 404 is a playlist the backend does not list (`registered == false`).
     func exclusions(playlistId: String, fresh: Bool) async -> Exclusions? {
         await answer("api/v1/playlists/\(playlistId)", fresh: fresh)

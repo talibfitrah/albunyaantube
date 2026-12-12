@@ -140,8 +140,8 @@ class UploadsFetcherTest {
         NewPipe.init(new Downloader() {
             @Override
             public Response execute(Request r) {
-                if (r.url().equals("https://www.youtube.com/sw.js")) { // getClientVersion's first source; cached per JVM after
-                    return new Response(200, "OK", Map.of(), "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", r.url());
+                if (r.url().equals(com.albunyaan.tube.NewPipeSwJsData.URL)) { // getClientVersion's first source; cached per JVM after
+                    return new Response(200, "OK", Map.of(), com.albunyaan.tube.NewPipeSwJsData.BODY, r.url());
                 }
                 if (!r.url().contains("/youtubei/v1/browse")) throw new AssertionError("unexpected request " + r.url());
                 browse.add(r);
@@ -191,8 +191,8 @@ class UploadsFetcherTest {
         NewPipe.init(new Downloader() {
             @Override
             public Response execute(Request r) {
-                if (r.url().equals("https://www.youtube.com/sw.js")) { // getClientVersion's first source; cached per JVM after
-                    return new Response(200, "OK", Map.of(), "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", r.url());
+                if (r.url().equals(com.albunyaan.tube.NewPipeSwJsData.URL)) { // getClientVersion's first source; cached per JVM after
+                    return new Response(200, "OK", Map.of(), com.albunyaan.tube.NewPipeSwJsData.BODY, r.url());
                 }
                 asked.add(hl(r));
                 boolean items = new String(r.dataToSend(), StandardCharsets.UTF_8).contains("\"continuation\"");

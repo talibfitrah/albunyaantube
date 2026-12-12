@@ -125,7 +125,34 @@ class PlayerViewModelOriginalTitleTest {
         }
     }
 
+    /**
+     * A deep link or row with no channel name takes the resolve's uploader. Owner ruling 2026-12-12: only an approved
+     * channel is named on the player (and links); an unapproved one is not mentioned, its raw name kept for favourites.
+     * An approved line shows the uploader's own name, never a row's other one under its link.
+     */
+    @Test fun `a nameless row takes the resolved uploader and names only an approved channel`() = runTest(dispatcher) {
+        for (approved in listOf(true, false)) for (opened in listOf("", "Fiqh (a category)")) {
+            repository.resolvedStreams = streams().copy(uploaderName = UPLOADER, uploaderChannelId = CHANNEL)
+            val content = object : com.albunyaan.tube.data.source.ContentService by com.albunyaan.tube.data.source.FakeContentService() {
+                override suspend fun isInApprovedRegistry(
+                    type: com.albunyaan.tube.data.source.AvailabilityCheckType, youtubeId: String,
+                ) = approved && youtubeId == CHANNEL
+            }
+            val vm = playerViewModel(repository = repository, contentService = content)
+            vm.cancelAfter {
+                vm.loadVideo(videoId = "vid", title = LIST_TITLE, channelName = opened)
+                advanceUntilIdle()
+
+                assertEquals(if (approved) UPLOADER else "", vm.state.value.currentItem?.channelName)
+                assertEquals(if (approved) CHANNEL else null, vm.state.value.currentItem?.approvedChannelId)
+                assertTrue("the raw name keeps the heart", vm.state.value.canFavorite)
+            }
+        }
+    }
+
     private companion object {
+        const val UPLOADER = "هادي والهدهد"
+        const val CHANNEL = "UCVu5FacwjtXO1M9haBiFFGw"
         const val LIST_TITLE = "Juz Amma (list)"
         const val ORIGINAL = "جزء عم المعلم مشاري راشد العفاسي"
     }

@@ -416,6 +416,11 @@ public actor BrowseClient {
                         if let list = items.first.flatMap({ dig($0, "playlistVideoListRenderer", "contents") as? [[String: Any]] }) {
                             return list
                         }
+                        // A Shorts-only playlist: its shortsLockupViewModel items sit in one richGridRenderer and its
+                        // continuationItemViewModel in the next section (2026-12-11).
+                        if let rich = items.first.flatMap({ dig($0, "richGridRenderer", "contents") as? [[String: Any]] }) {
+                            return rich + sections.filter { $0["continuationItemViewModel"] != nil }
+                        }
                         return items
                     }
                 }
@@ -439,6 +444,8 @@ public actor BrowseClient {
     /// The legacy playlist list wraps its `continuationCommand` in a `commandExecutorCommand`, next
     /// to a "Reload for updates" toast command.
     private static func continuationToken(_ item: [String: Any]) -> String? {
+        let viewModelCommand = dig(item, "continuationItemViewModel", "continuationCommand", "innertubeCommand")
+        if let token = dig(viewModelCommand, "continuationCommand", "token") as? String { return token }
         let endpoint = dig(item, "continuationItemRenderer", "continuationEndpoint")
         if let token = dig(endpoint, "continuationCommand", "token") as? String { return token }
         let commands = (dig(endpoint, "commandExecutorCommand", "commands") as? [[String: Any]]) ?? []

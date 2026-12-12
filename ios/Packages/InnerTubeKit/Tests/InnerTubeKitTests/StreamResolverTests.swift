@@ -335,6 +335,21 @@ import Testing
         }
     }
 
+    /// A made-for-kids video, December 2026: VISIONOS refuses it and ANDROID (SABR-only) answers OK with no itag 18,
+    /// so the last rung, IOS_PRODUCER, plays its HLS (live probe 2026-12-11 on RROmgeOe-_A).
+    @Test func aKidsVideoThatNeitherNativeRungServesPlaysFromIOSProducer() async throws {
+        let transport = RecordingTransport([
+            try fixtureResponse("player-unplayable-kids"), androidOKWithoutItag18, try fixtureResponse("player-ok-hls"),
+        ])
+        let (resolver, _) = makeResolver(transport: transport)
+
+        let resolved = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
+
+        guard case .hls = resolved.stream else { Issue.record("expected .hls, got \(resolved.stream)"); return }
+        #expect(resolved.client == .iosProducer)
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["101", "3", "92"])
+    }
+
     // MARK: - c) ageGate is terminal, never rotates, and never hands off to YouTube
 
     /// OWNER DIRECTIVE 2026-08-27: an age gate used to jump the ladder to a YouTube hand-off. There
@@ -700,9 +715,10 @@ import Testing
     }
 
     /// Review Focus 2. A live stream has no itag 18: after its rung-1 stream fails, the walk must wrap
-    /// back to VISIONOS as the last resort, not end in an error with nothing left to try.
+    /// back to VISIONOS as the last resort, not end in an error with nothing left to try (IOS_PRODUCER
+    /// answers without a manifest here).
     @Test func aDemotedLiveStreamWrapsBackToTheFailedRung() async throws {
-        let transport = RecordingTransport([androidOKWithoutItag18, try fixtureResponse("player-live")])
+        let transport = RecordingTransport([androidOKWithoutItag18, androidOKWithoutItag18, try fixtureResponse("player-live")])
         let (resolver, _) = makeResolver(transport: transport)
         await resolver.demote(Self.videoId, failed: .visionos)
 
@@ -711,7 +727,7 @@ import Testing
         guard case .hls(_, let isLive, _, _, _) = resolved.stream, isLive else {
             Issue.record("expected live .hls, got \(resolved.stream)"); return
         }
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "101"])
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "92", "101"])
     }
 
     /// Review F2: `demote` rotates by `family(of:)`, and an unmapped strategy would make it a silent
@@ -739,7 +755,7 @@ import Testing
         let transport = RecordingTransport([try fixtureResponse("player-unplayable-kids"), androidItag18Response])
         let store = configStore(resolverOrder: ["tvSamsungAdaptive"])
         // Spec §4.1: the TV rung anywhere in the order is the HD switch, so the fallback keeps it after the bundled rungs.
-        #expect(await store.current().resolverOrder == ["visionosHLS", "androidItag18", "tvSamsungAdaptive"])
+        #expect(await store.current().resolverOrder == ["visionosHLS", "androidItag18", "iosProducerHLS", "tvSamsungAdaptive"])
         let (resolver, _) = makeResolver(transport: transport, configStore: store)
         let resolved = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
         guard case .progressive = resolved.stream else { Issue.record("expected the 360p"); return }
@@ -786,7 +802,8 @@ import Testing
     /// for the video answers ANDROID's `.progressive`, which has none: the save failed NO_STREAM for
     /// the rest of the session. The HLS walk is the muxed walk's mirror -- ANDROID advances wherever
     /// the demotion put it -- and its manifest never lands under the plain key, where the player's
-    /// next open would get back the HLS it just stepped down from.
+    /// next open would get back the HLS it just stepped down from. After VISIONOS's demotion the next
+    /// HLS rung is IOS_PRODUCER, whose answer carries the itag 140 too.
     @Test func anHLSWalkAfterADemotionSkipsAndroidAndYieldsTheItag140() async throws {
         let clock = ManualClock()
         let cache = ManifestCache(remoteConfig: defaultConfigStore())
@@ -802,7 +819,7 @@ import Testing
             Issue.record("expected .hls, got \(resolved.stream)"); return
         }
         #expect(audioOnlyURL != nil, "the HLS answer lost its itag 140")
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["101"])
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["92"])
         #expect(await cache.get(Self.videoId, now: clock.wallNow) == nil, "the HLS walk wrote the plain key")
     }
 
@@ -830,7 +847,7 @@ import Testing
     @Test func aBotCheckedHLSWalkNeverArmsTheCooldown() async throws {
         let clock = ManualClock()
         let transport = FixtureTransport(routes: [
-            .init(match: { $0.headers["X-YouTube-Client-Name"] == "101" },
+            .init(match: { $0.headers["X-YouTube-Client-Name"] != "3" },
                   response: try fixtureResponse("player-botcheck")),
             .init(match: { $0.headers["X-YouTube-Client-Name"] == "3" }, response: androidItag18Response)
         ])
@@ -854,7 +871,7 @@ import Testing
 
     /// Owner rule: a video plays unless the source no longer serves it. VISIONOS was serving this one
     /// moments ago, so after a demotion ANDROID's UNPLAYABLE (it opens the walk now) is held as the
-    /// pending verdict while the wrapped VISIONOS rung gets its turn.
+    /// pending verdict while the rungs after it (IOS_PRODUCER, then the wrapped VISIONOS) get their turn.
     @Test func aDemotedWalkTriesTheWrappedRungAfterAnAndroidRefusal() async throws {
         let transport = RecordingTransport([try fixtureResponse("player-geo-android"), try fixtureResponse("player-ok-hls")])
         let (resolver, _) = makeResolver(transport: transport)
@@ -863,20 +880,23 @@ import Testing
         let resolved = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: true)
 
         guard case .hls = resolved.stream else { Issue.record("expected .hls, got \(resolved.stream)"); return }
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "101"])
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "92"])
     }
 
     /// If nothing then serves and the wrapped rungs failed WITHOUT a bot check (here VISIONOS refuses
     /// too), the held verdict stands: "not available", no Retry, no trip.
     @Test func aDemotedWalkThatEndsWithoutAStreamKeepsTheSourcesVerdict() async throws {
-        let transport = RecordingTransport([try fixtureResponse("player-geo-android"), try fixtureResponse("player-geo-visionos")])
+        let transport = RecordingTransport([
+            try fixtureResponse("player-geo-android"), try fixtureResponse("player-geo-visionos"),
+            try fixtureResponse("player-geo-visionos"),
+        ])
         let (resolver, session) = makeResolver(transport: transport)
         await resolver.demote(Self.videoId, failed: .visionos)
 
         await expectThrows(.unavailable(videoId: Self.videoId)) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: true)
         }
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "101"])   // the wrapped rung was tried
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "92", "101"])   // the rest were tried
         #expect(await session.loadCooldown().tripCount == 0)
     }
 
@@ -928,7 +948,7 @@ import Testing
         } catch {
             Issue.record("expected URLError(.notConnectedToInternet), got \(error)")
         }
-        #expect(transport.callCount == 2)   // ANDROID refused, the wrapped rung was tried and failed
+        #expect(transport.callCount == 3)   // ANDROID refused, IOS_PRODUCER and the wrapped rung were tried and failed
         #expect(await session.loadCooldown().tripCount == 0)
     }
 
@@ -944,12 +964,12 @@ import Testing
         await expectThrows(.transport("HTTP 503")) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: true)
         }
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "101"])
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "92", "101"])
         #expect(await session.loadCooldown().tripCount == 0)
     }
 
-    /// Same rule, from the other end of the ladder: a video demoted after ANDROID walks VISIONOS
-    /// first, and ANDROID's later refusal is held behind VISIONOS's our-side failure -- retryable.
+    /// Same rule, from the other end of the ladder: a video demoted after ANDROID walks IOS_PRODUCER and
+    /// VISIONOS first, and ANDROID's later refusal is held behind their our-side failure -- retryable.
     @Test func aWalkDemotedAfterAndroidWhoseVisionosFailedOnOurSideIsRetryable() async throws {
         let transport = FailFirstTransport(error: URLError(.notConnectedToInternet),
                                            then: try fixtureResponse("player-geo-android"))
@@ -964,7 +984,7 @@ import Testing
         } catch {
             Issue.record("expected URLError(.notConnectedToInternet), got \(error)")
         }
-        #expect(transport.callCount == 2)   // VISIONOS failed, ANDROID refused
+        #expect(transport.callCount == 3)   // IOS_PRODUCER and VISIONOS failed, ANDROID refused
         #expect(await session.loadCooldown().tripCount == 0)
     }
 
@@ -996,7 +1016,7 @@ import Testing
         await #expect(throws: DecodingError.self) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: true)
         }
-        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "101"])
+        #expect(transport.recorded.map { $0.headers["X-YouTube-Client-Name"] } == ["3", "92", "101"])
         #expect(await session.loadCooldown().tripCount == 0)
     }
 
@@ -1039,22 +1059,23 @@ import Testing
 
     // MARK: - d8) one resolve walk records at most ONE bot-check trip (review F2a)
 
-    /// Both rungs see the same LOGIN_REQUIRED, so a single walk used to call `recordBotCheck()`
+    /// Every rung sees the same LOGIN_REQUIRED, so a single walk used to call `recordBotCheck()`
     /// once PER RUNG: one video escalated trip 1 -> trip 2 = a 4 h app-wide persisted cooldown
     /// in seconds. A walk is one incident; it records one trip (which alone arms nothing, spec R10) — and only because
     /// the walk FAILS overall (owner ruling 2026-09-01: the trip is recorded at walk end, never
     /// mid-walk).
-    @Test func aTwoRungWalkAgainstABotCheckedTransportRecordsExactlyOneTrip() async throws {
+    @Test func aWalkAgainstABotCheckedTransportRecordsExactlyOneTrip() async throws {
         let clock = ManualClock()
         let transport = RecordingTransport([try fixtureResponse("player-botcheck")])
         let (resolver, session) = makeResolver(transport: transport, clock: clock)
         await session.setVisitorData("v1", for: .visionos)   // skip the bootstrap path: this is a
-        await session.setVisitorData("v1", for: .android)    // genuine bot check on both rungs
+        await session.setVisitorData("v1", for: .android)    // genuine bot check on every rung
+        await session.setVisitorData("v1", for: .iosProducer)
 
         await expectThrows(.botCheck) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
         }
-        #expect(transport.callCount == 4)   // per rung: POST + adopt the fresh visitor + retry POST
+        #expect(transport.callCount == 6)   // per rung: POST + adopt the fresh visitor + retry POST
         #expect(await session.loadCooldown().tripCount == 1)
         #expect(await session.cooldownRemaining(now: clock.wallNow) == nil)  // one failed walk arms nothing (spec R10)
     }
@@ -1110,8 +1131,8 @@ import Testing
 
     /// Real YouTube mints a new `visitorData` on every bot check (the fixtures reuse one). The
     /// adopt-and-retry must still be ONE retry per rung -- the retry runs with `canRotate: false`,
-    /// so its own fresh token is adopted for the next walk but never chased. Two rungs, two POSTs
-    /// each, both rotation slots untouched, one trip for the walk.
+    /// so its own fresh token is adopted for the next walk but never chased. Three rungs, two POSTs
+    /// each, every rotation slot untouched, one trip for the walk.
     @Test func botChecksThatEachCarryANewTokenStillCostOnlyOneRetryPerRung() async throws {
         let clock = ManualClock()
         let template = try String(decoding: fixtureResponse("player-botcheck").body, as: UTF8.self)
@@ -1123,17 +1144,20 @@ import Testing
         let (resolver, session) = makeResolver(transport: transport, clock: clock)
         await session.setVisitorData("v1", for: .visionos)
         await session.setVisitorData("v1", for: .android)
+        await session.setVisitorData("v1", for: .iosProducer)
 
         await expectThrows(.botCheck) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
         }
 
-        #expect(transport.callCount == 4)
-        #expect(transport.recorded.map { $0.headers["X-Goog-Visitor-Id"] } == ["v1", "TOKEN0", "v1", "TOKEN2"])
+        #expect(transport.callCount == 6)
+        #expect(transport.recorded.map { $0.headers["X-Goog-Visitor-Id"] } == ["v1", "TOKEN0", "v1", "TOKEN2", "v1", "TOKEN4"])
         #expect(await session.visitorData(for: .visionos) == "TOKEN1")   // the retry's token is kept, not chased
         #expect(await session.visitorData(for: .android) == "TOKEN3")
+        #expect(await session.visitorData(for: .iosProducer) == "TOKEN5")
         #expect(await session.rotate(.visionos) == true)
         #expect(await session.rotate(.android) == true)
+        #expect(await session.rotate(.iosProducer) == true)
         #expect(await session.loadCooldown().tripCount == 1)
     }
 
@@ -1189,7 +1213,7 @@ import Testing
         await expectThrows(.botCheck) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
         }
-        #expect(transport.callCount == 2)                            // one POST per rung, no rotate-retry
+        #expect(transport.callCount == 3)                            // one POST per rung, no rotate-retry
         #expect(await session.visitorData(for: .visionos) == "v1")   // healthy token kept
         #expect(await session.visitorData(for: .android) == "v1")
         #expect(await session.rotate(.visionos) == true)             // the rotation slot is unburned
@@ -1207,7 +1231,7 @@ import Testing
         await expectThrows(.botCheck) {
             _ = try await resolver.resolve(Self.videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
         }
-        #expect(transport.callCount == 4)                          // per rung: POST + rotate + retry POST
+        #expect(transport.callCount == 6)                          // per rung: POST + rotate + retry POST
         #expect(await session.visitorData(for: .visionos) == nil)  // rotated away
         #expect(await session.loadCooldown().tripCount == 1)
     }

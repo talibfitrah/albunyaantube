@@ -496,7 +496,7 @@ class ChannelOrchestratorTest {
         private static final String PLAYLIST = "PLvalidatorTestPlaylist00000000000";
         private static final String VIDEO = "validatorT1";
         private static final String BROWSE = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
-        private static final String PLAYER = "https://youtubei.googleapis.com/youtubei/v1/reel/reel_item_watch";
+        private static final String PLAYER = "https://www.youtube.com/youtubei/v1/player";
 
         /** Answers NewPipe's client-version and visitor-id lookups, then each InnerTube POST from the queue. */
         private final Deque<Response> replies = new ArrayDeque<>();
@@ -515,9 +515,9 @@ class ChannelOrchestratorTest {
             NewPipe.init(new Downloader() {
                 @Override
                 public Response execute(Request request) {
-                    if (request.url().equals("https://www.youtube.com/sw.js")) {
+                    if (request.url().equals(com.albunyaan.tube.NewPipeSwJsData.URL)) {
                         return new Response(200, "OK", Map.of(),
-                                "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"", request.url());
+                                com.albunyaan.tube.NewPipeSwJsData.BODY, request.url());
                     }
                     if (request.url().contains("/youtubei/v1/visitor_id")) {
                         return new Response(200, "OK", Map.of(),
@@ -562,10 +562,10 @@ class ChannelOrchestratorTest {
             return realOrchestrator.batchValidateVideosWithDetails(List.of(VIDEO));
         }
 
-        /** The Android reel player answer that NewPipe's checkPlayabilityStatus reads. */
+        /** The VISIONOS player answer that NewPipe's checkPlayabilityStatus reads. */
         private BatchValidationResult<StreamInfo> playability(String status, String reason) {
-            return video(200, "{\"playerResponse\":{\"playabilityStatus\":{\"status\":\"" + status
-                    + "\",\"reason\":\"" + reason + "\"}}}", PLAYER);
+            return video(200, "{\"playabilityStatus\":{\"status\":\"" + status
+                    + "\",\"reason\":\"" + reason + "\"}}", PLAYER);
         }
 
         private static String alert(String text) {
@@ -765,11 +765,11 @@ class ChannelOrchestratorTest {
         // ---- Round 3: videos ----
 
         /** A generic reason whose real cause (a geo-block) sits only in errorScreen, which NewPipe's message omits. */
-        private static final String GENERIC_WITH_GEO_SUBREASON = "{\"playerResponse\":{\"playabilityStatus\":{"
+        private static final String GENERIC_WITH_GEO_SUBREASON = "{\"playabilityStatus\":{"
                 + "\"status\":\"UNPLAYABLE\",\"reason\":\"Video unavailable\",\"errorScreen\":{"
                 + "\"playerErrorMessageRenderer\":{\"reason\":{\"simpleText\":\"Video unavailable\"},"
                 + "\"subreason\":{\"runs\":[{\"text\":\"The uploader has not made this video available in your "
-                + "country\"}]}}}}}}";
+                + "country\"}]}}}}}";
 
         /** A breaker that is on, with no persistence, shared by the gateway and the validator as in prod. */
         private ChannelOrchestrator withBreaker(YouTubeCircuitBreaker breaker) {
@@ -787,8 +787,8 @@ class ChannelOrchestratorTest {
         @DisplayName("R3 video: the short age gate archives and is never recorded as a rate limit")
         void videoShortAgeGate_archivesAndIsNotARateLimit() {
             YouTubeCircuitBreaker breaker = enabledBreaker();
-            replies.add(new Response(200, "", Map.of(), "{\"playerResponse\":{\"playabilityStatus\":{\"status\":"
-                    + "\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm your age\"}}}", PLAYER));
+            replies.add(new Response(200, "", Map.of(), "{\"playabilityStatus\":{\"status\":"
+                    + "\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm your age\"}}", PLAYER));
 
             var result = withBreaker(breaker).batchValidateVideosWithDetails(List.of(VIDEO));
 
@@ -805,8 +805,8 @@ class ChannelOrchestratorTest {
             for (String reason : new String[] {"Sign in to confirm you're not a bot",
                     "Sign in to confirm you\u2019re not a bot"}) {
                 YouTubeCircuitBreaker breaker = enabledBreaker();
-                replies.add(new Response(200, "", Map.of(), "{\"playerResponse\":{\"playabilityStatus\":{\"status\":"
-                        + "\"LOGIN_REQUIRED\",\"reason\":\"" + reason + "\"}}}", PLAYER));
+                replies.add(new Response(200, "", Map.of(), "{\"playabilityStatus\":{\"status\":"
+                        + "\"LOGIN_REQUIRED\",\"reason\":\"" + reason + "\"}}", PLAYER));
 
                 var result = withBreaker(breaker).batchValidateVideosWithDetails(List.of(VIDEO));
 
@@ -822,8 +822,8 @@ class ChannelOrchestratorTest {
             YouTubeCircuitBreaker breaker = enabledBreaker();
             List<String> ids = List.of("validatorT1", "validatorT2", "validatorT3");
             for (String ignored : ids) {
-                replies.add(new Response(200, "", Map.of(), "{\"playerResponse\":{\"playabilityStatus\":{\"status\":"
-                        + "\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you're not a bot\"}}}", PLAYER));
+                replies.add(new Response(200, "", Map.of(), "{\"playabilityStatus\":{\"status\":"
+                        + "\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you're not a bot\"}}", PLAYER));
             }
 
             var result = withBreaker(breaker).batchValidateVideosWithDetails(ids);
@@ -840,8 +840,8 @@ class ChannelOrchestratorTest {
         // ---- Round 4: only the bot check is a sign-in rate limit (breaker on, through the gateway) ----
 
         private BatchValidationResult<StreamInfo> loginRequired(YouTubeCircuitBreaker breaker, String reason) {
-            replies.add(new Response(200, "", Map.of(), "{\"playerResponse\":{\"playabilityStatus\":{\"status\":"
-                    + "\"LOGIN_REQUIRED\",\"reason\":\"" + reason + "\"}}}", PLAYER));
+            replies.add(new Response(200, "", Map.of(), "{\"playabilityStatus\":{\"status\":"
+                    + "\"LOGIN_REQUIRED\",\"reason\":\"" + reason + "\"}}", PLAYER));
             return withBreaker(breaker).batchValidateVideosWithDetails(List.of(VIDEO));
         }
 
@@ -891,8 +891,8 @@ class ChannelOrchestratorTest {
             List<String> ids = List.of("validatorT1", "validatorT2", "validatorT3");
             for (String reason : new String[] {"Video unavailable", "This video is unavailable",
                     "This video isn't available anymore"}) {
-                replies.add(new Response(200, "", Map.of(), "{\"playerResponse\":{\"playabilityStatus\":{\"status\":"
-                        + "\"ERROR\",\"reason\":\"" + reason + "\"}}}", PLAYER));
+                replies.add(new Response(200, "", Map.of(), "{\"playabilityStatus\":{\"status\":"
+                        + "\"ERROR\",\"reason\":\"" + reason + "\"}}", PLAYER));
             }
 
             var result = withBreaker(breaker).batchValidateVideosWithDetails(ids);
@@ -912,9 +912,9 @@ class ChannelOrchestratorTest {
                 int code = 429;
                 String body = "{\"error\":{\"code\":429,\"message\":\"Resource has been exhausted (e.g. check quota).\","
                         + "\"status\":\"RESOURCE_EXHAUSTED\"}}";
-                if (url.equals("https://www.youtube.com/sw.js")) {
+                if (url.equals(com.albunyaan.tube.NewPipeSwJsData.URL)) {
                     code = 200;
-                    body = "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"2.20260120.01.00\"";
+                    body = com.albunyaan.tube.NewPipeSwJsData.BODY;
                 } else if (url.contains("/youtubei/v1/visitor_id")) {
                     code = 200;
                     body = "{\"responseContext\":{\"visitorData\":\"CgtWYWxpZGF0b3JUZXN0\"}}";

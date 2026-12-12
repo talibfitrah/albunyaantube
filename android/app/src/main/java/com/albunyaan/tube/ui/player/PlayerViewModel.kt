@@ -276,21 +276,6 @@ class PlayerViewModel @Inject constructor(
     // Playlist playback state
     private var isPlaylistMode: Boolean = false
 
-    /**
-     * True only when the current playlist's parent channel is APPROVED in the registry. A standalone
-     * playlist (curated playlist whose parent channel is NOT in our system) keeps this false so the
-     * player never surfaces the uncurated channel name (mirrors PlaylistHeader.isChannelLinkable).
-     * Fail-closed default.
-     */
-    private var playlistChannelApproved: Boolean = false
-
-    /**
-     * The playlist currently loaded, captured at load start. Guards the async channel-approval result
-     * against playlist switches: a late approval from playlist A must not flip the gate for playlist B
-     * the user has since opened.
-     */
-    private var activePlaylistId: String? = null
-
     // PR6.6: Playlist paging state for lazy loading
     private var playlistPagingState: PlaylistPagingState? = null
     private val pagingMutex = Mutex()
@@ -406,8 +391,8 @@ class PlayerViewModel @Inject constructor(
         val current = currentItem
         if (current?.id == item.id) return
         // Match by id, not full-object equality. The on-screen up-next list holds
-        // gateChannelName() display copies (channel name blanked for unapproved
-        // standalone playlists), which are NOT equals() to the queue originals, so
+        // gateChannelName() display copies (channel name blanked unless the channel
+        // is approved), which are NOT equals() to the queue originals, so
         // queue.remove(item) would silently fail and the tap would do nothing. Find
         // and remove the real queue entry, then play it (downstream resolution,
         // history and analytics must use the ungated original).
@@ -887,7 +872,7 @@ class PlayerViewModel @Inject constructor(
                 sourceChannelId = sourceChannelId, liveChannelId = liveChannelId, liveLink = liveLink,
             )
             currentItem = opening
-            updateState { it.copy(streamState = StreamState.Loading, currentItem = opening) }
+            updateState { it.copy(streamState = StreamState.Loading, currentItem = opening.gateChannelName()) }
             startupWait = viewModelScope.launch(dispatcher) {
                 // ponytail: a load slower than this streams; raise it if real devices list files slower.
                 withTimeoutOrNull(STARTUP_LOAD_WAIT_MS) { startupLoad.join() }
@@ -916,8 +901,6 @@ class PlayerViewModel @Inject constructor(
         // PR6.6: Clear playlist mode and paging state to prevent stale hasNext
         isPlaylistMode = false
         advancedToCurrent = false
-        playlistChannelApproved = false
-        activePlaylistId = null
         pagingJob?.cancel()
         pagingJob = null
         playlistPagingState = null
@@ -1045,8 +1028,6 @@ class PlayerViewModel @Inject constructor(
         liveRefreshJob?.cancel()
         liveRefreshJob = null
         isPlaylistMode = false
-        playlistChannelApproved = false
-        activePlaylistId = null
         pagingJob?.cancel()
         pagingJob = null
         playlistPagingState = null
@@ -1196,27 +1177,6 @@ class PlayerViewModel @Inject constructor(
      * Time budget: MAX_SCAN_TIME_MS applies to the TOTAL deep-start operation, not per-page.
      * Each subsequent page fetch gets min(PAGE_FETCH_TIMEOUT_MS, remainingBudget).
      */
-    /**
-     * Whether the current playlist's parent channel is APPROVED in our registry — the gate for showing
-     * the channel name on the player. Mirrors PlaylistDetailViewModel.resolveChannelLinkability:
-     * canonicalize the uploader id, then a backend registry check. Fail-closed: any failure (no
-     * canonical id, 404, network, exception) returns false so an uncurated channel is never surfaced.
-     */
-    private suspend fun isPlaylistChannelApproved(playlistId: String): Boolean = try {
-        val header = playlistDetailRepository.getHeader(playlistId)
-        val rawId = header.channelId
-        val canonicalId = if (rawId != null && CANONICAL_CHANNEL_ID_REGEX.matches(rawId)) {
-            rawId
-        } else {
-            playlistDetailRepository.resolveCanonicalChannelId(header.parentChannelUrl)
-        }
-        canonicalId != null && contentService.isInApprovedRegistry(
-            com.albunyaan.tube.data.source.AvailabilityCheckType.CHANNEL, canonicalId
-        )
-    } catch (e: Exception) {
-        false
-    }
-
     private suspend fun loadPlaylistWithTarget(
         playlistId: String,
         targetVideoId: String?,
@@ -1224,24 +1184,6 @@ class PlayerViewModel @Inject constructor(
         shuffled: Boolean
     ) {
         val startTime = System.currentTimeMillis()
-        // A standalone playlist (parent channel NOT in our registry) must not surface a channel name.
-        // Resolve approval OFF the playback-start critical path: default fail-closed (hidden — the gate
-        // lives in applyQueueState), then reveal names via a re-emit only if approved. The activePlaylistId
-        // guard drops a late result if the user has since switched playlists; if approval lands before the
-        // queue is built, initializePlaylistQueue's own emit picks up the flag (no re-emit needed).
-        activePlaylistId = playlistId
-        playlistChannelApproved = false
-        viewModelScope.launch(dispatcher) {
-            val approved = withTimeoutOrNull(PAGE_FETCH_TIMEOUT_MS) {
-                isPlaylistChannelApproved(playlistId)
-            } ?: false
-            if (approved && activePlaylistId == playlistId) {
-                playlistChannelApproved = true
-                if (playlistPagingState?.playlistId == playlistId) {
-                    applyQueueState()
-                }
-            }
-        }
         val allItems = mutableListOf<PlaylistItem>()
         var nextPage: Page?
         var nextItemOffset: Int
@@ -1453,12 +1395,31 @@ class PlayerViewModel @Inject constructor(
      * the list row's hl=en translation. Called BEFORE the Ready emission: the prepare-time MediaSession sync reads
      * state.currentItem. A live-channel item too: its D12 recovery matches [UpNextItem.liveTitle], never this one.
      */
-    private fun adoptOriginalTitle(resolved: ResolvedStreams) {
-        val title = resolved.title ?: return
+    private fun adoptResolvedMetadata(resolved: ResolvedStreams) {
         val current = currentItem ?: return
-        if (current.streamId != resolved.streamId || current.title == title) return
-        currentItem = current.copy(title = title)
-        applyQueueState()
+        if (current.streamId != resolved.streamId) return
+        // A row or deep link with no channel name (the metadata hydration fails for whatever VISIONOS refuses) takes
+        // the uploader the resolve already carries.
+        val adopted = current.copy(
+            title = resolved.title ?: current.title,
+            channelName = current.channelName.ifBlank { resolved.uploaderName.orEmpty() },
+        )
+        if (adopted != current) {
+            currentItem = adopted
+            applyQueueState()
+        }
+        val uploader = resolved.uploaderChannelId ?: return // both producers validate it (UC + 22)
+        if (current.approvedChannelId == uploader) return
+        // The channel link, only for a channel our registry approved (isInApprovedRegistry fails closed).
+        viewModelScope.launch(dispatcher) {
+            val approved =
+                contentService.isInApprovedRegistry(com.albunyaan.tube.data.source.AvailabilityCheckType.CHANNEL, uploader)
+            val now = currentItem ?: return@launch
+            if (!approved || now.streamId != resolved.streamId) return@launch
+            // The name shown is the approved uploader's, so the line never links one channel under another's name.
+            currentItem = now.copy(approvedChannelId = uploader, channelName = resolved.uploaderName ?: now.channelName)
+            applyQueueState()
+        }
     }
 
     private fun needsMetadataHydration(item: UpNextItem): Boolean {
@@ -1472,13 +1433,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     /**
-     * Standalone playlists (curated playlist whose parent channel is NOT in our registry) must not
-     * surface a channel name anywhere on the player. Gate the name at emit time (the raw value stays in
-     * the queue) so: (a) an async approval can reveal it later via a re-emit, and (b) metadata hydration
-     * can't re-leak a suppressed name. No-op outside playlist mode — single videos keep their channel.
+     * Owner ruling 2026-12-12: the player names a video's channel only when the registry approved that channel
+     * ([UpNextItem.approvedChannelId], from the video's own resolve), and then the name opens it. An unapproved or
+     * not-yet-checked channel is not mentioned anywhere on the player: name line, Up next, MediaSession, Cast. Gated
+     * at emit time (the raw value stays in the queue for favourites, S7-N5) so the approval reveals it by a re-emit
+     * and metadata hydration can't leak it.
      */
     private fun UpNextItem.gateChannelName(): UpNextItem =
-        if (isPlaylistMode && !playlistChannelApproved && channelName.isNotEmpty()) {
+        if (approvedChannelId == null && channelName.isNotEmpty()) {
             copy(channelName = "")
         } else {
             this
@@ -1753,7 +1715,7 @@ class PlayerViewModel @Inject constructor(
                 android.util.Log.d("PlayerViewModel", "Using tap-prefetched stream for ${item.streamId}")
                 val selection = tapPrefetched.toSelectionWithPreferredAudio(stickyAudioLanguage)
                 if (selection != null) {
-                    adoptOriginalTitle(tapPrefetched)
+                    adoptResolvedMetadata(tapPrefetched)
                     consecutiveSkips = 0 // it plays: a run of auto-skips ends only here, never at the advance
                     updateState { it.copy(streamState = StreamState.Ready(tapPrefetched.streamId, selection), retryCount = 0) }
                     maybeEnumerateDubs(selection)
@@ -1770,7 +1732,7 @@ class PlayerViewModel @Inject constructor(
                 android.util.Log.d("PlayerViewModel", "Using queue-prefetched stream for ${item.streamId}")
                 val selection = prefetched.toSelectionWithPreferredAudio(stickyAudioLanguage)
                 if (selection != null) {
-                    adoptOriginalTitle(prefetched)
+                    adoptResolvedMetadata(prefetched)
                     consecutiveSkips = 0 // it plays: a run of auto-skips ends only here, never at the advance
                     updateState { it.copy(streamState = StreamState.Ready(prefetched.streamId, selection), retryCount = 0) }
                     maybeEnumerateDubs(selection)
@@ -1869,7 +1831,7 @@ class PlayerViewModel @Inject constructor(
             android.util.Log.d("PlayerViewModel", "Stream resolved successfully on attempt $attempt")
             // PR5: Signal success to reset backoff state (attempt was already recorded in acquire())
             rateLimiter.onExtractionSuccess(item.streamId)
-            adoptOriginalTitle(resolved)
+            adoptResolvedMetadata(resolved)
             consecutiveSkips = 0 // it plays: a run of auto-skips ends only here, never at the advance
             updateState { it.copy(streamState = StreamState.Ready(resolved.streamId, selection), retryCount = 0) }
             maybeEnumerateDubs(selection)
@@ -2275,9 +2237,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     companion object {
-        /** YouTube canonical channel id (UC + 22 chars). Non-UC uploader ids are resolved first. */
-        private val CANONICAL_CHANNEL_ID_REGEX = Regex("^UC[A-Za-z0-9_-]{22}$")
-
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val RETRY_BASE_DELAY_MS = 1000L
         private const val EXTRACTOR_TIMEOUT_MS = 20000L // 20s timeout for extraction (NewPipe can be slow)
@@ -2666,7 +2625,7 @@ private fun com.albunyaan.tube.data.channel.ChannelVideo.toUpNextItem(channelId:
     sourceChannelId = channelId,
 )
 
-/** A playlist row as Up next. Raw channel name retained; unapproved playlists blank it at emit (gateChannelName). */
+/** A playlist row as Up next. Raw channel name retained for favourites; gateChannelName blanks it at emit. */
 private fun PlaylistItem.toUpNextItem() = UpNextItem(
     id = videoId,
     title = title,
@@ -2692,6 +2651,8 @@ data class UpNextItem(
     val liveLink: Boolean = false,
     /** Live-channel mode: the backend's title for this live, which D12 recovery matches. Display metadata never writes it. */
     val liveTitle: String? = null,
+    /** The resolved uploader's channel, set only once the registry approved it: the channel name's link. Display only. */
+    val approvedChannelId: String? = null,
 )
 
 sealed class StreamState {

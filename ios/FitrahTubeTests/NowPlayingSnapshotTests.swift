@@ -18,8 +18,12 @@ import Testing
     }
 
     @Test func mapsTitleChannelDurationAndElapsed() throws {
-        let args = PlayerArgs(videoId: "abc", title: "Understanding Tawakkul",
+        var args = PlayerArgs(videoId: "abc", title: "Understanding Tawakkul",
                               channelName: "Sample Channel", durationSeconds: 754)
+        // Owner ruling 2026-12-12: an unapproved channel is not on the lock screen; an approved one is.
+        #expect(NowPlayingSnapshot.make(args: args, state: ready(), elapsed: 0, duration: 754, rate: 1)?
+            .info[MPMediaItemPropertyArtist] == nil)
+        args.approvedChannelId = "UCmMcOjsVehVlEOteyrhjI2Q"
         let snapshot = try #require(NowPlayingSnapshot.make(args: args, state: ready(),
                                                            elapsed: 42, duration: 754, rate: 1))
         #expect(snapshot.info[MPMediaItemPropertyTitle] as? String == "Understanding Tawakkul")
@@ -172,9 +176,10 @@ import Testing
         let player = AVPlayer()
         let controller = BackgroundPlaybackController(backgroundPlay: true)
         controller.attach(player: player)
-        controller.update(args: PlayerArgs(videoId: "abc", title: "Understanding Tawakkul",
-                                           channelName: "Sample Channel", durationSeconds: 754),
-                          state: ready())
+        var args = PlayerArgs(videoId: "abc", title: "Understanding Tawakkul",
+                              channelName: "Sample Channel", durationSeconds: 754)
+        args.approvedChannelId = "UCmMcOjsVehVlEOteyrhjI2Q"
+        controller.update(args: args, state: ready())
         let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
         #expect(info?[MPMediaItemPropertyTitle] as? String == "Understanding Tawakkul")
         #expect(info?[MPMediaItemPropertyArtist] as? String == "Sample Channel")

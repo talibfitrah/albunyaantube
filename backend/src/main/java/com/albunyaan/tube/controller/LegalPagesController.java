@@ -663,7 +663,7 @@ public class LegalPagesController {
                   <!--email_off--><a href="mailto:%1$s">%1$s</a><!--email_on--> and we will send it to you.</p>
                   <p>The app is GPLv3 because it builds on two copyleft components:</p>
                   <ul>
-                    <li><strong>NewPipeExtractor</strong> (v0.26.5) &mdash;
+                    <li><strong>NewPipeExtractor</strong> (v0.27.1) &mdash;
                         GNU GPL v3.0. Used to read publicly available YouTube content.
                         <a href="https://github.com/TeamNewPipe/NewPipeExtractor">Project</a></li>
                     <li><strong>ffmpeg-kit-min-gpl</strong> (7.1.5) &mdash; a GPL-licensed
