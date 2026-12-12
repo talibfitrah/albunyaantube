@@ -1,0 +1,51 @@
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPlayerFragment.kt
+  s_b5b26f639cc72e::t_c36f90c64c26eb 27,917,919
+  s_b5b26f639cc72e::t_3558bde387cbe2 112,920-921,930-931
+android/app/src/test/java/com/albunyaan/tube/ui/utils/DpadFocusTest.kt
+  s_b5b26f639cc72e::t_b314238e9aa6e5 4,16,104
+android/app/src/main/java/com/albunyaan/tube/player/OrientationPolicy.kt
+  s_b5b26f639cc72e::t_c36f90c64c26eb 3,56-67
+  s_b5b26f639cc72e::t_357d3c17bdecf2 68
+android/app/src/main/res/drawable/player_overlay_button_focus.xml
+  s_b5b26f639cc72e::t_1e75a53a1f306e 1-6,8-10
+  s_b5b26f639cc72e::t_6f15fe57fcdc2c 7
+android/app/src/main/res/values/colors.xml
+  s_b5b26f639cc72e::t_6f15fe57fcdc2c 71
+CHANGELOG.md
+  s_b5b26f639cc72e::t_597777752ade3f 9-10
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_b5b26f639cc72e::t_b63eb1adccd505 32,465-470,478
+  s_b5b26f639cc72e::t_716ab1684ad7f9 13,28-29
+  s_b5b26f639cc72e::t_1e75a53a1f306e 904,943,1323-1327
+  s_b5b26f639cc72e::t_b464df606514a1 447-451,454,457-459,471-476
+  s_b5b26f639cc72e::t_b4de4bf760b1f7 460-464
+  s_b5b26f639cc72e::t_2211be8cc5ed3c 477
+  s_b5b26f639cc72e::t_ad058e0362c9b5 31,452-453,455-456
+  s_b5b26f639cc72e::t_c36f90c64c26eb 3599-3601,3616,3644
+android/app/src/main/res/layout/fragment_player.xml
+  s_b5b26f639cc72e::t_9b2de1b137a61d 230,246,258,270,281,292
+android/app/src/main/res/layout-sw600dp/fragment_player.xml
+  s_b5b26f639cc72e::t_9b2de1b137a61d 231,247,259,271,282,293
+android/app/src/test/java/com/albunyaan/tube/player/OrientationPolicyTest.kt
+  s_b5b26f639cc72e::t_9216b02c3b6a7e 69
+  s_b5b26f639cc72e::t_c36f90c64c26eb 67-68,70-73
+android/app/src/main/java/com/albunyaan/tube/ui/utils/ViewExtensions.kt
+  s_b5b26f639cc72e::t_1e75a53a1f306e 115
+  s_b5b26f639cc72e::t_954b428c72a9fb 107,114,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42fcb08bd359b7745699ed062425e3050af70dc0",
+  "prompts": {},
+  "sessions": {
+    "s_b5b26f639cc72e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbf4535a-dd68-4a8b-a848-2281e1996141",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
