@@ -2,7 +2,9 @@ package com.albunyaan.tube.ui.utils
 
 import android.content.Context
 import android.view.View
+import android.view.ViewTreeObserver
 import com.albunyaan.tube.R
+import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.chip.Chip
 
 /**
@@ -85,3 +87,50 @@ fun Chip?.updateCategoryFilter(
         setOnCloseIconClickListener { onClear() }
     }
 }
+
+/**
+ * D-pad focus moves never nested-scroll, so a `scroll|exitUntilCollapsed` header stays expanded on a TV
+ * remote and the list under it is off screen. Collapse when focus crosses into [content]; expand when it
+ * crosses back into [header]. Touch mode is left alone (a drag already collapses it).
+ */
+fun AppBarLayout.followDpadFocus(header: View, content: View) = onGlobalFocusChange { old, new ->
+    if (new == null || isInTouchMode) return@onGlobalFocusChange
+    when {
+        header.contains(new) && !header.contains(old) -> setExpanded(true, true)
+        content.contains(new) && !content.contains(old) -> setExpanded(false, true)
+    }
+}
+
+/**
+ * A focused control that hides (e.g. auto-hiding player controls) drops remote focus onto the nav rail; keep it on
+ * [target]. Android clears focus before refocusing the rail, so that callback's `old` is null: remember the last one.
+ */
+fun View.keepDpadFocusOn(target: View) {
+    var last: View? = null
+    onGlobalFocusChange { old, new ->
+        val lost = old ?: last
+        last = new
+        if (!isInTouchMode && lost != null && !lost.isShown && contains(lost) && (new == null || !contains(new))) target.requestFocus()
+    }
+}
+
+/**
+ * Opening a screen with a remote leaves focus on the nav rail; move it here unless the user is already in [screen].
+ * Once per screen view: replays while it lives (onStart, a second header load) must not pull focus back from where
+ * the user went. A rebuilt view (Back from the player) takes it again, landing on the header, not the rail.
+ */
+fun View.takeDpadFocusFrom(screen: View) {
+    if (isInTouchMode || screen.getTag(R.id.dpad_entry_focus_taken) != null) return
+    if (screen.findFocus() != null || requestFocus()) screen.setTag(R.id.dpad_entry_focus_taken, true)
+}
+
+/** Window-wide focus listener, registered only while this view is attached. */
+private fun View.onGlobalFocusChange(listener: ViewTreeObserver.OnGlobalFocusChangeListener) {
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnGlobalFocusChangeListener(listener)
+        override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnGlobalFocusChangeListener(listener)
+    })
+    if (isAttachedToWindow) viewTreeObserver.addOnGlobalFocusChangeListener(listener)
+}
+
+private fun View.contains(view: View?): Boolean = generateSequence<Any>(view) { (it as? View)?.parent }.any { it === this }

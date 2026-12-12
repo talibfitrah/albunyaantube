@@ -5,6 +5,8 @@ stable release.
 
 ## [Unreleased]
 
+- TV remote (Android): channel, playlist and player screens work with a D-pad. Opening one puts focus on Subscribe, Play all or the video instead of the side menu; moving down into the list or Up next slides the header away and moving back up brings it back; auto-hiding player controls no longer drop focus onto the side menu; picking an Up next video shows it.
+
 - Android 1.0.9 and iOS 1.0.11 ship the app changes listed below, from Kids videos down to Me.
 - Kids videos (Android, iOS): videos made for kids play again (they showed "not available"); the apps fall back to a second YouTube client when the first refuses them.
 - Player channel (Android, iOS): the player names a video's channel only when that channel is approved on FitrahTube, and tapping the name opens the channel; otherwise no channel is mentioned (name line, Up next, lock screen, Cast). A video opened without a channel name takes the real one, so Favorite shows for it too. iOS no longer shows a category as the channel.

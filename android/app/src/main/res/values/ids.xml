@@ -2,4 +2,6 @@
 <resources>
     <!-- Tag key for ImageLoading fallback request tracking -->
     <item name="thumbnail_fallback_request_tag" type="id" />
+    <!-- Tag key: a screen's one-time remote (D-pad) entry focus was taken (ViewExtensions.takeDpadFocusFrom) -->
+    <item name="dpad_entry_focus_taken" type="id" />
 </resources>

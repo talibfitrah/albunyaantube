@@ -189,7 +189,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
                 android:background="@drawable/toolbar_scrim_gradient"
-                android:focusable="true"
                 app:layout_collapseMode="pin"
                 app:navigationIcon="@drawable/ic_arrow_back"
                 app:navigationIconTint="@android:color/white"
@@ -261,7 +260,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:focusable="true"
                 android:visibility="gone"
                 tools:visibility="visible" />
 

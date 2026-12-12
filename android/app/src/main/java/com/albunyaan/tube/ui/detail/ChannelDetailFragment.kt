@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
@@ -46,6 +47,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.albunyaan.tube.util.showIcons
+import com.albunyaan.tube.ui.utils.followDpadFocus
+import com.albunyaan.tube.ui.utils.takeDpadFocusFrom
 
 /**
  * Fragment for displaying channel details with tabs for Videos, Live, Shorts, Playlists, and About.
@@ -142,6 +145,7 @@ class ChannelDetailFragment : Fragment(R.layout.fragment_channel_detail) {
             }
             appBarLayout.addOnOffsetChangedListener(listener)
             appBarOffsetListener = listener
+            appBarLayout.followDpadFocus(header = collapsingToolbar, content = contentContainer)
             tintToolbarActions(MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnPrimary))
 
             // Show exclusion banner if needed
@@ -160,9 +164,14 @@ class ChannelDetailFragment : Fragment(R.layout.fragment_channel_detail) {
 
             // Disable swipe between tabs if needed for nested scrolling
             viewPager.isUserInputEnabled = true
+            // ViewPager2 makes its inner RecyclerView FOCUS_BEFORE_DESCENDANTS, so a remote's Down from the
+            // tabs lands on the pager itself (no highlight) instead of the first item of the tab's list.
+            (viewPager.getChildAt(0) as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
 
             tabLayoutMediator = TabLayoutMediator(tabLayout, viewPager) { tab, position ->
                 tab.setText(getTabTitle(tabs[position]))
+                // Remote Up from a tab goes back to the header, not to the pinned back arrow (Down from there hits the nav rail).
+                tab.view.nextFocusUpId = R.id.subscribeButton
             }.also { it.attach() }
 
             // Track selected tab for state restoration
@@ -218,6 +227,7 @@ class ChannelDetailFragment : Fragment(R.layout.fragment_channel_detail) {
                     contentSkeleton.isVisible = false
                     contentErrorState.root.isVisible = false
                     bindHeader(state.header)
+                    subscribeButton.takeDpadFocusFrom(root)
                 }
                 is ChannelDetailViewModel.HeaderState.Error -> {
                     Log.e(TAG, "Error loading channel header: ${state.message}")

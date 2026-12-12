@@ -52,7 +52,10 @@ import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.navigation.fragment.findNavController
+import com.albunyaan.tube.ui.utils.followDpadFocus
 import com.albunyaan.tube.ui.utils.isTablet
+import com.albunyaan.tube.ui.utils.keepDpadFocusOn
+import com.albunyaan.tube.ui.utils.takeDpadFocusFrom
 import com.albunyaan.tube.BuildConfig
 import com.albunyaan.tube.R
 import com.albunyaan.tube.databinding.FragmentPlayerBinding
@@ -119,7 +122,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var playbackListener: Player.Listener? = null
     private var trackSelector: QualityTrackSelector? = null
     private val viewModel: PlayerViewModel by viewModels()
-    private val upNextAdapter = UpNextAdapter { item -> viewModel.playItem(item) }
+    private val upNextAdapter = UpNextAdapter { item ->
+        viewModel.playItem(item)
+        // Remote: the picked video plays in the collapsed header; focusing it expands the header (followDpadFocus).
+        binding?.playerView?.let { if (!it.isInTouchMode) it.requestFocus() }
+    }
     /** Up next's last row while a page failed: Retry, then the loading row while the retry is in flight. */
     private val upNextFooter = ListFooterAdapter(
         onLoadMoreClick = {}, // never shown here: Up next pages itself
@@ -429,6 +436,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // Use MenuProvider API instead of deprecated setHasOptionsMenu(true)
         requireActivity().addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
         val binding = FragmentPlayerBinding.bind(view).also { binding = it }
+        binding.appBarLayout.followDpadFocus(header = binding.collapsingToolbar, content = binding.playerScrollView)
+        view.post { binding.playerView.takeDpadFocusFrom(view) }
+        view.keepDpadFocusOn(binding.playerView)
 
         // FIT is the safe default until AspectPolicy computes from actual video dimensions.
         fullscreenResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT

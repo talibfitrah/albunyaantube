@@ -49,6 +49,8 @@ import javax.inject.Inject
 import com.albunyaan.tube.util.ImageLoading
 import com.albunyaan.tube.util.ImageLoading.loadThumbnailUrl
 import com.albunyaan.tube.util.showIcons
+import com.albunyaan.tube.ui.utils.followDpadFocus
+import com.albunyaan.tube.ui.utils.takeDpadFocusFrom
 
 /**
  * Playlist Detail screen showing playlist header info and paginated video list.
@@ -229,6 +231,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
             }
             appBarLayout.addOnOffsetChangedListener(listener)
             appBarOffsetListener = listener
+            appBarLayout.followDpadFocus(header = collapsingToolbar, content = contentContainer)
             tintToolbarActions(ContextCompat.getColor(requireContext(), android.R.color.white))
         }
     }
@@ -326,6 +329,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
                     headerSkeleton.isVisible = false
                     headerContent.isVisible = true
                     bindHeader(state.header)
+                    playAllButton.takeDpadFocusFrom(root)
                 }
                 is PlaylistDetailViewModel.HeaderState.Error -> {
                     Log.e(TAG, "Header error: ${state.message}")

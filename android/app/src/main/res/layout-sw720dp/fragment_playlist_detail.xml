@@ -386,7 +386,7 @@
 
             </LinearLayout>
 
-            <!-- Toolbar with back button - pins when collapsed (focusable for D-pad) -->
+            <!-- Toolbar with back button - pins when collapsed -->
             <!-- Design: White icons over banner with 50% black gradient scrim (banner_gradient_top.xml)
                  providing WCAG AA compliant contrast. Not using theme attrs as toolbar must remain
                  visible over dynamic banner images. -->
@@ -395,7 +395,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
                 android:background="@drawable/toolbar_scrim_gradient"
-                android:focusable="true"
                 app:layout_collapseMode="pin"
                 app:navigationIcon="@drawable/ic_arrow_back"
                 app:navigationIconTint="@android:color/white"

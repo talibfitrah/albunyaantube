@@ -1,0 +1,104 @@
+package com.albunyaan.tube.ui.utils
+
+import android.app.Activity
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.appbar.AppBarLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** TV remote focus on the collapsing detail/player headers (followDpadFocus, takeDpadFocusFrom, keepDpadFocusOn). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class DpadFocusTest {
+
+    class RecordingAppBar(context: android.content.Context) : AppBarLayout(context) {
+        val calls = mutableListOf<Boolean>()
+        override fun setExpanded(expanded: Boolean, animate: Boolean) { calls += expanded }
+    }
+
+    private class Screen(
+        val root: LinearLayout, val appBar: RecordingAppBar, val headerButton: Button,
+        val content: FrameLayout, val contentButton: Button, val contentButton2: Button, val outside: Button,
+    )
+
+    private fun screen(touchMode: Boolean): Screen {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(touchMode)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setTheme(com.google.android.material.R.style.Theme_MaterialComponents)
+        val outside = Button(activity) // stands in for the nav rail
+        val header = FrameLayout(activity)
+        val headerButton = Button(activity).also { header.addView(it) }
+        // AppBarLayout blocks focus on touchscreen devices; the TV has none (leanback only).
+        val appBar = RecordingAppBar(activity).also { it.addView(header); it.touchscreenBlocksFocus = false }
+        val content = FrameLayout(activity)
+        val contentButton = Button(activity).also { content.addView(it) }
+        val contentButton2 = Button(activity).also { content.addView(it) }
+        val root = LinearLayout(activity).apply { addView(appBar); addView(content) }
+        activity.setContentView(LinearLayout(activity).apply { addView(outside); addView(root) })
+        appBar.followDpadFocus(header = header, content = content)
+        return Screen(root, appBar, headerButton, content, contentButton, contentButton2, outside)
+    }
+
+    @Test
+    fun remoteFocusCollapsesForContentAndExpandsForHeader() {
+        val s = screen(touchMode = false)
+        s.contentButton.requestFocus()
+        s.contentButton2.requestFocus() // moving within the list doesn't re-trigger
+        s.headerButton.requestFocus()
+        s.outside.requestFocus() // leaving the screen changes nothing
+        assertEquals(listOf(false, true), s.appBar.calls)
+    }
+
+    @Test
+    fun touchModeLeavesHeaderAlone() {
+        val s = screen(touchMode = true)
+        s.contentButton.isFocusableInTouchMode = true
+        s.contentButton.requestFocus()
+        assertEquals(emptyList<Boolean>(), s.appBar.calls)
+    }
+
+    @Test
+    fun takeDpadFocusOnlyWhenFocusIsOutsideTheScreen() {
+        val s = screen(touchMode = false)
+        s.outside.requestFocus()
+        s.headerButton.takeDpadFocusFrom(s.root)
+        assertTrue(s.headerButton.isFocused)
+
+        s.contentButton.requestFocus()
+        s.headerButton.takeDpadFocusFrom(s.root)
+        assertTrue(s.contentButton.isFocused)
+
+        s.outside.requestFocus() // user went to the rail; a replayed call must not pull focus back
+        s.headerButton.takeDpadFocusFrom(s.root)
+        assertTrue(s.outside.isFocused)
+    }
+
+    @Test
+    fun takeDpadFocusDoesNothingInTouchMode() {
+        val s = screen(touchMode = true)
+        s.headerButton.takeDpadFocusFrom(s.root)
+        assertTrue(!s.headerButton.isFocused)
+    }
+
+    @Test
+    fun hiddenFocusedControlHandsFocusToTargetButDeliberateMovesStay() {
+        val s = screen(touchMode = false)
+        s.root.keepDpadFocusOn(s.headerButton)
+
+        s.contentButton.requestFocus()
+        s.outside.requestFocus() // user walks to the rail on purpose
+        assertTrue(s.outside.isFocused)
+
+        s.contentButton.requestFocus()
+        s.content.visibility = android.view.View.GONE // e.g. player controls auto-hide
+        assertTrue(s.headerButton.isFocused)
+    }
+}
