@@ -1,4 +1,9 @@
 {
+  "1.0.10": {
+    "en": "Works with a TV remote: channels, playlists and the player, including fullscreen. Shorts no longer shrink the app.",
+    "ar": "يعمل مع جهاز تحكم التلفاز: القنوات وقوائم التشغيل والمشغّل وملء الشاشة. المقاطع القصيرة لم تعد تُصغّر التطبيق.",
+    "nl": "Werkt met de tv-afstandsbediening: kanalen, afspeellijsten, speler, volledig scherm. Shorts verkleinen de app niet meer."
+  },
   "1.0.9": {
     "en": "Kids videos play again. The player names a channel only when it is on FitrahTube, and tapping it opens the channel.",
     "ar": "مقاطع الأطفال تعمل من جديد. المشغّل يذكر القناة فقط إن كانت على فطرة تيوب، والنقر عليها يفتح القناة.",

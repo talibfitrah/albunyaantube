@@ -10,6 +10,8 @@ stable release.
 - Shorts (Android): leaving Shorts no longer keeps the app locked to portrait; on a TV, which can't turn, Shorts no longer shrink the whole app into a narrow column.
 - TV remote (Android) follow-ups: the selected Subscribe button shows a clear ring; Down from Subscribe goes to the selected tab; Back from a video puts the selection on the video you picked (channel Videos, Live, Playlists and Shorts tabs, playlists); when a video fails, Retry gets the selection and the hidden controls behind the error can't. A playlist whose next page failed no longer comes back empty after Back.
 
+- Android 1.0.10 (downloadable APK only) ships the TV remote and Shorts changes above. Google Play and the App Store get them with their next release.
+
 - Android 1.0.9 and iOS 1.0.11 ship the app changes listed below, from Kids videos down to Me.
 - Kids videos (Android, iOS): videos made for kids play again (they showed "not available"); the apps fall back to a second YouTube client when the first refuses them.
 - Player channel (Android, iOS): the player names a video's channel only when that channel is approved on FitrahTube, and tapping the name opens the channel; otherwise no channel is mentioned (name line, Up next, lock screen, Cast). A video opened without a channel name takes the real one, so Favorite shows for it too. iOS no longer shows a category as the channel.
