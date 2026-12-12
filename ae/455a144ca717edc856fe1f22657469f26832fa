@@ -1,0 +1,173 @@
+AGENTS.md
+  s_bbdd0f9f09ae4c::t_fd3d9991a2a833 91-95
+ios/FitrahTubeTests/PlayerViewModelTests.swift
+  s_bbdd0f9f09ae4c::t_479d736a07a3fc 133,138
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 126-132,134-137,139-141
+ios/FitrahTube/Features/Player/CastMedia.swift
+  s_bbdd0f9f09ae4c::t_ed7f69605acafd 46
+backend/src/test/java/com/albunyaan/tube/service/LiveTabReaderTest.java
+  s_bbdd0f9f09ae4c::t_92d423bb76dad0 70,72,198,201
+android/app/src/test/java/com/albunyaan/tube/data/FakeInnerTube.kt
+  s_bbdd0f9f09ae4c::t_7cd30453e2ddac 20,29-30
+backend/src/test/java/com/albunyaan/tube/service/ChannelOrchestratorTest.java
+  s_bbdd0f9f09ae4c::t_92d423bb76dad0 518,520,915,917
+  s_bbdd0f9f09ae4c::t_cc471a04b97ebf 565,567-568,768,772,790-791,808-809,825-826,843-844,894-895
+  s_bbdd0f9f09ae4c::t_8dbf90f9af844f 499
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/Models.swift
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 47-49,60
+backend/src/test/java/com/albunyaan/tube/NewPipeSwJsData.java
+  s_bbdd0f9f09ae4c::t_92d423bb76dad0 1-12
+backend/src/test/java/com/albunyaan/tube/search/InnerCrawlerTest.java
+  s_bbdd0f9f09ae4c::t_92d423bb76dad0 454,456,672,674
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerViewModel.kt
+  s_bbdd0f9f09ae4c::t_4a8ad2dc1ca031 1436-1440,1443
+  s_bbdd0f9f09ae4c::t_e4f21d5e875c54 1411
+  s_bbdd0f9f09ae4c::t_90edb1671a8614 1413,1415
+  s_bbdd0f9f09ae4c::t_ece6ab61120ae9 1398,1400-1410,1412,1414,1416-1418,1421-1422,1718,1735,1834,2654-2655
+  s_bbdd0f9f09ae4c::t_1821e615b50654 394-395,875,1419-1420,2628
+docs/library-guides/newpipe-extractor.md
+  s_bbdd0f9f09ae4c::t_c41996a71076f8 3
+  s_bbdd0f9f09ae4c::t_1d443325357227 331
+backend/src/test/java/com/albunyaan/tube/search/UploadsFetcherTest.java
+  s_bbdd0f9f09ae4c::t_92d423bb76dad0 143-144,194-195
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/SessionStore.swift
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 114
+ios-remote-config.json
+  s_bbdd0f9f09ae4c::t_63ec248476ca97 4
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 15,19-20
+  s_bbdd0f9f09ae4c::t_cea645543fe585 16-18
+android/app/src/test/java/com/albunyaan/tube/ui/player/PlayerViewModelPlaylistPagingTest.kt
+  s_bbdd0f9f09ae4c::t_99a5eab6aee0c3 99-101,105,778-797
+  s_bbdd0f9f09ae4c::t_775cc3d50f6fd8 864-865
+  s_bbdd0f9f09ae4c::t_67cadb1994b4a0 798-799
+ios/FitrahTubeTests/NowPlayingSnapshotTests.swift
+  s_bbdd0f9f09ae4c::t_0d8adaa19b5010 21,23-26,179-182
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/BrowseClientTests.swift
+  s_bbdd0f9f09ae4c::t_c7c366882590dd 213-220,223-224
+  s_bbdd0f9f09ae4c::t_c1a10d014089b7 222
+  s_bbdd0f9f09ae4c::t_05f9d414390abd 221
+android/app/src/main/java/com/albunyaan/tube/data/extractor/potoken/WebViewPoTokenProvider.kt
+  s_bbdd0f9f09ae4c::t_b59cff9152861e 19-22
+android/app/build.gradle.kts
+  s_bbdd0f9f09ae4c::t_48870e8fc5ac33 545-551
+  s_bbdd0f9f09ae4c::t_c3e7c838bd09a4 90-91
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/BrowseClient.swift
+  s_bbdd0f9f09ae4c::t_daca17d588435b 421,423
+  s_bbdd0f9f09ae4c::t_c1a10d014089b7 419-420,422,447-448
+ios/FitrahTubeTests/ExclusionsTests.swift
+  s_bbdd0f9f09ae4c::t_79cad6caa3cebd 167-168
+  s_bbdd0f9f09ae4c::t_479d736a07a3fc 155-166,169-170
+android/app/src/main/java/com/albunyaan/tube/data/extractor/StreamModels.kt
+  s_bbdd0f9f09ae4c::t_38c4344ef61068 184-185
+ios/FitrahTube/Features/Player/PlayerMetadataView.swift
+  s_bbdd0f9f09ae4c::t_ed7f69605acafd 36-37,39-42,44-45
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 11,43
+  s_bbdd0f9f09ae4c::t_4ce65e9cdc80c7 38
+android/app/src/test/java/com/albunyaan/tube/ui/player/PlayerViewModelChannelQueueTest.kt
+  s_bbdd0f9f09ae4c::t_e4d36084cb88e9 100-101
+ios/FitrahTubeTests/ModelsTests.swift
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 18-20,44
+ios/FitrahTube/App/Route.swift
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 141-143,154-156,158
+  s_bbdd0f9f09ae4c::t_37b4e0da64232c 148
+  s_bbdd0f9f09ae4c::t_ed7f69605acafd 145-147
+  s_bbdd0f9f09ae4c::t_545c0a169cd234 144
+ios/FitrahTube/Features/Player/PlayerScreen.swift
+  s_bbdd0f9f09ae4c::t_52241b7aa9496b 173,466-467,478,486
+  s_bbdd0f9f09ae4c::t_f2821524f81509 746-749
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 171-172
+android/app/src/test/java/com/albunyaan/tube/data/extractor/potoken/WebViewPoTokenProviderTest.kt
+  s_bbdd0f9f09ae4c::t_b59cff9152861e 50,91,94
+android/app/src/main/java/com/albunyaan/tube/data/extractor/NewPipeExtractorClient.kt
+  s_bbdd0f9f09ae4c::t_1821e615b50654 18,156-157,166-167,890,907,911-912,922,924,927-929,932-933
+  s_bbdd0f9f09ae4c::t_38c4344ef61068 172
+  s_bbdd0f9f09ae4c::t_ccc24d3b010398 888-889
+  s_bbdd0f9f09ae4c::t_a731f3a8a3a60c 39-40,153-155,158-165,168-169,853-857,881-887,891-906,908-910,913-921,923,925-926,930-931,934
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/StreamResolver.swift
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 479-482,696,714
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/LiveResolveTests.swift
+  s_bbdd0f9f09ae4c::t_52c0ac4e55592b 53-73
+android/app/src/main/java/com/albunyaan/tube/di/DataModule.kt
+  s_bbdd0f9f09ae4c::t_38c4344ef61068 283,289
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/RemoteConfig.swift
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 95,189,194
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/Resources/remote-config-default.json
+  s_bbdd0f9f09ae4c::t_63ec248476ca97 4
+  s_bbdd0f9f09ae4c::t_e7f67ba8c43720 14-18
+  s_bbdd0f9f09ae4c::t_63cca71c9d2997 19
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/Fixtures/browse-playlist-shorts-grid.json
+  s_bbdd0f9f09ae4c::t_ee6cfa1689a761 1
+backend/src/main/java/com/albunyaan/tube/service/ChannelOrchestrator.java
+  s_bbdd0f9f09ae4c::t_353f6f81018c5d 778,811
+CLAUDE.md
+  s_bbdd0f9f09ae4c::t_b85fb6a722d2a7 17
+ios/FitrahTube/Features/Player/PlayerViewModel.swift
+  s_bbdd0f9f09ae4c::t_6be644124a8a7a 438-440,490,504,1885-1886,1888,1890-1891,1893-1894
+  s_bbdd0f9f09ae4c::t_52241b7aa9496b 1887,1889,1892
+  s_bbdd0f9f09ae4c::t_f45e7e66dff400 1895
+ios/FitrahTube/Features/Me/MeSignedInView.swift
+  s_bbdd0f9f09ae4c::t_e11dc19fbc9a8d 222-228
+  s_bbdd0f9f09ae4c::t_23bffeab3fe9c0 231-232
+releases-meta.json
+  s_bbdd0f9f09ae4c::t_c3e7c838bd09a4 2-6
+backend/src/main/java/com/albunyaan/tube/controller/LegalPagesController.java
+  s_bbdd0f9f09ae4c::t_c41996a71076f8 666
+android/app/src/main/java/com/albunyaan/tube/data/extractor/DubAudioEnumerator.kt
+  s_bbdd0f9f09ae4c::t_1821e615b50654 60,74-75
+  s_bbdd0f9f09ae4c::t_ccc24d3b010398 4
+  s_bbdd0f9f09ae4c::t_b997c39b4276dd 155-163
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/RemoteConfigTests.swift
+  s_bbdd0f9f09ae4c::t_1aba79e87d4cba 285
+  s_bbdd0f9f09ae4c::t_63ec248476ca97 8-10,232
+  s_bbdd0f9f09ae4c::t_7d4251875275a7 11,234-235
+android/app/src/test/java/com/albunyaan/tube/ui/player/PlayerViewModelDownloadPlaybackTest.kt
+  s_bbdd0f9f09ae4c::t_e4d36084cb88e9 314
+android/app/src/test/java/com/albunyaan/tube/ui/player/PlayerViewModelOriginalTitleTest.kt
+  s_bbdd0f9f09ae4c::t_e4d36084cb88e9 128-130,132-133,146,148
+  s_bbdd0f9f09ae4c::t_410e54eee7dbe4 131,134,143
+  s_bbdd0f9f09ae4c::t_f10834878e0370 135-142,144-145,147,149-152,154-155
+ios/FitrahTube/Catalog/Models.swift
+  s_bbdd0f9f09ae4c::t_1cbf99de81f0fa 27-28
+ios/FitrahTubeTests/CastMediaTests.swift
+  s_bbdd0f9f09ae4c::t_0d8adaa19b5010 14-19
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPageViewHolder.kt
+  s_bbdd0f9f09ae4c::t_1821e615b50654 44-47
+ios/project.yml
+  s_bbdd0f9f09ae4c::t_c3e7c838bd09a4 28
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/StreamResolverTests.swift
+  s_bbdd0f9f09ae4c::t_d460ea0fc9c76f 338-352
+  s_bbdd0f9f09ae4c::t_060122fd9c4b2b 718-719,721,730,758,805-806,822,850,874,883,889-892,899,951,967,971-972,987,1019,1062,1067,1072-1073,1078,1134-1135,1147,1153-1154,1157,1160,1216,1234
+backend/build.gradle.kts
+  s_bbdd0f9f09ae4c::t_48870e8fc5ac33 36,38,64-66,68
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_bbdd0f9f09ae4c::t_4a8ad2dc1ca031 321,1609-1614,4429
+  s_bbdd0f9f09ae4c::t_ece6ab61120ae9 534-544,546,1607-1608
+  s_bbdd0f9f09ae4c::t_e4f21d5e875c54 545
+android/app/src/test/java/com/albunyaan/tube/data/extractor/ProducerStreamsTest.kt
+  s_bbdd0f9f09ae4c::t_1e077bb6adedf9 19,22,30-32,43,53
+  s_bbdd0f9f09ae4c::t_ca65429f034bba 54
+  s_bbdd0f9f09ae4c::t_1e7e0638556ebf 1-18,20-21,23-29,33-42,44-52,55-56
+ios/FitrahTube/Features/Player/NowPlayingSnapshot.swift
+  s_bbdd0f9f09ae4c::t_ed7f69605acafd 37-39
+CHANGELOG.md
+  s_bbdd0f9f09ae4c::t_8941a92e467556 9-14
+  s_bbdd0f9f09ae4c::t_c3e7c838bd09a4 8
+ios/FitrahTube/Catalog/BackendAvailabilityGate.swift
+  s_bbdd0f9f09ae4c::t_52241b7aa9496b 67-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae455a144ca717edc856fe1f22657469f26832fa",
+  "prompts": {},
+  "sessions": {
+    "s_bbdd0f9f09ae4c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbe6b137-20ee-4dcf-ae73-33cc98d61337",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
