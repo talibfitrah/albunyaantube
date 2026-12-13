@@ -168,7 +168,7 @@ struct OfflineManagerTests {
     /// is what `makeModelContainer` falls back to, and the thumbnail sweep must tell the two apart).
     private func makeRig(_ outcome: RecordingResolver.Outcome = .hls, relaunching previous: Rig? = nil, persistent: Bool = false,
                          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
-                         askIsShort: @escaping @Sendable (String) async -> Void = { _ in }) -> Rig {
+                         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true }) -> Rig {
         // Round 1 / M1: a SPACE in the base, as production's `Library/Application Support` has —
         // every path lookup a fix-up missed shows here, not only on a device.
         let base = previous?.base ?? FileManager.default.temporaryDirectory
@@ -253,7 +253,7 @@ struct OfflineManagerTests {
     /// in the Shorts screen offline, as on Android.
     @Test(.timeLimit(.minutes(1))) func aSaveAsksWhetherTheVideoIsAShort() async throws {
         let (asked, ask) = AsyncStream.makeStream(of: String.self)
-        let rig = makeRig(.hls, askIsShort: { ask.yield($0) }); defer { rig.cleanUp() }
+        let rig = makeRig(.hls, askIsShort: { ask.yield($0); return true }); defer { rig.cleanUp() }
         _ = await save(rig)
         var iterator = asked.makeAsyncIterator()
         #expect(await iterator.next() == Self.lectureVideoId)
@@ -261,26 +261,49 @@ struct OfflineManagerTests {
 
     /// A copy saved before saves asked has no answer, so it opened offline in the regular player even when a Short. The
     /// launch asks about every saved video, and never waits for the answers (an ask here never returns until released).
-    /// Once per process: a later `reattach` asks nothing, so a save's ask, queued after it, is the next one seen.
+    /// Once per process: a later `reattach` asks nothing. Its pass is awaited (`savedKindsAsk`) before the count, so a
+    /// second pass cannot slip in after the assertion.
     @Test(.timeLimit(.minutes(1))) func theLaunchAsksWhetherEverySavedVideoIsAShortWithoutWaiting() async throws {
         let asked = Mutex<[String]>([])
         let released = Mutex(false)
         let rig = makeRig(.hls, askIsShort: { id in
             asked.withLock { $0.append(id) }
             await FakeOfflineEngine.hold(while: { !released.withLock { $0 } }, what: "the Shorts ask")
+            return true
         }); defer { rig.cleanUp() }
         try rig.store.insert(makeOfflineItem("vidSavedOld", status: .completed, completedAt: Date()))
         try rig.store.insert(makeOfflineItem("vidSavedTwo", status: .completed, completedAt: Date()))
 
         await rig.manager.reattach()   // an ask it waited for would fail the hold's 10 s deadline
         released.withLock { $0 = true }
-        await waitUntil { Set(asked.withLock { $0 }) == ["vidSavedOld", "vidSavedTwo"] }
+        await rig.manager.savedKindsAsk?.value
+        #expect(Set(asked.withLock { $0 }) == ["vidSavedOld", "vidSavedTwo"])
 
         try rig.store.insert(makeOfflineItem("vidSavedThree", status: .completed, completedAt: Date()))
         await rig.manager.reattach()
-        _ = await save(rig)
-        await waitUntil { asked.withLock { $0 }.contains(Self.lectureVideoId) }
-        #expect(asked.withLock { $0 }.count == 3, "a second reattach asked again: \(asked.withLock { $0 })")
+        await rig.manager.savedKindsAsk?.value
+        #expect(asked.withLock { $0 }.count == 2, "a second reattach asked again: \(asked.withLock { $0 })")
+    }
+
+    /// An offline launch's pass gets no answers, so it does not count: the next pass (back online) asks again, and once
+    /// every kind is known no pass asks after it.
+    @Test(.timeLimit(.minutes(1))) func aPassThatGotNoAnswersDoesNotCountAndTheNextAsksAgain() async throws {
+        let asked = Mutex<[String]>([])
+        let online = Mutex(false)
+        let rig = makeRig(.hls, askIsShort: { id in
+            asked.withLock { $0.append(id) }
+            return online.withLock { $0 }
+        }); defer { rig.cleanUp() }
+        try rig.store.insert(makeOfflineItem("vidSavedOld", status: .completed, completedAt: Date()))
+
+        await rig.manager.reattach()                       // offline: no answer
+        await rig.manager.savedKindsAsk?.value
+        online.withLock { $0 = true }
+        await rig.manager.askSavedKinds()                  // back online
+        await rig.manager.savedKindsAsk?.value
+        await rig.manager.askSavedKinds()
+        await rig.manager.savedKindsAsk?.value
+        #expect(asked.withLock { $0 } == ["vidSavedOld", "vidSavedOld"])
     }
 
     /// iOS pipeline stage 5 F1: the offline player's favourite needs the duration and channel name
@@ -370,12 +393,6 @@ struct OfflineManagerTests {
         #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
     }
 
-    @Test func aVideoSaveOnTheProgressiveRungReachesTheEngineWithTheItag18URL() async throws {
-        let rig = makeRig(.progressive); defer { rig.cleanUp() }
-        _ = await save(rig, audioOnly: false)
-        #expect(rig.engine.starts.first?.url.absoluteString == "https://127.0.0.1:9/x.m3u8")
-    }
-
     /// CF-A-50 (Task 41): the save stamps its OWNER -- the account the sheet was opened under --
     /// so `LocalAccountWiper.wipeRows(of:)` can later pay that account's offline debt by uid.
     /// The library itself stays device-wide; the owner is for deletion only.
@@ -387,36 +404,170 @@ struct OfflineManagerTests {
         #expect(rig.persisted(videoId: Self.lectureVideoId)?.userId == "uid-a")
     }
 
-    /// Muxed save-walk (owner ruling 2026-09-01, replaces the old "HLS rung → NO_STREAM" pin):
-    /// a VIDEO save demands the muxed itag 18 from the resolver (`requiresMuxed: true` — the
-    /// resolver's ladder skips the HLS rung for it), and the `.progressive` answer reaches the
-    /// engine. An audio-only save takes the plain walk instead (it needs visionos's itag-140
-    /// `audioOnlyURL`) — pinned by `anAudioOnlySaveTakesThePlainWalkAndTheItag140ReachesTheEngine`.
-    @Test func aVideoSaveRequiresMuxedAndTheProgressiveAnswerReachesTheEngine() async throws {
-        let rig = makeRig(.progressive); defer { rig.cleanUp() }
-        let id = await save(rig, audioOnly: false)
-        #expect(rig.resolver.calls == [.init(videoId: Self.lectureVideoId, kind: .prefetch,
-                                             purpose: .prefetch, forceRefresh: false, requiresMuxed: true)])
-        #expect(rig.engine.starts.count == 1)
-        #expect(rig.engine.starts.first?.url.absoluteString == "https://127.0.0.1:9/x.m3u8")
-        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
+    // MARK: - Video saves: two direct files, combined on device (ANDROID's itag 18 gone, SABR only since 2026-12)
+
+    /// The pair: the itag 140, and the video-only file at the row's quality, else the nearest below, else the smallest.
+    /// "360p" is the short side, so a Short's vertical 360x640 is 360p; of two files one size, the smaller.
+    @Test func aVideoSavePicksTheItag140AndTheVideoFileAtOrBelowItsQuality() throws {
+        func file(_ width: Int, _ height: Int, _ bandwidth: Int) -> SyntheticHLS.Rendition {
+            SyntheticHLS.Rendition(url: URL(string: "https://r1/\(width)x\(height)@\(bandwidth)")!, codecs: "avc1",
+                                   bandwidth: bandwidth, width: width, height: height, initRange: 0...1, indexRange: 2...3,
+                                   contentLength: 1)
+        }
+        var resolved = Resolved(stream: .hls(url: URL(string: "https://r1/m")!, isLive: false,
+                                             audioOnlyURL: URL(string: "https://r1/a140")!, captionTracks: []),
+                                client: .visionos, userAgent: "UA", resolvedAt: Date(), expiresAt: nil)
+        resolved.videoOnly = [file(1280, 720, 9), file(640, 360, 5), file(640, 360, 4), file(256, 144, 1)]
+        func pick(_ quality: String) -> String? {
+            OfflineManager.sources(resolved, audioOnly: false, quality: quality)?.video?.url.lastPathComponent
+        }
+        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p")?.audio.absoluteString == "https://r1/a140")
+        #expect(pick("360p") == "640x360@4")
+        #expect(pick("480p") == "640x360@4", "the nearest below")
+        #expect(pick("1080p") == "1280x720@9")
+        resolved.videoOnly = [file(640, 1138, 3), file(360, 640, 2)]            // a Short
+        #expect(pick("360p") == "360x640@2")
+        resolved.videoOnly = [file(1280, 720, 9)]
+        #expect(pick("360p") == "1280x720@9", "nothing at or below: the smallest there is")
+        let audio = try #require(OfflineManager.sources(resolved, audioOnly: true, quality: "audio"))
+        #expect(audio.video == nil)
+        resolved.videoOnly = []
+        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p") == nil, "no video file: nothing to save")
+        resolved.videoOnly = [file(640, 360, 5)]
+        resolved.stream = .progressive(url: URL(string: "https://r1/18")!, label: "360p")
+        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p") == nil, "no itag 140: nothing to save")
     }
 
-    /// `sourceURL`'s defensive `(.hls, audioOnly: false)` nil arm, end to end: a VIDEO save answered
-    /// with a manifest — a rung that ignored `requiresMuxed`, a cache hit, a future resolver — fails
-    /// NO_STREAM with nothing written, never a saved `.mp4` that is really a manifest. R8-3 made the
-    /// muxed argument the sole protocol requirement, so a conformer can no longer drop the flag
-    /// silently; that this row still cannot reach the engine is the half the compiler cannot state.
-    /// (The forwarding half is pinned by
-    /// `aVideoSaveRequiresMuxedAndTheProgressiveAnswerReachesTheEngine` above.)
-    @Test func aVideoSaveAnsweredWithAManifestFailsNoStreamAndStartsNothing() async throws {
+    /// One resolve (the plain, cache-first walk) feeds both walks: the itag 140 first, then, once it is whole and waiting
+    /// as `<id>.m4a`, the 360p video file, with no second resolve (the limiter spaces a video's resolves 30 s apart).
+    /// The bar counts on across both against the whole save's size.
+    @Test func aVideoSaveWalksTheAudioThenTheVideoFileFromOneResolve() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
         let id = await save(rig, audioOnly: false)
+        #expect(rig.resolver.calls == [.init(videoId: Self.lectureVideoId, kind: .prefetch, purpose: .prefetch,
+                                             forceRefresh: false)])
+        #expect(rig.engine.starts.map(\.url.absoluteString) == ["https://r1/a140"])
+        #expect(rig.persisted(id: id)?.totalBytes == 4_000, "the save's whole size, from the answer")
+
+        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.engine.starts.map(\.url.absoluteString) == ["https://r1/a140", "https://r1/v134"])
+        #expect(rig.resolver.calls.count == 1)
+        #expect(FileManager.default.fileExists(atPath: rig.directory.appending(path: "\(id).m4a").path(percentEncoded: false)))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
+
+        await rig.manager.handle(.progress(id: id, bytesWritten: 100, totalBytes: 4_000))
+        #expect(rig.persisted(id: id)?.bytesWritten == 110, "the video walk counts on from the audio half")
+    }
+
+    /// The second walk's link is in memory only. After a relaunch the audio half on disk says which walk is left, and a
+    /// fresh resolve walks the video file.
+    @Test func aRelaunchBetweenTheTwoWalksResolvesAgainForTheVideoFile() async throws {
+        let first = makeRig(.hls); defer { first.cleanUp() }
+        let id = await save(first, audioOnly: false)
+        try Data(count: 10).write(to: first.directory.appending(path: "\(id).tmp"))
+        await first.manager.pause(id)
+        await first.manager.handle(.finished(id: id))                    // the final chunk raced the pause
+        #expect(first.persisted(id: id)?.resumeData == nil, "the audio walk's token is spent")
+
+        let relaunched = makeRig(.hls, relaunching: first)
+        await relaunched.manager.resume(id)
+        #expect(relaunched.resolver.calls.count == 1)
+        #expect(relaunched.engine.starts.map(\.url.absoluteString) == ["https://r1/v134"])
+    }
+
+    /// Both halves whole: one playable mp4 with picture and sound where the store expects it, and the halves gone.
+    @Test func theTwoHalvesBecomeOneMP4AndTheHalvesGo() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        await rig.manager.handle(.finished(id: id))
+
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.completed.rawValue)
+        #expect(row.localPath == "\(id).mp4")
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"], "the halves stayed: \(names)")
+        let asset = AVURLAsset(url: rig.directory.appending(path: "\(id).mp4"))
+        #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
+        #expect(try await asset.loadTracks(withMediaType: .audio).isEmpty == false)
+        #expect(try await asset.load(.isPlayable))
+    }
+
+    /// A combine that cannot work (an audio file walked into the video's place) fails the row with nothing left behind:
+    /// no mp4 and neither half, so a Retry walks both again.
+    @Test func aFailedCombineFailsTheRowAndLeavesNoFiles() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        await rig.manager.handle(.finished(id: id))
+
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.failed.rawValue)
+        #expect(row.errorCode == "UNKNOWN")
+        #expect(row.localPath == nil)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files left behind: \(names)")
+    }
+
+    /// Either walk failing reports on the row, never a saved copy. The audio half already whole stays for the Retry
+    /// (like any partial) and counts in the storage footer until then.
+    @Test func eitherWalkFailingFailsTheRowWithNoSavedCopy() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        await rig.manager.handle(.failed(id: id, failure: .network(resumeData: nil)))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue)
+        #expect(rig.persisted(id: id)?.errorCode == "NETWORK")
+
+        let second = makeRig(.hls); defer { second.cleanUp() }
+        let other = await save(second, audioOnly: false)
+        try Data(count: 10).write(to: second.directory.appending(path: "\(other).tmp"))
+        await second.manager.handle(.finished(id: other))
+        try Data(count: 5).write(to: second.directory.appending(path: "\(other).tmp"))
+        await second.manager.handle(.failed(id: other, failure: .http(status: 500, resumeData: Data("RD".utf8))))
+        let row = try #require(second.persisted(id: other))
+        #expect(row.status == OfflineStatus.failed.rawValue)
+        #expect(row.errorCode == "NETWORK")
+        #expect(row.localPath == nil)
+        #expect(row.bytesWritten == 15, "both halves on disk count")
+        #expect(!FileManager.default.fileExists(atPath: second.directory.appending(path: "\(other).mp4").path(percentEncoded: false)))
+    }
+
+    /// Cancel mid-way takes both halves with it.
+    @Test func aCancelBetweenTheTwoWalksRemovesBothHalves() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        try Data(count: 5).write(to: rig.directory.appending(path: "\(id).tmp"))   // the video walk's partial
+        await rig.manager.cancel(id)
+
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.cancelled.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files left behind: \(names)")
+    }
+
+    /// The bound: when neither answer carries the files (ANDROID's `.progressive` both times), the row fails NO_STREAM
+    /// after exactly two resolves, never a loop.
+    @Test func aVideoSaveWithNoFilesInEitherAnswerFailsNoStream() async throws {
+        let rig = makeRig(.progressive); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        #expect(rig.resolver.calls.map(\.requiresHLS) == [false, true])
+        #expect(rig.resolver.calls.allSatisfy { !$0.requiresMuxed }, "no save asks for the muxed itag 18")
         #expect(rig.engine.starts.isEmpty)
-        #expect(rig.resolver.calls.count == 1, "a video save never re-resolves for audio it does not want")
         let row = try #require(rig.persisted(id: id))
         #expect(row.status == OfflineStatus.failed.rawValue)
         #expect(row.errorCode == "NO_STREAM")
+    }
+
+    private static func copyFixture(_ name: String, _ ext: String, to url: URL) throws {
+        let source = try #require(Bundle(for: RecordingResolver.self).url(forResource: name, withExtension: ext)
+                                  ?? Bundle.main.url(forResource: name, withExtension: ext))
+        try OfflineManager.prepareDirectory(url.deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: url)
+        try FileManager.default.copyItem(at: source, to: url)
     }
 
     @Test func aBlockedLimiterDecisionLeavesTheItemQueuedWithARetryAndNoEngineCall() async throws {

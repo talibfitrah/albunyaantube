@@ -196,11 +196,18 @@ final class RecordingResolver: StreamResolving, @unchecked Sendable {
         let expiresAt = Date().addingTimeInterval(expiresIn)
         switch outcome {
         case .hls:
-            return Resolved(stream: .hls(url: playedURL, isLive: false,
-                                         audioOnlyURL: URL(string: "https://r1/a140")!,
-                                         captionTracks: captionTracks[videoId] ?? []),
-                            client: .visionos, userAgent: "UA", resolvedAt: Date(),
-                            expiresAt: expiresAt, title: titles[videoId], channelId: uploader)
+            var resolved = Resolved(stream: .hls(url: playedURL, isLive: false,
+                                                 audioOnlyURL: URL(string: "https://r1/a140")!,
+                                                 captionTracks: captionTracks[videoId] ?? []),
+                                    client: .visionos, userAgent: "UA", resolvedAt: Date(),
+                                    expiresAt: expiresAt, title: titles[videoId], channelId: uploader)
+            // The direct video-only files an offline video save picks from (`OfflineManager.sources`).
+            resolved.videoOnly = [(144, 160, 1_000), (360, 134, 4_000), (720, 136, 9_000)].map { side, itag, length in
+                SyntheticHLS.Rendition(url: URL(string: "https://r1/v\(itag)")!, codecs: "avc1", bandwidth: itag,
+                                       width: side * 16 / 9, height: side, initRange: 0...1, indexRange: 2...3,
+                                       contentLength: length)
+            }
+            return resolved
         case .liveHLS:
             return Resolved(stream: .hls(url: playedURL, isLive: true, audioOnlyURL: nil,
                                          captionTracks: []),

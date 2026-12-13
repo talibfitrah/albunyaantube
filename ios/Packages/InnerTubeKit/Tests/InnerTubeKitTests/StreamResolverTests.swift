@@ -840,6 +840,19 @@ import Testing
         #expect(audio.bandwidth == 138_809)
     }
 
+    /// 2026-12: ANDROID answers SABR only, so an offline video save has no itag 18. The HLS answer's direct-link mp4
+    /// avc1 video files are its source instead (paired on device with the itag 140); webm and audio formats are not.
+    @Test func aVisionOSAnswerCarriesItsDirectVideoOnlyFiles() async throws {
+        let (resolver, _) = makeResolver(transport: RecordingTransport([try fixtureResponse("player-ok-hls")]))
+        let resolved = try await resolver.resolve(Self.videoId, purpose: .prefetch, sourceChannelId: nil, forceRefresh: false,
+                                                  requiresHLS: true)
+        #expect(resolved.videoOnly.map(\.height) == [720, 360, 144])
+        let p360 = try #require(resolved.videoOnly.first { $0.height == 360 })
+        #expect(p360.codecs == "avc1.4d401e")
+        #expect(p360.contentLength == 101_832_783)
+        #expect(p360.url.query()?.contains("itag=134") == true)
+    }
+
     /// Fix r5 N4-2 (controller ruling, option b): the audio-only save's HLS fallback runs exactly when
     /// VISIONOS may be bot-checked for the session (ANDROID answered the plain walk), and a trip from
     /// it fed the SHARED cooldown that then refused the player's working ANDROID rung. It records no

@@ -96,6 +96,10 @@ public struct Resolved: Sendable {
     /// never started (live probe 2026-11-12: status `.unknown` for 30 s); as a byte-range playlist the same URL plays.
     /// nil when the answer carries no such file (rung 2, live, offline).
     public var audioOnly: SyntheticHLS.Rendition?
+    /// An offline video save's source (`TVAdaptive.videoOnly`): the `.hls` answer's direct-link mp4 avc1 video files,
+    /// which need no signature or `n` solve. The save pairs one with `audioOnly`'s itag 140 and combines them on device.
+    /// Empty when the answer carries none (rung 2, live, offline).
+    public var videoOnly: [SyntheticHLS.Rendition] = []
 
     public init(
         stream: ResolvedStream, client: ClientFamily, userAgent: String, resolvedAt: Date, expiresAt: Date?, isLiveNow: Bool = false,

@@ -170,10 +170,24 @@ enum TVAdaptive {
     /// `Resolved.audioOnly` of a plain answer: the format `url` (its itag 140) came from, as one byte-range rendition, if
     /// its numbers pass the same checks `select` makes.
     static func audioOnly(_ url: URL?, in formats: [AdaptiveFormat]) -> SyntheticHLS.Rendition? {
-        guard let url, let f = formats.first(where: { $0.url.flatMap(URL.init(string:)) == url }), numbersAreSane(f),
+        guard let url, let f = formats.first(where: { $0.url.flatMap(URL.init(string:)) == url }) else { return nil }
+        return plainRendition(f)
+    }
+
+    /// `Resolved.videoOnly` of a plain answer: its direct-link mp4 avc1 video files (no cipher, so nothing to solve),
+    /// each passing the same checks, in answer order. An offline video save picks one and pairs it with the itag 140.
+    static func videoOnly(_ formats: [AdaptiveFormat]) -> [SyntheticHLS.Rendition] {
+        formats.filter { $0.mimeType.hasPrefix("video/mp4") && $0.mimeType.contains("avc1") && !$0.hasDRM }
+            .compactMap(plainRendition)
+    }
+
+    /// One direct-link format as a byte-range rendition, if its numbers pass `select`'s checks.
+    private static func plainRendition(_ f: AdaptiveFormat) -> SyntheticHLS.Rendition? {
+        guard let url = f.url.flatMap(URL.init(string:)), url.scheme == "https", numbersAreSane(f),
               let initRange = f.initRange, let indexRange = f.indexRange, let length = f.contentLength,
               !codecs(f.mimeType).isEmpty else { return nil }
         return SyntheticHLS.Rendition(url: url, codecs: codecs(f.mimeType), bandwidth: f.bitrate, averageBandwidth: f.averageBitrate,
+                                      width: f.width, height: f.height, fps: f.fps,
                                       initRange: initRange, indexRange: indexRange, contentLength: length, isDefault: true)
     }
 

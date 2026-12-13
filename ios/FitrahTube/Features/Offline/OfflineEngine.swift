@@ -18,7 +18,7 @@ nonisolated enum OfflineDownloadFailure: Sendable {
 }
 
 /// The per-rung engine seam (spec §11 "engine-per-rung"). One conformer ships: `ProgressiveEngine`
-/// (itag 18 / itag 140 files). The HLS engine (`AVAssetDownloadTask` + `.movpkg`) is deliberately
+/// (direct video-only / itag 140 files). The HLS engine (`AVAssetDownloadTask` + `.movpkg`) is deliberately
 /// NOT built — Task 1 was outcome B (fork G, first override: least dormant code); CF-D-1 re-opens
 /// it on hardware, and it would be a second conformer here, nothing more.
 nonisolated protocol OfflineEngine: Sendable {

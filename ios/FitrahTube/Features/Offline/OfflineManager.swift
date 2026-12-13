@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import InnerTubeKit
 
@@ -85,12 +86,13 @@ actor OfflineManager: OfflineSaving {
         let completedAt: Date?
         let createdAt: Date
         let channelId: String?
+        let qualityLabel: String
 
         init?(_ item: OfflineItem) {
             guard let status = OfflineStatus(rawValue: item.status) else { return nil }
             id = item.id; videoId = item.videoId; self.status = status; audioOnly = item.audioOnly
             resumeData = item.resumeData; localPath = item.localPath; completedAt = item.completedAt
-            createdAt = item.createdAt; channelId = item.channelId
+            createdAt = item.createdAt; channelId = item.channelId; qualityLabel = item.qualityLabel
         }
     }
 
@@ -156,6 +158,10 @@ actor OfflineManager: OfflineSaving {
     /// `forceRefresh: false`). Moved into `reResolvedAfter403` by the walk that actually answers,
     /// so a parked re-resolve does not spend the one budget it never used.
     private var pendingForceRefresh: Set<String> = []
+    /// A video save's second walk (its video file), kept from the resolve that started the first (its audio): the
+    /// rate limiter spaces a video's resolves 30 s apart, so the walk after the audio must not resolve again. Lost with
+    /// a relaunch or a failure, and then it does (`restart`).
+    private var nextPart: [String: (url: URL, userAgent: String)] = [:]
     private var lastProgressPersist: [String: Date] = [:]
     /// CF-A-59: whether a save for this owner must be refused — an account being deleted
     /// (`AccountSession.isDeparted`). Asked on the main actor, in the same job as the insert.
@@ -166,10 +172,14 @@ actor OfflineManager: OfflineSaving {
     private let thumbnail: @Sendable (URL) async -> Data?
     /// Asks, online (a save is; a launch usually is), whether the video is a Short, so its saved copy opens in the Shorts
     /// screen offline. Production's detector answers a known id from its cache, so only an unknown one reaches YouTube.
-    private let askIsShort: @Sendable (String) async -> Void
-    /// The launch asks about the saved videos once per process: `reattach` re-runs (two launch callers, RootView's `.task`
-    /// again after iPad AVKit fullscreen), and an answer never stored (offline, a timeout) would be re-asked each time.
+    /// Returns whether the video's kind is now known (false offline, on a timeout).
+    private let askIsShort: @Sendable (String) async -> Bool
+    /// The saved videos are asked about once per process: `reattach` re-runs (two launch callers, RootView's `.task`
+    /// again after iPad AVKit fullscreen). A pass that left any of them unknown (an offline launch) does not count, so
+    /// the next one (`askSavedKinds`, also run when the device comes back online) asks again.
     private var askedSavedKinds = false
+    /// Test hook: the last pass of `askSavedKinds`, so a test can wait for its asks.
+    private(set) var savedKindsAsk: Task<Void, Never>?
 
     /// Test hook: which ids currently wait on a retry timer.
     var pendingRetryIds: Set<String> { Set(retries.keys) }
@@ -187,7 +197,7 @@ actor OfflineManager: OfflineSaving {
          downloadsEnabled: @escaping @Sendable () async -> Bool = { true },
          refusesOwner: @escaping @MainActor @Sendable (String) -> Bool = { _ in false },
          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
-         askIsShort: @escaping @Sendable (String) async -> Void = { _ in }) {
+         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true }) {
         self.store = store
         self.engine = engine
         self.resolver = resolver
@@ -210,7 +220,7 @@ actor OfflineManager: OfflineSaving {
     // MARK: - OfflineSaving
 
     func save(videoId: String, quality: String, audioOnly: Bool, metadata: OfflineMetadata) async {
-        Task { [askIsShort] in await askIsShort(videoId) }
+        Task { [askIsShort] in _ = await askIsShort(videoId) }
         let owner = metadata.userId
         let item = OfflineItem(videoId: videoId, title: metadata.title, channelName: metadata.channelName,
                                thumbnailUrl: metadata.thumbnailUrl, qualityLabel: quality, audioOnly: audioOnly,
@@ -424,12 +434,7 @@ actor OfflineManager: OfflineSaving {
         reattachCount += 1
         let live = await engine.liveIds()
         let rows = await readAll()
-        // A copy saved before `save` asked (35b6b8ee) has no Shorts answer and would open offline in the regular player:
-        // the launch asks about each saved video, off the launch's path. The detector answers a known one from its cache.
-        if !askedSavedKinds {
-            askedSavedKinds = true
-            Task { [askIsShort] in for videoId in rows.map(\.videoId) { await askIsShort(videoId) } }
-        }
+        askSavedKinds(rows.map(\.videoId))
         // A row in `active` belongs to a live attempt of THIS session — two launch callers run
         // this (the AppDelegate background-events hook and RootView's `.task`), and re-queueing a
         // row whose resolve is still in flight would feed the engine start's `.progress` events to
@@ -465,6 +470,25 @@ actor OfflineManager: OfflineSaving {
         }
         await schedule()
     }
+
+    /// A copy saved before `save` asked (35b6b8ee) has no Shorts answer and would open offline in the regular player:
+    /// the launch asks about each saved video, off the launch's path. The detector answers a known one from its cache.
+    /// `AppContainer.observeOfflineGate` runs it again when the device comes back online.
+    func askSavedKinds() async {
+        askSavedKinds(await readAll().map(\.videoId))
+    }
+
+    private func askSavedKinds(_ videoIds: [String]) {
+        guard !askedSavedKinds else { return }
+        askedSavedKinds = true
+        savedKindsAsk = Task { [askIsShort] in
+            var answered = true
+            for videoId in videoIds { if !(await askIsShort(videoId)) { answered = false } }
+            if !answered { await self.savedKindsUnanswered() }
+        }
+    }
+
+    private func savedKindsUnanswered() { askedSavedKinds = false }
 
     /// EVERY row, not only completed ones: the ruling's auto-delete covers a video pulled from the
     /// catalog while its save was queued/running/paused/failed too, and skipping those would let
@@ -575,10 +599,13 @@ actor OfflineManager: OfflineSaving {
             // fetch per engine packet. Raise the rate if the bar ever looks laggy.
             guard current.timeIntervalSince(lastProgressPersist[id] ?? .distantPast) >= 0.5 else { return }
             lastProgressPersist[id] = current
+            // A video save's second walk counts on from its finished audio half (0 before it), against the whole
+            // save's size that `startWalk` set from the answer, so the bar runs once from 0 to 100 %.
+            let done = ProgressiveEngine.fileSize(audioPart(id))
             await write { store in
                 guard let item = store.item(id: id), item.status == OfflineStatus.running.rawValue else { return }
-                item.bytesWritten = bytesWritten
-                if let totalBytes { item.totalBytes = totalBytes }
+                item.bytesWritten = done + bytesWritten
+                if let totalBytes { item.totalBytes = max(item.audioOnly ? 0 : item.totalBytes ?? 0, done + totalBytes) }
                 try store.save()
             }
 
@@ -596,13 +623,24 @@ actor OfflineManager: OfflineSaving {
                 try? FileManager.default.removeItem(at: tmp)   // cancelled/deleted while finishing
                 return
             }
+            let part = audioPart(id)
+            if !row.audioOnly, !FileManager.default.fileExists(atPath: part.path(percentEncoded: false)) {
+                await finishAudioHalf(row, tmp: tmp, part: part)
+                return
+            }
             let name = OfflineStorage.fileName(itemId: id, kind: row.audioOnly ? .m4a : .mp4)
             let destination = directory.appending(path: name)
             do {
                 try? FileManager.default.removeItem(at: destination)
-                try FileManager.default.moveItem(at: tmp, to: destination)
+                if row.audioOnly {
+                    try FileManager.default.moveItem(at: tmp, to: destination)
+                } else {
+                    // Both halves are whole: one mp4, and the halves go whatever the outcome (a Retry walks both again).
+                    defer { try? FileManager.default.removeItem(at: tmp); try? FileManager.default.removeItem(at: part) }
+                    try await Self.combine(video: tmp, audio: part, into: destination)
+                }
             } catch {
-                await fail(id, .network)
+                await fail(id, row.audioOnly ? .network : .unknown)
                 return
             }
             // Task 7: zero the lying mvhd/mdhd durations of a fragmented save (no-op for a plain
@@ -656,43 +694,7 @@ actor OfflineManager: OfflineSaving {
                 // resume data names the dead URL. The intent is armed here and SPENT by the walk
                 // that answers, so a limiter park between the two cannot swallow it.
                 pendingForceRefresh.insert(id)
-                // The walk this 403 ended is not coming back, so its claim goes with it — the same
-                // thing every sibling arm's `fail` → `forget` does, and what lets `begin` (which
-                // refuses a row already in `active`) take the row from here.
-                active.remove(id)
-                await write { store in
-                    // Still-running guard, the `pause` write's: a cancel or a completion racing
-                    // this hop must not be written back to `.queued`.
-                    guard let item = store.item(id: id),
-                          item.status == OfflineStatus.running.rawValue else { return }
-                    // Back to queued directly (no running→queued transition exists): a limiter
-                    // block on the re-resolve then leaves an honest queued row, not a taskless
-                    // running one.
-                    item.status = OfflineStatus.queued.rawValue
-                    item.resumeData = nil
-                    item.bytesWritten = 0
-                    try store.save()
-                }
-                // A CALLER of the one start funnel, never a peer that adopts whatever attempt is
-                // live (R9-4). The write above is a whole suspension: on a background-events
-                // relaunch `reattach()` re-queues this very row inside it and `schedule()` → `begin`
-                // claims it, and the old shape then drove the same row twice — a wasted
-                // rate-limited InnerTube POST in one ordering, `begin`'s refused transition
-                // releasing the claim the 403 walk was running under in the other. Re-read, and only
-                // a still-`.queued` row is re-entered: a cancelled, deleted, completed or
-                // already-re-claimed row spends no limiter attempt and no resolve (R9-9). `begin`
-                // claims, re-consults the kill-switch and both gates, and `pendingForceRefresh`
-                // carries the re-resolve's intent into its `resolveAndStart`.
-                guard let requeued = await read(id: id), requeued.status == .queued else {
-                    // Belt: the claim went at `active.remove(id)` above, so a dropped claim is
-                    // followed by a `schedule()` at EVERY exit of this arm. Not a wedge without it —
-                    // every concurrent path that can make the row non-`.queued` (`cancel`, `delete`,
-                    // `.finished`, `reattach`) runs its own — but the invariant is cheaper to hold
-                    // than to re-derive.
-                    await schedule()
-                    return
-                }
-                await begin(requeued)
+                await restart(id)
             case .http(403, _): await fail(id, .http403)
             // A throttle leaves the `.tmp` untouched like any other transient status, so the token
             // rides the failure and the retry continues the walk instead of re-downloading it.
@@ -703,6 +705,70 @@ actor OfflineManager: OfflineSaving {
             case .http(_, let resumeData), .network(let resumeData):
                 await fail(id, .network, resumeData: resumeData)
             }
+        }
+    }
+
+    /// Sends a running row back through `begin`, which resolves it afresh: a 403's dead URL, and a video save's second
+    /// walk when the answer that started the first is gone (`nextPart`).
+    private func restart(_ id: String) async {
+        // The walk that ended is not coming back, so its claim goes with it — the same
+        // thing every sibling arm's `fail` → `forget` does, and what lets `begin` (which
+        // refuses a row already in `active`) take the row from here.
+        active.remove(id)
+        await write { store in
+            // Still-running guard, the `pause` write's: a cancel or a completion racing
+            // this hop must not be written back to `.queued`.
+            guard let item = store.item(id: id),
+                  item.status == OfflineStatus.running.rawValue else { return }
+            // Back to queued directly (no running→queued transition exists): a limiter
+            // block on the re-resolve then leaves an honest queued row, not a taskless
+            // running one.
+            item.status = OfflineStatus.queued.rawValue
+            item.resumeData = nil
+            item.bytesWritten = 0
+            try store.save()
+        }
+        // A CALLER of the one start funnel, never a peer that adopts whatever attempt is
+        // live (R9-4). The write above is a whole suspension: on a background-events
+        // relaunch `reattach()` re-queues this very row inside it and `schedule()` → `begin`
+        // claims it, and the old shape then drove the same row twice — a wasted
+        // rate-limited InnerTube POST in one ordering, `begin`'s refused transition
+        // releasing the claim the 403 walk was running under in the other. Re-read, and only
+        // a still-`.queued` row is re-entered: a cancelled, deleted, completed or
+        // already-re-claimed row spends no limiter attempt and no resolve (R9-9). `begin`
+        // claims, re-consults the kill-switch and both gates, and `pendingForceRefresh`
+        // carries a 403's re-resolve intent into its `resolveAndStart`.
+        guard let requeued = await read(id: id), requeued.status == .queued else {
+            // Belt: the claim went at `active.remove(id)` above, so a dropped claim is
+            // followed by a `schedule()` at EVERY exit. Not a wedge without it —
+            // every concurrent path that can make the row non-`.queued` (`cancel`, `delete`,
+            // `.finished`, `reattach`) runs its own — but the invariant is cheaper to hold
+            // than to re-derive.
+            await schedule()
+            return
+        }
+        await begin(requeued)
+    }
+
+    /// A video save's first walk (the itag 140) is whole: it waits as `<id>.m4a`, a name every teardown already removes,
+    /// while the second walks the video file into `<id>.tmp`. That file on disk is the whole phase state, so a relaunch
+    /// resolves into the right walk (`resolveAndStart`).
+    private func finishAudioHalf(_ row: Row, tmp: URL, part: URL) async {
+        // The audio walk's token goes BEFORE the move: resumed after it, it would walk the audio again into the video's place.
+        await write { store in
+            store.item(id: row.id)?.resumeData = nil
+            try store.save()
+        }
+        do { try FileManager.default.moveItem(at: tmp, to: part) } catch {
+            await fail(row.id, .network)
+            return
+        }
+        // A paused or relaunch-queued row walks the video when it is next begun: no token, so `begin` resolves.
+        guard row.status == .running else { return }
+        if let next = nextPart.removeValue(forKey: row.id), let attempt = attempts[row.id], stillCurrent(row.id, attempt) {
+            await startWalk(row.id, url: next.url, userAgent: next.userAgent, attempt: attempt, totalBytes: nil)
+        } else {
+            await restart(row.id)
         }
     }
 
@@ -928,33 +994,32 @@ actor OfflineManager: OfflineSaving {
         case .blocked(_, let retryAfter):
             await scheduleRetry(row.id, attempt, after: retryAfter); await schedule(); return
         }
-        // A VIDEO save needs the muxed itag 18 (save-purpose walk, owner ruling 2026-09-01); an
-        // audio-only save takes the plain, cache-first walk for VISIONOS's itag-140 `audioOnlyURL`,
-        // so the common save (the player resolved this video already) sends no POST (fix r4 N-1).
-        // Every walk an audio-only save sends to the NETWORK on purpose is the HLS shape instead
+        // Both kinds of save download direct links of VISIONOS's (or IOS_PRODUCER's) answer: the itag 140, and for a
+        // video save a video-only file too (ANDROID's muxed itag 18 is gone, SABR only since 2026-12). The first walk
+        // is the plain, cache-first one, so the common save (the player resolved this video already) sends no POST
+        // (fix r4 N-1). Every walk a save sends to the NETWORK on purpose is the HLS shape instead
         // (fix r5 N4-4): the 403 retry, the expiry refresh and the fallback below. A forced plain
         // walk only fetched ANDROID's `.progressive` after a step-down to throw it away, and it
         // cancelled a player resolve in flight through single-flight on the way.
-        let requiresMuxed = !row.audioOnly
         let resolved: Resolved
         // Whether the walk in flight is the HLS shape: its `.botCheck` fails the row (N4-2, below).
-        var hlsWalk = row.audioOnly && forceRefresh
+        var hlsWalk = forceRefresh
         do {
             var first = try await resolver.resolve(row.videoId, purpose: .prefetch, kind: .prefetch,
                                                    sourceChannelId: nil, forceRefresh: forceRefresh,
-                                                   requiresMuxed: requiresMuxed, requiresHLS: hlsWalk)
+                                                   requiresMuxed: false, requiresHLS: hlsWalk)
             if !forceRefresh, let expiresAt = first.expiresAt,
                expiresAt.timeIntervalSince(now()) < Self.minimumRemainingLifetime {
-                hlsWalk = row.audioOnly
+                hlsWalk = true
                 first = try await resolver.resolve(row.videoId, purpose: .prefetch, kind: .prefetch,
                                                    sourceChannelId: nil, forceRefresh: true,
-                                                   requiresMuxed: requiresMuxed, requiresHLS: hlsWalk)
+                                                   requiresMuxed: false, requiresHLS: true)
             }
-            // No itag 140 in the plain answer: ANDROID's `.progressive`, cached or fresh, which is
+            // Nothing to save in the plain answer: ANDROID's `.progressive`, cached or fresh, which is
             // what a plain walk answers after a step-down or when VISIONOS fails at walk time. Ask
             // once for the HLS shape, which skips ANDROID and the cache wherever the demotion put it
-            // (Cubic C2). One HLS walk at most: a second answer without itag 140 fails `.noStream`.
-            if row.audioOnly, !hlsWalk, Self.sourceURL(first.stream, audioOnly: true) == nil {
+            // (Cubic C2). One HLS walk at most: a second answer without the files fails `.noStream`.
+            if !hlsWalk, Self.sources(first, audioOnly: row.audioOnly, quality: row.qualityLabel) == nil {
                 // A cancel or delete that landed during the plain walk must not still spend this one
                 // (fix r5 N4-3).
                 guard stillCurrent(row.id, attempt) else { return }
@@ -976,7 +1041,7 @@ actor OfflineManager: OfflineSaving {
             guard stillCurrent(row.id, attempt) else { return }
             await fail(row.id, .http429); return
         } catch ExtractionError.botCheck {
-            // A bot-checked plain or muxed save walk is a temporary block, never a failed row.
+            // A bot-checked plain save walk is a temporary block, never a failed row.
             // `.botCheck` carries no date, so park briefly. The walk-end trip arms the persisted
             // cooldown only from the second consecutive trip (`SessionStore`: the first arms
             // nothing), so the 1 s retry walks again; a second bot check arms 60 s, and the retry
@@ -1014,11 +1079,22 @@ actor OfflineManager: OfflineSaving {
         // second 403 needs a walk, a walk needs a resolve that got past this line, and that
         // resolve spent the intent.
         if pendingForceRefresh.remove(row.id) != nil { reResolvedAfter403.insert(row.id) }
-        // A nil here is the source's own answer, never a cached shape: an audio-only save's HLS walk
-        // above and a video save's muxed walk both skip the `ManifestCache`.
-        guard let url = Self.sourceURL(resolved.stream, audioOnly: row.audioOnly) else {
+        // A nil here is the source's own answer, never a cached shape: the HLS walk above skips the `ManifestCache`.
+        guard let source = Self.sources(resolved, audioOnly: row.audioOnly, quality: row.qualityLabel) else {
             await fail(row.id, .noStream)
             return
+        }
+        // A video save walks the audio first, then the video file (`finishAudioHalf`); a finished audio half on disk
+        // means this resolve is for the video.
+        var url = source.audio
+        var totalBytes: Int64?
+        if let video = source.video {
+            totalBytes = Int64(video.contentLength + (resolved.audioOnly?.contentLength ?? 0))
+            if FileManager.default.fileExists(atPath: audioPart(row.id).path(percentEncoded: false)) {
+                url = video.url
+            } else {
+                nextPart[row.id] = (video.url, resolved.userAgent)
+            }
         }
         if row.status != .running { await transition(row.id, row.status == .paused ? .resume : .start) }
         do {
@@ -1026,10 +1102,15 @@ actor OfflineManager: OfflineSaving {
         } catch {
             await fail(row.id, .unknown); return
         }
+        await startWalk(row.id, url: url, userAgent: resolved.userAgent, attempt: attempt, totalBytes: totalBytes)
+    }
+
+    /// The engine start that ends a resolve, and a video save's second walk. `totalBytes`: a video save's whole size.
+    private func startWalk(_ id: String, url: URL, userAgent: String, attempt: Int, totalBytes: Int64?) async {
         // Above the guard, not inside the call's argument list — see `begin`'s resume leg.
         let allowsCellular = !(await wifiOnly())
-        guard stillCurrent(row.id, attempt) else { return }   // cancel during the transition hop
-        let token = await engine.start(id: row.id, url: url, userAgent: resolved.userAgent, allowsCellular: allowsCellular)
+        guard stillCurrent(id, attempt) else { return }   // cancel during the transition hop
+        let token = await engine.start(id: id, url: url, userAgent: userAgent, allowsCellular: allowsCellular)
         // The engine's `walks` are in memory, so after a relaunch `start` cannot know the `.tmp` on
         // disk is this exact stream's and deletes it — without a persisted token `reattach()`'s
         // orphan path throws away a 90 %-complete partial and re-downloads the file. The token is
@@ -1041,23 +1122,47 @@ actor OfflineManager: OfflineSaving {
         await write { store in
             // The pause write's still-running guard: a `.finished` racing this start already
             // cleared `resumeData` on a completed row, and a token there names bytes that are gone.
-            guard let item = store.item(id: row.id), item.status == OfflineStatus.running.rawValue else { return }
+            guard let item = store.item(id: id), item.status == OfflineStatus.running.rawValue else { return }
             item.resumeData = token
+            if let totalBytes { item.totalBytes = totalBytes }
             try store.save()
         }
-        await stopWalkIfNotRunning(row.id, attempt)
+        await stopWalkIfNotRunning(id, attempt)
     }
 
-    /// itag 140 for audio-only (only the VISIONOS `.hls` rung carries it), itag 18 for video (the
-    /// ANDROID `.progressive` rung — the muxed save-walk skips the `.hls` rung for video saves, so
-    /// `(.hls, audioOnly: false)` is unreachable there and stays a defensive nil; video saves are
-    /// always 360p/mp4, Task 5's picker must reflect this).
-    nonisolated static func sourceURL(_ stream: ResolvedStream, audioOnly: Bool) -> URL? {
-        switch (stream, audioOnly) {
-        case (.hls(_, _, let audioOnlyURL, _, _), true): return audioOnlyURL
-        case (.progressive(let url, _), false): return url
-        case (.hls, false), (.progressive, true): return nil
+    /// What a save downloads from an answer: the itag 140 (`.hls`'s `audioOnlyURL`; VISIONOS and IOS_PRODUCER carry it
+    /// as a direct link), and for a video save the direct video-only file at the row's quality, else the nearest below
+    /// it, else the smallest (`Resolved.videoOnly`; "360p" is the short side, so a Short's 360x640 is 360p). The smaller
+    /// file of one size. nil = nothing to save in this answer.
+    nonisolated static func sources(_ resolved: Resolved, audioOnly: Bool,
+                                    quality: String) -> (audio: URL, video: SyntheticHLS.Rendition?)? {
+        guard case .hls(_, _, let audio?, _, _) = resolved.stream else { return nil }
+        if audioOnly { return (audio, nil) }
+        let target = Int(quality.prefix { $0.isNumber }) ?? 360
+        let side = { (r: SyntheticHLS.Rendition) in min(r.width ?? 0, r.height ?? 0) }
+        let ranked = resolved.videoOnly.sorted { (side($0), -$0.bandwidth) < (side($1), -$1.bandwidth) }
+        guard let video = ranked.last(where: { side($0) <= target }) ?? ranked.first else { return nil }
+        return (audio, video)
+    }
+
+    /// One mp4 from a video save's two halves, on device and without re-encoding. Both halves are fMP4 whose headers
+    /// declare twice their length (`FragmentedMP4Durations`), so they are normalized first.
+    nonisolated static func combine(video: URL, audio: URL, into output: URL) async throws {
+        FragmentedMP4Durations.normalize(at: video)
+        FragmentedMP4Durations.normalize(at: audio)
+        let composition = AVMutableComposition()
+        for (url, type, mime) in [(video, AVMediaType.video, "video/mp4"), (audio, .audio, "audio/mp4")] {
+            // The video half is still `<id>.tmp`: its type is named, since the extension cannot say it.
+            let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
+            guard let track = try await asset.loadTracks(withMediaType: type).first,
+                  let into = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CocoaError(.fileReadCorruptFile) }   // e.g. an audio file walked into the video's place
+            try into.insertTimeRange(try await track.load(.timeRange), of: track, at: .zero)
         }
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try await export.export(to: output, as: .mp4)
     }
 
     nonisolated static func code(for error: Error) -> ErrorCode {
@@ -1178,8 +1283,8 @@ actor OfflineManager: OfflineSaving {
         // the restarted walk's first tick. The `.tmp`'s own size answers for every arm at once
         // (0 when it is gone), where "clear it when there is no resume token" would silently
         // under-report the footer for a 403/network failure whose partial IS still there.
-        let partial = Int64((try? directory.appending(path: "\(id).tmp")
-            .resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        // A video save's finished audio half is on disk too (`<id>.m4a`; an audio-only row has none until it completes).
+        let partial = ProgressiveEngine.fileSize(directory.appending(path: "\(id).tmp")) + ProgressiveEngine.fileSize(audioPart(id))
         await write { store in
             guard let item = store.item(id: id), let status = OfflineStatus(rawValue: item.status),
                   let next = OfflineStateMachine.transition(from: status, on: .fail) else { return }
@@ -1220,7 +1325,13 @@ actor OfflineManager: OfflineSaving {
         userPausedIds.remove(id)
         reResolvedAfter403.remove(id)
         pendingForceRefresh.remove(id)
+        nextPart[id] = nil
         lastProgressPersist[id] = nil
+    }
+
+    /// A video save's finished audio half, until the two are combined (`finishAudioHalf`).
+    private func audioPart(_ id: String) -> URL {
+        directory.appending(path: OfflineStorage.fileName(itemId: id, kind: .m4a))
     }
 
     /// Every name this id can own, not just the one the row SNAPSHOT carried: a delete whose read

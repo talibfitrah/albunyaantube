@@ -12,9 +12,9 @@ nonisolated enum OfflineQuality: Equatable, Hashable, Sendable, Identifiable {
 
     var isAudioOnly: Bool { self == .audioOnly }
 
-    /// What `OfflineManager.save(videoId:quality:...)` receives as `qualityLabel`. Video saves
-    /// are ALWAYS the muxed 360p mp4 today; for audio-only the label is informational (the
-    /// manager's audio walk ignores it).
+    /// What `OfflineManager.save(videoId:quality:...)` receives as `qualityLabel`. A video save
+    /// downloads the video-only file at this size or the nearest below (`OfflineManager.sources`);
+    /// for audio-only the label is informational (the manager's audio walk ignores it).
     var qualityLabel: String {
         switch self {
         case .audioOnly: "audio"

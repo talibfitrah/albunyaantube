@@ -100,13 +100,14 @@ public actor StreamResolver {
     ///   rate-limiter lane coordination (`ExtractionRateLimiter`). It alters resolver behaviour in
     ///   ONE place: a `.cast` muxed walk never records the global bot-check cooldown (`Purpose.cast`),
     ///   and neither does any `requiresHLS` walk (below).
-    /// - Parameter requiresMuxed: save-purpose walk (owner ruling 2026-09-01) — the caller needs a
+    /// - Parameter requiresMuxed: the cast's walk (`Purpose.cast`) — the caller needs a
     ///   single-file muxed stream (itag 18), so the HLS rung advances instead of returning, and the
     ///   walk bypasses both the manifest cache and the single-flight registry (see `resolve` body).
-    /// - Parameter requiresHLS: the audio-only save's network walk (Cubic C2; fix r4 N-1, r5 N4-4: when
+    /// - Parameter requiresHLS: an offline save's network walk (Cubic C2; fix r4 N-1, r5 N4-4: when
     ///   its plain walk answered without itag 140 -- after a step-down, or with VISIONOS failing at
     ///   walk time -- and for every walk the save must force), the muxed walk's mirror: the caller
-    ///   needs VISIONOS's itag 140, which only the HLS answer carries, so the ANDROID rung advances
+    ///   needs VISIONOS's itag 140 (and a video save its direct video files, `Resolved.videoOnly`), which only the
+    ///   HLS answer carries, so the ANDROID rung advances
     ///   without a POST, wherever a step-down put it. Same bypass as `requiresMuxed`: the plain key
     ///   must not hand the player the HLS it stepped down from. At most one of the two. It never
     ///   records a bot-check trip (fix r5 N4-2, controller ruling): it runs when the plain answer lacks
@@ -123,8 +124,8 @@ public actor StreamResolver {
             // - CACHE (keyed by videoId only, shape-blind): a cached `.hls` has no muxed format and a
             //   cached `.progressive` no itag 140; caching this walk's answer would degrade the
             //   player to 360p on its next resolve, or hand it back the HLS it stepped down from.
-            //   Skipping both read and write means every such walk POSTs (every video save; an
-            //   audio-only save whose plain answer lacks itag 140, or that must force a walk) —
+            //   Skipping both read and write means every such walk POSTs (every cast; a save whose
+            //   plain answer lacks what it needs, or that must force a walk) —
             //   CF-D-9 exposure accepted; the per-walk trip dedupe caps it, and an HLS walk records
             //   no trip at all (N4-2).
             // - SINGLE-FLIGHT: joining a player walk would adopt the wrong shape, and a
@@ -535,7 +536,9 @@ public actor StreamResolver {
                     client: family, userAgent: userAgent, resolvedAt: now, expiresAt: expiry(streaming, from: now),
                     isLiveNow: streaming.isLiveNow, title: streaming.title, channelId: streaming.channelId)
                 resolved.author = streaming.author
-                resolved.audioOnly = TVAdaptive.audioOnly(streaming.itag140URL, in: (try? responseParser.adaptiveFormats(body)) ?? [])
+                let formats = (try? responseParser.adaptiveFormats(body)) ?? []
+                resolved.audioOnly = TVAdaptive.audioOnly(streaming.itag140URL, in: formats)
+                resolved.videoOnly = TVAdaptive.videoOnly(formats)
                 return .resolved(resolved)
             }
             if !expectHLS, let itag18 = streaming.itag18URL {

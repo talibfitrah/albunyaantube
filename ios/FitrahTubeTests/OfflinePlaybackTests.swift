@@ -281,11 +281,12 @@ struct OfflinePlaybackTests {
     }
 
     /// 1.0.3 (found by the live check): a finished save in production's directory records the
-    /// file's real size — the lookup used to miss the spaced path and record 0 bytes.
+    /// file's real size — the lookup used to miss the spaced path and record 0 bytes. Audio-only:
+    /// a video row's lone `.tmp` is its audio half, which finishes into the video walk, not a save.
     @Test func aFinishInAProductionShapedDirectoryRecordsTheFileSize() async throws {
         let rig = makeRig(); defer { rig.cleanUp() }
         let item = OfflineItem(videoId: "vid-finish", title: "Lecture", channelName: "Channel", thumbnailUrl: nil,
-                               qualityLabel: "360p", audioOnly: false, status: OfflineStatus.running.rawValue)
+                               qualityLabel: "360p", audioOnly: true, status: OfflineStatus.running.rawValue)
         try rig.store.insert(item)
         try FileManager.default.createDirectory(at: rig.directory, withIntermediateDirectories: true)
         try Data(repeating: 7, count: 4_321).write(to: rig.directory.appending(path: "\(item.id).tmp"))

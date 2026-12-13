@@ -27,7 +27,8 @@ nonisolated enum OfflineEngineSupport: Sendable {
     /// `AVAssetDownloadTask` proven against YouTube's HLS end-to-end (movpkg lands and plays):
     /// saves download HLS; the picker offers audio-only + 360/480/720/1080.
     case hls
-    /// HLS unproven or rejected: saves download progressive itag 18 (+ itag 140 audio-only);
+    /// HLS unproven or rejected: saves download progressive files (itag 140, plus a video-only file
+    /// combined with it on device for a video save);
     /// the picker offers audio-only + "Standard quality (360p)" with the ceiling stated.
     case progressiveOnly
 

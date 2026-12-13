@@ -1,7 +1,8 @@
 import Foundation
 
 /// The three on-disk shapes a save can land as: HLS movpkg (engine dormant until hardware
-/// proves it — `OfflineEngineSupport`), progressive itag 18 video, itag 140 audio-only.
+/// proves it — `OfflineEngineSupport`), a video save's mp4 (combined on device from a video-only
+/// file and the itag 140, which waits as the `m4a` until then), itag 140 audio-only.
 nonisolated enum OfflineFileKind: String, CaseIterable, Sendable {
     case movpkg, mp4, m4a
 }

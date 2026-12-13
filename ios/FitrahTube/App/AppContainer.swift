@@ -656,7 +656,7 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
             refusesOwner: { [weak self] in self?.session.isDeparted($0) ?? false },
             // 1.0.4 I9: the one image fetch in the app, whose cache usually holds the player's copy.
             thumbnail: { @MainActor url in await RemoteImage.cachedImage(for: url)?.jpegData(compressionQuality: 0.8) },
-            askIsShort: { @MainActor [shortsDetector] id in _ = await shortsDetector.isShort(id) })
+            askIsShort: { @MainActor [shortsDetector] id in await shortsDetector.isShort(id) != nil })
         observeOfflineGate(manager)
         return manager
     }
@@ -669,10 +669,13 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
         withObservationTracking {
             _ = settings.wifiOnlyDownloads
             _ = network.isOnCellular
+            _ = network.isOnline
         } onChange: {
             Task { @MainActor [weak self] in
                 self?.observeOfflineGate(manager)
                 await manager.gateDidChange()
+                // Back online: a launch made offline left the saved videos' kinds unknown.
+                if self?.network.isOnline == true { await manager.askSavedKinds() }
             }
         }
     }
