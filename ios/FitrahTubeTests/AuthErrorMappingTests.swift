@@ -27,6 +27,7 @@ private enum FirebaseCode {
     static let wrongPassword = 17009          // AuthErrorCode.wrongPassword
     static let tooManyRequests = 17010        // AuthErrorCode.tooManyRequests
     static let userNotFound = 17011           // AuthErrorCode.userNotFound
+    static let requiresRecentLogin = 17014    // AuthErrorCode.requiresRecentLogin
     static let invalidUserToken = 17017       // AuthErrorCode.invalidUserToken
     static let networkError = 17020           // AuthErrorCode.networkError
     static let userMismatch = 17024           // AuthErrorCode.userMismatch (12.19.1)
@@ -53,6 +54,8 @@ private enum FirebaseCode {
             // 1.0.1: not Android's, iOS's own — the delete confirmation's Apple leg must tell
             // "another Apple ID" (fall back) from a transient failure (offer Apple again).
             (FirebaseCode.userMismatch, .userMismatch),
+            // iOS's own: the profile form's password step re-confirms a Google sign-in this old.
+            (FirebaseCode.requiresRecentLogin, .requiresRecentLogin),
         ]
         for (raw, expected) in table {
             #expect(AuthErrorCode(firebaseCode: raw) == expected, "\(raw) mapped wrong")
@@ -69,10 +72,10 @@ private enum FirebaseCode {
     }
 
     /// Android's 13 codes minus `MICROSOFT_SIGN_IN_FAILED` (spec §3 Out) plus `appleSignInFailed`
-    /// and `userMismatch` (1.0.1, read by `DeleteAccountViewModel`). A 15th case added without a
-    /// `messageKey` and without a reader is what this catches.
-    @Test func theTableIsFourteenCodes() {
-        #expect(AuthErrorCode.allCases.count == 14)
+    /// and `userMismatch` (1.0.1, read by `DeleteAccountViewModel`) and `requiresRecentLogin` (read by
+    /// `ProfileBootstrapViewModel`). A 16th case added without a `messageKey` and without a reader is what this catches.
+    @Test func theTableIsFifteenCodes() {
+        #expect(AuthErrorCode.allCases.count == 15)
     }
 
     // MARK: - 1.0.3 R2: a provider leg that failed offline says "No internet connection"

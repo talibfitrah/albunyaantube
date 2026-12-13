@@ -39,17 +39,19 @@ import Observation
     private let account: AccountClient
     private let auth: any AuthClient
     private let session: AccountSession
+    private let google: any OAuthSignInProvider
     private let calendar: Calendar
     private let today: @Sendable () -> Date
 
     private(set) var state = UiState()
     private(set) var nav: Nav = .idle
 
-    init(account: AccountClient, auth: any AuthClient, session: AccountSession,
+    init(account: AccountClient, auth: any AuthClient, session: AccountSession, google: any OAuthSignInProvider,
          calendar: Calendar = .current, today: @escaping @Sendable () -> Date = { Date() }) {
         self.account = account
         self.auth = auth
         self.session = session
+        self.google = google
         self.calendar = calendar
         self.today = today
     }
@@ -234,7 +236,7 @@ import Observation
                 return
             }
             do {
-                try await auth.updatePassword(state.password)
+                try await setPassword()
             } catch {
                 state.isLoading = false
                 state.error = .passwordSetFailed
@@ -248,6 +250,21 @@ import Observation
         await session.refresh()
         state.isLoading = false
         nav = .main
+    }
+
+    /// Firebase refuses `updatePassword` once the sign-in is ~5 minutes old (`requiresRecentLogin`, live probe
+    /// 2026-12-13), and a Google sign-up fills this form AFTER signing in. The step re-confirms the same Google
+    /// account, as `DeleteAccountViewModel`'s federated leg does (re-authenticate, never `signIn(with:)`: another
+    /// account's credential is refused as `userMismatch`), then retries once. `passwordRequired` already rules out
+    /// Apple and password accounts. A cancelled or unavailable sheet keeps the original refusal.
+    private func setPassword() async throws(AuthErrorCode) {
+        do {
+            try await auth.updatePassword(state.password)
+        } catch .requiresRecentLogin {
+            guard google.isAvailable, let credential = try? await google.presentSignIn() else { throw .requiresRecentLogin }
+            try await auth.reauthenticate(with: credential)
+            try await auth.updatePassword(state.password)
+        }
     }
 
     /// R9-P2: the ONE way off this screen once the profile is committed and the password step keeps

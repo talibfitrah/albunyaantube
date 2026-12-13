@@ -47,18 +47,20 @@ struct ProfileBootstrapViewModelTests {
         let auth: FakeAuthClient
         let session: AccountSession
         let status: AccountStatusCenter
+        let google: FakeOAuthProvider
     }
 
     private func make(auth: FakeAuthClient, responses: [HTTPResponse] = [],
-                      calendar: Calendar = ProfileBootstrapViewModelTests.calendar) -> Fixture {
+                      calendar: Calendar = ProfileBootstrapViewModelTests.calendar,
+                      google: FakeOAuthProvider = FakeOAuthProvider()) -> Fixture {
         let transport = ScriptedTransport(responses)
         let account = AccountClient(transport: transport, baseURL: Self.base, deviceId: DeviceId(value: "dev-1"))
         let status = AccountStatusCenter()
         let session = AccountSession(auth: auth, account: account, stores: [],
                                      status: status, sleep: { _ in }, wipe: { _ in nil })
-        let model = ProfileBootstrapViewModel(account: account, auth: auth, session: session,
+        let model = ProfileBootstrapViewModel(account: account, auth: auth, session: session, google: google,
                                               calendar: calendar, today: { Self.today })
-        return Fixture(model: model, transport: transport, auth: auth, session: session, status: status)
+        return Fixture(model: model, transport: transport, auth: auth, session: session, status: status, google: google)
     }
 
     /// Fills the form with a valid submission. The phone is the NATIONAL portion — the screen owns
@@ -502,7 +504,7 @@ struct ProfileBootstrapViewModelTests {
         await fixture.model.load()
         fill(fixture.model, password: "hunter2hunter2")
 
-        auth.nextError = .unknown          // `requiresRecentLogin` is not in the mapped table
+        auth.nextError = .unknown          // a refusal no re-confirmation can fix
         await fixture.model.submit()
         #expect(fixture.model.state.error == .passwordSetFailed)
         #expect(fixture.model.state.profileSaved, "the profile committed; only the password failed")
@@ -530,6 +532,58 @@ struct ProfileBootstrapViewModelTests {
         #expect(fixture.model.state.error == .saveFailed)
         fixture.model.signOutFromStuckForm()
         #expect(await auth.currentUser() == nil, "a permanent save failure left no way off the screen")
+    }
+
+    // MARK: - A Google sign-in too old to set a password
+
+    /// Live probe 2026-12-13: Firebase refuses `updatePassword` with `requiresRecentLogin` once the Google sign-in is
+    /// ~5 minutes old, and a Google sign-up fills this form AFTER signing in, so a slow form failed every password
+    /// forever. The step re-confirms the same Google account (a RE-authentication, never a sign-in) and retries once.
+    @Test func aStaleGoogleSignInIsReconfirmedAndThePasswordRetried() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .requiresRecentLogin
+        await fixture.model.submit()
+
+        #expect(fixture.google.presentCount == 1)
+        #expect(auth.operations == [.updatePassword, .reauthenticateCredential, .updatePassword])
+        #expect(!auth.entryPoints.contains(.credential), "the re-confirmation signed somebody in")
+        #expect(fixture.model.state.error == nil)
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// The user backs out of Google's sheet: nothing is retried, and the stuck form keeps its way out.
+    @Test func aCancelledReconfirmationIsPasswordSetFailed() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)],
+                           google: FakeOAuthProvider(error: .cancelled))
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .requiresRecentLogin
+        await fixture.model.submit()
+
+        #expect(fixture.google.presentCount == 1)
+        #expect(auth.operations == [.updatePassword])
+        #expect(fixture.model.state.error == .passwordSetFailed)
+        #expect(fixture.model.nav == .idle)
+    }
+
+    /// Only the stale-session refusal asks Google: any other failure is reported as before, with no sheet.
+    @Test func anotherPasswordFailureAsksNoReconfirmation() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .weakPassword
+        await fixture.model.submit()
+
+        #expect(fixture.google.presentCount == 0)
+        #expect(fixture.model.state.error == .passwordSetFailed)
     }
 
     @Test func aMissingCurrentUserAtThePasswordStepIsPasswordSetFailed() async throws {

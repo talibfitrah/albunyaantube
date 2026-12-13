@@ -24,7 +24,7 @@ struct ProfileBootstrapScreen: View {
         form.task {
             if viewModel == nil {
                 viewModel = ProfileBootstrapViewModel(account: container.account, auth: container.auth,
-                                                      session: container.session)
+                                                      session: container.session, google: container.googleSignIn)
             }
             await viewModel?.load()
         }

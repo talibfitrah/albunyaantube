@@ -1503,19 +1503,19 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تعذّر تعيين كلمة المرور — جرّب كلمة أخرى"
+            "value": "تعذّر تعيين كلمة المرور. يُرجى المحاولة مرة أخرى."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn’t set your password — try a different one"
+            "value": "Couldn’t set your password. Please try again."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kon je wachtwoord niet instellen — probeer een ander wachtwoord"
+            "value": "Kon je wachtwoord niet instellen. Probeer het opnieuw."
           }
         }
       }
@@ -7776,6 +7776,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "load_more": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحميل المزيد"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load more"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meer laden"
           }
         }
       }
