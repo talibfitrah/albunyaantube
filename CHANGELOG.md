@@ -17,6 +17,11 @@ stable release.
 - Excluded videos (iOS): a channel list no longer ends after 20 pages in a row of hidden videos; it pages on to the next video it may show, as on Android.
 - Saved Shorts (Android): a downloaded Short plays its file in the Shorts player online too, after the same checks as the regular player (an excluded or removed video stays hidden); Download answers "Downloaded" and the quality item is hidden for it. Videos saved before this release are checked in the background, so they open in the Shorts player offline too (iOS does the same at launch).
 - Unavailable live recordings (backend): archived only when YouTube reports them as unplayable; the same words under another status are retried.
+- Offline video saves (iOS): saving a video failed for every video ("no stream"); a save now downloads the video and its sound separately and joins them on the phone into one file that plays offline with picture and sound. A save interrupted in the background or by a full phone keeps what it downloaded and finishes later, offline too.
+- Offline banner (iOS): the "offline" banner no longer covers the Back and More buttons of pushed screens (Shorts, the player), on iPhone and iPad, in English and Arabic.
+- Playback solver (backend): YouTube's player from 2026-12-06 broke the challenge solver, so the iOS HD upgrade quietly fell back for a week; the solver now runs yt-dlp EJS 0.9.0 and builds current players again.
+
+- iOS 1.0.12 ships the iOS changes above from Me Shorts down to Offline banner.
 
 - Android 1.0.11 (Google Play and APK) ships the Android changes above, including 1.0.10's TV remote work for Play users.
 

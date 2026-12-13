@@ -1475,7 +1475,6 @@ actor OfflineManager: OfflineSaving {
         lastProgressPersist[id] = nil
     }
 
-    /// A video save's finished audio half, until the two are combined (`finishAudioHalf`).
     /// A video save with both halves whole on disk (a failed join's Retry, a kill mid-join): the join uses no network, so
     /// neither the cellular gate nor the per-video GET stands in its way (offline, that GET parks or refuses it), and its
     /// link may be hours dead, where a 403 would re-walk the whole file. A revoked or excluded video may then complete and
@@ -1486,6 +1485,7 @@ actor OfflineManager: OfflineSaving {
             && row.totalBytes == parked + ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp"))
     }
 
+    /// A video save's finished audio half, until the two are combined (`finishAudioHalf`).
     private func audioPart(_ id: String) -> URL {
         directory.appending(path: OfflineStorage.fileName(itemId: id, kind: .m4a))
     }
