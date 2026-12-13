@@ -503,6 +503,8 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
         // failed) gets the server's answer the moment it can; a confirmed one is not re-asked
         // (Android's rule). Unstructured, for `refresh`'s leader rule (the foreground hook's shape).
         if session.needsRecheck { Task { await session.refreshIfSignedIn(maxAttempts: 1) } }
+        // A launch made offline left the saved videos' kinds unknown (`OfflineManager.askSavedKinds`).
+        Task { [offlineManager] in await offlineManager.askSavedKinds() }
         guard let uid = session.syncableUid else { return }
         pushDirtySoon(uid: uid)
     }
@@ -669,13 +671,10 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
         withObservationTracking {
             _ = settings.wifiOnlyDownloads
             _ = network.isOnCellular
-            _ = network.isOnline
         } onChange: {
             Task { @MainActor [weak self] in
                 self?.observeOfflineGate(manager)
                 await manager.gateDidChange()
-                // Back online: a launch made offline left the saved videos' kinds unknown.
-                if self?.network.isOnline == true { await manager.askSavedKinds() }
             }
         }
     }

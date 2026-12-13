@@ -53,6 +53,16 @@ import Testing
         #expect(transport.sent.count == 4)
     }
 
+    /// Probed live 2026-12-13: an id with no video gets 404. It is no Short (so a saved copy's launch ask is answered),
+    /// but it is not kept: asked again later, a returned video answers for itself.
+    @Test func a404IsNotAShortAndNotKept() async {
+        let transport = ScriptedTransport([HTTPResponse(status: 404, headers: [:], body: Data()), Self.ok])
+        let detector = ShortsDetector(transport: transport, defaults: Self.defaults())
+        #expect(await detector.isShort(Self.short) == false)
+        #expect(detector.cached(Self.short) == nil)
+        #expect(await detector.isShort(Self.short) == true)
+    }
+
     @Test func anAnswerIsKeptAcrossLaunchesAndNeverAskedAgain() async {
         let defaults = Self.defaults()
         let first = ShortsDetector(transport: ScriptedTransport([Self.ok, Self.redirect("/watch?v=\(Self.regular)")]),

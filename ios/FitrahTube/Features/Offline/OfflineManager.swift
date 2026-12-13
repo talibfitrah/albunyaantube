@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import InnerTubeKit
+import UIKit
 
 /// What a save request carries besides its ids (the Saved-screen row's text + thumbnail).
 nonisolated struct OfflineMetadata: Sendable {
@@ -86,13 +87,12 @@ actor OfflineManager: OfflineSaving {
         let completedAt: Date?
         let createdAt: Date
         let channelId: String?
-        let qualityLabel: String
 
         init?(_ item: OfflineItem) {
             guard let status = OfflineStatus(rawValue: item.status) else { return nil }
             id = item.id; videoId = item.videoId; self.status = status; audioOnly = item.audioOnly
             resumeData = item.resumeData; localPath = item.localPath; completedAt = item.completedAt
-            createdAt = item.createdAt; channelId = item.channelId; qualityLabel = item.qualityLabel
+            createdAt = item.createdAt; channelId = item.channelId
         }
     }
 
@@ -473,8 +473,9 @@ actor OfflineManager: OfflineSaving {
 
     /// A copy saved before `save` asked (35b6b8ee) has no Shorts answer and would open offline in the regular player:
     /// the launch asks about each saved video, off the launch's path. The detector answers a known one from its cache.
-    /// `AppContainer.observeOfflineGate` runs it again when the device comes back online.
+    /// `AppContainer.connectivityChanged` runs it again when the device comes back online.
     func askSavedKinds() async {
+        guard !askedSavedKinds else { return }
         askSavedKinds(await readAll().map(\.videoId))
     }
 
@@ -630,21 +631,37 @@ actor OfflineManager: OfflineSaving {
             }
             let name = OfflineStorage.fileName(itemId: id, kind: row.audioOnly ? .m4a : .mp4)
             let destination = directory.appending(path: name)
+            // The join suspends: a Cancel then Retry inside it hands the row, and the names of its files, to a newer
+            // attempt, which this one must then leave alone.
+            let attempt = attempts[id]
+            // A failed join or completion keeps both halves and the video walk's token, so a Retry resumes, the 416
+            // finishes the walk, and the join runs again with no download (on a near-full phone it is the join's
+            // space that is short, not the walks').
+            let keep = row.audioOnly ? nil : row.resumeData
             do {
                 try? FileManager.default.removeItem(at: destination)
                 if row.audioOnly {
                     try FileManager.default.moveItem(at: tmp, to: destination)
                 } else {
-                    // Both halves are whole: one mp4, and the halves go whatever the outcome (a Retry walks both again).
-                    defer { try? FileManager.default.removeItem(at: tmp); try? FileManager.default.removeItem(at: part) }
+                    // A background-events relaunch is suspended seconds after its last event; the join runs as
+                    // background work so it can finish there.
+                    let background = await Self.beginBackgroundTask()
+                    defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(background) } }
                     try await Self.combine(video: tmp, audio: part, into: destination)
                 }
             } catch {
-                await fail(id, row.audioOnly ? .network : .unknown)
+                guard attempts[id] == attempt else { return }
+                if !row.audioOnly { try? FileManager.default.removeItem(at: destination) }   // a partial export
+                await fail(id, row.audioOnly ? .network : .unknown, resumeData: keep)
                 return
             }
-            // Task 7: zero the lying mvhd/mdhd durations of a fragmented save (no-op for a plain
-            // itag-18 mp4) — see `FragmentedMP4Durations`. Once, here, so playback needs no fix-up.
+            guard attempts[id] == attempt else {
+                try? FileManager.default.removeItem(at: destination)
+                return
+            }
+            // Task 7: zero the lying mvhd/mdhd durations of an audio-only save's fragmented file — see
+            // `FragmentedMP4Durations`; `combine` normalized a video save's halves already. Once, here, so playback
+            // needs no fix-up.
             FragmentedMP4Durations.normalize(at: destination)
             let size = (try? FileManager.default.attributesOfItem(atPath: destination.path(percentEncoded: false))[.size] as? Int64) ?? 0
             let completedAt = now()
@@ -681,8 +698,14 @@ actor OfflineManager: OfflineSaving {
             // `reattach()` re-queues it; nothing can be persisted then.
             if completion != nil {
                 try? FileManager.default.removeItem(at: destination)
-                await fail(id, .unknown)
+                await fail(id, .unknown, resumeData: keep)
                 return
+            }
+            // The halves go only once the row names the mp4: killed before that, the persisted token re-joins them
+            // (resume, 416, finished). Deleted first, it would walk the video again into the audio half's place.
+            if !row.audioOnly, attempts[id] == attempt {
+                try? FileManager.default.removeItem(at: tmp)
+                try? FileManager.default.removeItem(at: part)
             }
             await schedule()
 
@@ -715,6 +738,7 @@ actor OfflineManager: OfflineSaving {
         // thing every sibling arm's `fail` → `forget` does, and what lets `begin` (which
         // refuses a row already in `active`) take the row from here.
         active.remove(id)
+        let parked = ProgressiveEngine.fileSize(audioPart(id))   // a video save's whole audio half still counts
         await write { store in
             // Still-running guard, the `pause` write's: a cancel or a completion racing
             // this hop must not be written back to `.queued`.
@@ -725,7 +749,7 @@ actor OfflineManager: OfflineSaving {
             // running one.
             item.status = OfflineStatus.queued.rawValue
             item.resumeData = nil
-            item.bytesWritten = 0
+            item.bytesWritten = parked
             try store.save()
         }
         // A CALLER of the one start funnel, never a peer that adopts whatever attempt is
@@ -1019,7 +1043,7 @@ actor OfflineManager: OfflineSaving {
             // what a plain walk answers after a step-down or when VISIONOS fails at walk time. Ask
             // once for the HLS shape, which skips ANDROID and the cache wherever the demotion put it
             // (Cubic C2). One HLS walk at most: a second answer without the files fails `.noStream`.
-            if !hlsWalk, Self.sources(first, audioOnly: row.audioOnly, quality: row.qualityLabel) == nil {
+            if !hlsWalk, Self.sources(first, audioOnly: row.audioOnly) == nil {
                 // A cancel or delete that landed during the plain walk must not still spend this one
                 // (fix r5 N4-3).
                 guard stillCurrent(row.id, attempt) else { return }
@@ -1038,6 +1062,8 @@ actor OfflineManager: OfflineSaving {
             // cooldown that then refused the player's working ANDROID rung, so it fails the row
             // with the retryable "try again later" error instead, and the resolver records no trip
             // for it. Player availability beats auto-retrying a save; the user retries it.
+            // A video save's forced walk (403 retry, expiry refresh) is this HLS shape now too, so its bot check fails
+            // the row the same way; under ANDROID's muxed walk it parked.
             guard stillCurrent(row.id, attempt) else { return }
             await fail(row.id, .http429); return
         } catch ExtractionError.botCheck {
@@ -1080,7 +1106,7 @@ actor OfflineManager: OfflineSaving {
         // resolve spent the intent.
         if pendingForceRefresh.remove(row.id) != nil { reResolvedAfter403.insert(row.id) }
         // A nil here is the source's own answer, never a cached shape: the HLS walk above skips the `ManifestCache`.
-        guard let source = Self.sources(resolved, audioOnly: row.audioOnly, quality: row.qualityLabel) else {
+        guard let source = Self.sources(resolved, audioOnly: row.audioOnly) else {
             await fail(row.id, .noStream)
             return
         }
@@ -1131,18 +1157,28 @@ actor OfflineManager: OfflineSaving {
     }
 
     /// What a save downloads from an answer: the itag 140 (`.hls`'s `audioOnlyURL`; VISIONOS and IOS_PRODUCER carry it
-    /// as a direct link), and for a video save the direct video-only file at the row's quality, else the nearest below
-    /// it, else the smallest (`Resolved.videoOnly`; "360p" is the short side, so a Short's 360x640 is 360p). The smaller
-    /// file of one size. nil = nothing to save in this answer.
-    nonisolated static func sources(_ resolved: Resolved, audioOnly: Bool,
-                                    quality: String) -> (audio: URL, video: SyntheticHLS.Rendition?)? {
+    /// as a direct link), and for a video save the direct video-only file at 360p, the one video quality the picker
+    /// offers (`OfflineEngineSupport.progressiveOnly`), else the nearest below it, else the smallest
+    /// (`Resolved.videoOnly`; 360p is the short side, so a Short's 360x640 is 360p). The smaller file of one size.
+    /// nil = nothing to save in this answer.
+    nonisolated static func sources(_ resolved: Resolved, audioOnly: Bool) -> (audio: URL, video: SyntheticHLS.Rendition?)? {
         guard case .hls(_, _, let audio?, _, _) = resolved.stream else { return nil }
         if audioOnly { return (audio, nil) }
-        let target = Int(quality.prefix { $0.isNumber }) ?? 360
         let side = { (r: SyntheticHLS.Rendition) in min(r.width ?? 0, r.height ?? 0) }
         let ranked = resolved.videoOnly.sorted { (side($0), -$0.bandwidth) < (side($1), -$1.bandwidth) }
-        guard let video = ranked.last(where: { side($0) <= target }) ?? ranked.first else { return nil }
+        guard let video = ranked.last(where: { side($0) <= 360 }) ?? ranked.first else { return nil }
         return (audio, video)
+    }
+
+    /// Ended by its caller; at expiry the handler ends it, and a join cut short there re-runs at the next launch.
+    private static func beginBackgroundTask() async -> UIBackgroundTaskIdentifier {
+        await MainActor.run {
+            nonisolated(unsafe) var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask(withName: "Offline join") {
+                UIApplication.shared.endBackgroundTask(task)
+            }
+            return task
+        }
     }
 
     /// One mp4 from a video save's two halves, on device and without re-encoding. Both halves are fMP4 whose headers

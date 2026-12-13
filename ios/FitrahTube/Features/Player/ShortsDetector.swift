@@ -42,6 +42,8 @@ import InnerTubeKit
         guard let url = URL(string: "https://www.youtube.com/shorts/\(videoId)") else { return nil }
         let request = HTTPRequest(method: "HEAD", url: url, headers: ["User-Agent": "Mozilla/5.0"], body: nil)
         guard let response = try? await transport.send(request) else { return nil }
+        // No such video (removed, or never was; probed live 2026-12-13): not a Short, and not kept, should it return.
+        if response.status == 404 { return false }
         let location = response.headers.first { $0.key.caseInsensitiveCompare("Location") == .orderedSame }?.value
         let answer: Bool? = switch response.status {
         case 200: true

@@ -406,9 +406,9 @@ struct OfflineManagerTests {
 
     // MARK: - Video saves: two direct files, combined on device (ANDROID's itag 18 gone, SABR only since 2026-12)
 
-    /// The pair: the itag 140, and the video-only file at the row's quality, else the nearest below, else the smallest.
-    /// "360p" is the short side, so a Short's vertical 360x640 is 360p; of two files one size, the smaller.
-    @Test func aVideoSavePicksTheItag140AndTheVideoFileAtOrBelowItsQuality() throws {
+    /// The pair: the itag 140, and the video-only file at 360p, else the nearest below, else the smallest.
+    /// 360p is the short side, so a Short's vertical 360x640 is 360p; of two files one size, the smaller.
+    @Test func aVideoSavePicksTheItag140AndTheVideoFileAt360pOrBelow() throws {
         func file(_ width: Int, _ height: Int, _ bandwidth: Int) -> SyntheticHLS.Rendition {
             SyntheticHLS.Rendition(url: URL(string: "https://r1/\(width)x\(height)@\(bandwidth)")!, codecs: "avc1",
                                    bandwidth: bandwidth, width: width, height: height, initRange: 0...1, indexRange: 2...3,
@@ -418,24 +418,22 @@ struct OfflineManagerTests {
                                              audioOnlyURL: URL(string: "https://r1/a140")!, captionTracks: []),
                                 client: .visionos, userAgent: "UA", resolvedAt: Date(), expiresAt: nil)
         resolved.videoOnly = [file(1280, 720, 9), file(640, 360, 5), file(640, 360, 4), file(256, 144, 1)]
-        func pick(_ quality: String) -> String? {
-            OfflineManager.sources(resolved, audioOnly: false, quality: quality)?.video?.url.lastPathComponent
-        }
-        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p")?.audio.absoluteString == "https://r1/a140")
-        #expect(pick("360p") == "640x360@4")
-        #expect(pick("480p") == "640x360@4", "the nearest below")
-        #expect(pick("1080p") == "1280x720@9")
+        func pick() -> String? { OfflineManager.sources(resolved, audioOnly: false)?.video?.url.lastPathComponent }
+        #expect(OfflineManager.sources(resolved, audioOnly: false)?.audio.absoluteString == "https://r1/a140")
+        #expect(pick() == "640x360@4")
+        resolved.videoOnly = [file(1280, 720, 9), file(426, 240, 2)]
+        #expect(pick() == "426x240@2", "the nearest below")
         resolved.videoOnly = [file(640, 1138, 3), file(360, 640, 2)]            // a Short
-        #expect(pick("360p") == "360x640@2")
+        #expect(pick() == "360x640@2")
         resolved.videoOnly = [file(1280, 720, 9)]
-        #expect(pick("360p") == "1280x720@9", "nothing at or below: the smallest there is")
-        let audio = try #require(OfflineManager.sources(resolved, audioOnly: true, quality: "audio"))
+        #expect(pick() == "1280x720@9", "nothing at or below: the smallest there is")
+        let audio = try #require(OfflineManager.sources(resolved, audioOnly: true))
         #expect(audio.video == nil)
         resolved.videoOnly = []
-        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p") == nil, "no video file: nothing to save")
+        #expect(OfflineManager.sources(resolved, audioOnly: false) == nil, "no video file: nothing to save")
         resolved.videoOnly = [file(640, 360, 5)]
         resolved.stream = .progressive(url: URL(string: "https://r1/18")!, label: "360p")
-        #expect(OfflineManager.sources(resolved, audioOnly: false, quality: "360p") == nil, "no itag 140: nothing to save")
+        #expect(OfflineManager.sources(resolved, audioOnly: false) == nil, "no itag 140: nothing to save")
     }
 
     /// One resolve (the plain, cache-first walk) feeds both walks: the itag 140 first, then, once it is whole and waiting
@@ -495,21 +493,66 @@ struct OfflineManagerTests {
         #expect(try await asset.load(.isPlayable))
     }
 
-    /// A combine that cannot work (an audio file walked into the video's place) fails the row with nothing left behind:
-    /// no mp4 and neither half, so a Retry walks both again.
-    @Test func aFailedCombineFailsTheRowAndLeavesNoFiles() async throws {
+    /// A join that cannot write its mp4 (a full phone; here a read-only directory) fails the row but keeps both halves
+    /// and the video walk's token: the Retry resumes (the walk is whole, so its 416 finishes it) and joins again with
+    /// no resolve and no download.
+    @Test func aFailedJoinKeepsBothHalvesAndRetryJoinsAgainWithoutADownload() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
         let id = await save(rig, audioOnly: false)
-        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).tmp"))
+        let directory = rig.directory.path(percentEncoded: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
         try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory)
         await rig.manager.handle(.finished(id: id))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory)
 
         let row = try #require(rig.persisted(id: id))
         #expect(row.status == OfflineStatus.failed.rawValue)
         #expect(row.errorCode == "UNKNOWN")
         #expect(row.localPath == nil)
-        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
-        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files left behind: \(names)")
+        #expect(row.resumeData == Data("RD".utf8), "the video walk's token went")
+        var names = try FileManager.default.contentsOfDirectory(atPath: directory).filter { $0.hasPrefix(id) }.sorted()
+        #expect(names == ["\(id).m4a", "\(id).tmp"], "the halves went: \(names)")
+
+        await rig.manager.retry(id)
+        #expect(rig.engine.resumes.map(\.id) == [id])
+        #expect(rig.engine.starts.count == 1, "the Retry downloaded again")
+        #expect(rig.resolver.calls.count == 1, "the Retry resolved again")
+        await rig.manager.handle(.finished(id: id))                       // the resume's 416 on a whole file
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        names = try FileManager.default.contentsOfDirectory(atPath: directory).filter { $0.hasPrefix(id) }
+        #expect(names == ["\(id).mp4"])
+    }
+
+    /// Killed mid-join: the row is still running with the video walk's token and both halves. The relaunch resumes the
+    /// walk, the engine's 416 on the whole file finishes it, and the join runs again: no resolve, no download.
+    @Test func aKillDuringTheJoinJoinsAgainAfterTheRelaunch() async throws {
+        let first = makeRig(.hls); defer { first.cleanUp() }
+        let id = await save(first, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: first.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: first.directory.appending(path: "\(id).m4a"))
+
+        let relaunched = makeRig(.hls, relaunching: first)
+        await relaunched.manager.reattach()
+        #expect(relaunched.engine.resumes.map(\.id) == [id])
+        #expect(relaunched.engine.starts.isEmpty)
+        #expect(relaunched.resolver.calls.isEmpty)
+        await relaunched.manager.handle(.finished(id: id))
+        let row = try #require(relaunched.persisted(id: id))
+        #expect(row.status == OfflineStatus.completed.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: relaunched.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+    }
+
+    /// The video walk's 403 sends the row back through a fresh resolve; the bar keeps the whole audio half meanwhile.
+    @Test func aRestartAfterTheAudioHalfKeepsItsBytesOnTheBar() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        await rig.manager.handle(.failed(id: id, failure: .http(status: 403, resumeData: nil)))
+        #expect(rig.resolver.calls.count == 2, "the 403 re-resolved")
+        #expect(rig.persisted(id: id)?.bytesWritten == 10)
     }
 
     /// Either walk failing reports on the row, never a saved copy. The audio half already whole stays for the Retry
