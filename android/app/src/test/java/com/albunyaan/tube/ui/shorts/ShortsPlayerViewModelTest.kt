@@ -130,7 +130,7 @@ class ShortsPlayerViewModelTest {
 
     @Test
     fun init_loadsFirstPage() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(
             ShortsPage(listOf(sample("v1"), sample("v2")), null)
         )
         whenever(favorites.isFavorite(any())).thenReturn(flowOf(false))
@@ -146,18 +146,18 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         advanceUntilIdle()
 
         assertEquals(2, vm.items.value.size)
         assertEquals("v1", vm.items.value[0].id)
-        verify(feed).loadFeedPage(eq(null), any())
+        verify(feed).loadChannelShortsPage(eq("UC1"), eq(null))
     }
 
     @Test
     fun toggleLike_invokesFavoritesRepository() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(
             ShortsPage(listOf(sample("v1", channelName = "ch")), null)
         )
 
@@ -172,7 +172,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         advanceUntilIdle()
 
@@ -198,8 +198,9 @@ class ShortsPlayerViewModelTest {
             items = (6..10).map { sample("v$it") },
             nextCursor = null
         )
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(firstPage)
-        whenever(feed.loadFeedPage(eq("cursor-2"), any())).thenReturn(secondPage)
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(firstPage)
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq("cursor-2"))).thenReturn(secondPage)
+        whenever(channelDetailRepo.getChannelHeader(eq("UC1"), any())).thenReturn(header())
 
         val vm = ShortsPlayerViewModel(
             context = context,
@@ -212,7 +213,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         advanceUntilIdle()
         assertEquals(5, vm.items.value.size)
@@ -222,7 +223,7 @@ class ShortsPlayerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(10, vm.items.value.size)
-        verify(feed).loadFeedPage(eq("cursor-2"), any())
+        verify(feed).loadChannelShortsPage(eq("UC1"), eq("cursor-2"))
     }
 
     @Test
@@ -249,7 +250,6 @@ class ShortsPlayerViewModelTest {
 
         assertEquals(2, vm.items.value.size)
         verify(feed).loadChannelShortsPage(eq("UC1"), eq(null))
-        verify(feed, never()).loadFeedPage(any(), any())
     }
 
     @Test
@@ -342,33 +342,23 @@ class ShortsPlayerViewModelTest {
     }
 
     @Test
-    fun nullChannelId_doesNotQueryChannelHeader() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(
-            ShortsPage(listOf(sample("v1")), null)
-        )
-
+    fun noChannelAndNoShort_loadsNothing() = runTest(dispatcher) {
+        // No route opens the player this way; it used to fall back to a global feed of short videos, now gone.
         val vm = ShortsPlayerViewModel(
-            context = context,
-            feed = feed,
-            favorites = favorites,
-
-            channelDetailRepo = channelDetailRepo,
-            bufferPolicy = bufferPolicy,
-            featureFlags = featureFlags,
-            neverFreezeTrackSelectionFactory = neverFreezeFactory,
-            coldStartQualityChooser = coldStartQualityChooser,
-            initialShortId = null,
-            channelId = null
+            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+            bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
+            coldStartQualityChooser = coldStartQualityChooser, initialShortId = null, channelId = null,
         )
         advanceUntilIdle()
 
-        assertEquals("", vm.items.value[0].channelName)
+        assertTrue(vm.items.value.isEmpty())
+        verify(feed, never()).loadChannelShortsPage(any(), anyOrNull())
         verify(channelDetailRepo, never()).getChannelHeader(any(), any())
     }
 
     @Test
     fun onPlaybackError_emitsSkipEvent() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(
             ShortsPage(listOf(sample("v1"), sample("v2")), null)
         )
 
@@ -383,7 +373,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         val events = collectEvents(vm)
         advanceUntilIdle()
@@ -594,9 +584,9 @@ class ShortsPlayerViewModelTest {
     }
 
     @Test
-    fun aFeedShortWithNoChannelNameTakesTheUploaderFromTheResolvedStream() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(ShortsPage(listOf(sample("v1")), null))
-        val vm = feedVm()
+    fun aChannelShortWithNoChannelNameTakesTheUploaderFromTheResolvedStream() = runTest(dispatcher) {
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(ShortsPage(listOf(sample("v1")), null))
+        val vm = noHeaderChannelVm()
         advanceUntilIdle()
 
         vm.onStreamResolved("v1", ResolvedStreams("v1", emptyList(), emptyList(), durationSeconds = 30, uploaderName = "Lecturer"))
@@ -606,8 +596,8 @@ class ShortsPlayerViewModelTest {
 
     @Test
     fun aShortWithNoChannelNameYetIsNotLiked() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(ShortsPage(listOf(sample("v1")), null))
-        val vm = feedVm()
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(ShortsPage(listOf(sample("v1")), null))
+        val vm = noHeaderChannelVm()
         advanceUntilIdle()
 
         whenever(favorites.isFavoriteOnce("v1")).thenReturn(false)
@@ -616,19 +606,16 @@ class ShortsPlayerViewModelTest {
         verify(favorites, never()).toggleFavorite(any(), any(), any(), anyOrNull(), any())
     }
 
-    private fun feedVm() = ShortsPlayerViewModel(
+    private fun noHeaderChannelVm() = ShortsPlayerViewModel(
         context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
         bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
-        coldStartQualityChooser = coldStartQualityChooser, initialShortId = null, channelId = null,
+        coldStartQualityChooser = coldStartQualityChooser, initialShortId = null, channelId = "UC1",
     )
 
     @Test
     fun meQueue_lostWithNoApprovedChannelStillPlaysTheTappedShortNeverAFeedShort() = runTest(dispatcher) {
         // A saved playlist's Short opens with no channel; its queue lost to process death, it used to fall into the
-        // global feed and play that feed's first Short.
-        whenever(feed.loadFeedPage(anyOrNull(), any())).thenReturn(
-            ShortsPage(listOf(sample("v1"), sample("v2")), null)
-        )
+        // global feed (since deleted) and play that feed's first Short.
 
         val vm = ShortsPlayerViewModel(
             context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
@@ -639,7 +626,7 @@ class ShortsPlayerViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("v3"), vm.items.value.map { it.id })
-        verify(feed, never()).loadFeedPage(anyOrNull(), any())
+        verify(feed, never()).loadChannelShortsPage(any(), anyOrNull())
     }
 
     private fun meVm(initialShortId: String, meQueue: List<ShortsItem>) = ShortsPlayerViewModel(
@@ -688,7 +675,7 @@ class ShortsPlayerViewModelTest {
         // that the second caller drops out while the first holds the lock.
         //
         // We force an in-flight load to last across multiple dispatcher
-        // ticks by stubbing loadFeedPage to delay (virtual-time aware under
+        // ticks by stubbing loadChannelShortsPage to delay (virtual-time aware under
         // runTest). Two onPageChanged calls fired between `runCurrent()` and
         // `advanceUntilIdle()` both enqueue concurrently; only one must
         // actually trigger a fetch of cursor-2.
@@ -697,8 +684,9 @@ class ShortsPlayerViewModelTest {
             nextCursor = "cursor-2"
         )
         val secondPage = ShortsPage(items = listOf(sample("v6")), nextCursor = null)
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(firstPage)
-        whenever(feed.loadFeedPage(eq("cursor-2"), any())).thenReturn(secondPage)
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenReturn(firstPage)
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq("cursor-2"))).thenReturn(secondPage)
+        whenever(channelDetailRepo.getChannelHeader(eq("UC1"), any())).thenReturn(header())
 
         val vm = ShortsPlayerViewModel(
             context = context,
@@ -711,7 +699,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         advanceUntilIdle()
         // Now page 1 is loaded. Fire two concurrent onPageChanged calls.
@@ -721,8 +709,8 @@ class ShortsPlayerViewModelTest {
         advanceUntilIdle()
 
         // The Mutex ensures only one fetch of cursor-2, never two.
-        verify(feed, times(1)).loadFeedPage(eq(null), any())
-        verify(feed, times(1)).loadFeedPage(eq("cursor-2"), any())
+        verify(feed, times(1)).loadChannelShortsPage(eq("UC1"), eq(null))
+        verify(feed, times(1)).loadChannelShortsPage(eq("UC1"), eq("cursor-2"))
     }
 
     @Test
@@ -731,7 +719,7 @@ class ShortsPlayerViewModelTest {
         // "Job was cancelled" LoadError toast on legitimate scope cancellation
         // (fragment destroyed mid-load). The fix rethrows CancellationException
         // so only real failures surface to the UI.
-        whenever(feed.loadFeedPage(eq(null), any())).thenAnswer {
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenAnswer {
             throw kotlinx.coroutines.CancellationException("scope cancelled")
         }
 
@@ -746,7 +734,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         val events = collectEvents(vm)
         advanceUntilIdle()
@@ -756,7 +744,7 @@ class ShortsPlayerViewModelTest {
 
     @Test
     fun loadFailure_emitsLoadError() = runTest(dispatcher) {
-        whenever(feed.loadFeedPage(eq(null), any())).thenThrow(RuntimeException("boom"))
+        whenever(feed.loadChannelShortsPage(eq("UC1"), eq(null))).thenThrow(RuntimeException("boom"))
 
         val vm = ShortsPlayerViewModel(
             context = context,
@@ -769,7 +757,7 @@ class ShortsPlayerViewModelTest {
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser,
             initialShortId = null,
-            channelId = null
+            channelId = "UC1"
         )
         val events = collectEvents(vm)
         advanceUntilIdle()

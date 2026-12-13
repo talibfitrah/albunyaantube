@@ -3,26 +3,19 @@ package com.albunyaan.tube.data.shorts
 import com.albunyaan.tube.data.channel.ChannelDetailRepository
 import com.albunyaan.tube.data.channel.ChannelShort
 import com.albunyaan.tube.data.channel.Page
-import com.albunyaan.tube.data.filters.FilterState
-import com.albunyaan.tube.data.filters.VideoLength
-import com.albunyaan.tube.data.model.ContentItem
-import com.albunyaan.tube.data.model.ContentType
-import com.albunyaan.tube.data.source.ContentService
 import java.util.Collections
 import java.util.UUID
 import javax.inject.Inject
-import javax.inject.Named
 import javax.inject.Singleton
 
 @Singleton
 class ShortsFeedRepository @Inject constructor(
-    @Named("real") private val contentService: ContentService,
     private val channelDetailRepository: ChannelDetailRepository
 ) {
 
     /**
      * Channel-scoped pagination tokens. The public API exposes cursors as
-     * [String] for parity with the global feed, but [ChannelDetailRepository]
+     * [String], but [ChannelDetailRepository]
      * speaks in [Page] objects — so we stash them here keyed by a synthetic
      * token that we hand back as [ShortsPage.nextCursor].
      *
@@ -43,23 +36,6 @@ class ShortsFeedRepository @Inject constructor(
             }
         }
     )
-
-    suspend fun loadFeedPage(cursor: String?, pageSize: Int = DEFAULT_PAGE_SIZE): ShortsPage {
-        val filters = FilterState(videoLength = VideoLength.UNDER_FOUR_MIN)
-        val response = contentService.fetchContent(ContentType.VIDEOS, cursor, pageSize, filters)
-        val items = response.data.filterIsInstance<ContentItem.Video>().map { v ->
-            ShortsItem(
-                id = v.id,
-                title = v.title,
-                channelId = "",
-                channelName = v.channelName.orEmpty(), // the backend's channelTitle: a favourite needs it
-                channelAvatarUrl = null,
-                thumbnailUrl = v.thumbnailUrl,
-                durationSeconds = v.durationSeconds
-            )
-        }
-        return ShortsPage(items, response.pageInfo?.nextCursor)
-    }
 
     /**
      * Fetches the next page of shorts for a specific channel. Channel metadata
@@ -136,8 +112,6 @@ class ShortsFeedRepository @Inject constructor(
     }
 
     companion object {
-        const val DEFAULT_PAGE_SIZE = 10
-
         /**
          * Upper bound on cached channel-page tokens. A user would have to
          * switch through 32 channels without ever consuming a "next page"

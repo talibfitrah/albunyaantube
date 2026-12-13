@@ -35,8 +35,7 @@ import kotlinx.coroutines.sync.Mutex
  * From a channel's Shorts tab (channelQueue), the tapped Short and the channel's older ones; from Me (meQueue), the
  * tapped Short and the Me feed's Shorts after it, across channels. Channel items come from
  * [ShortsFeedRepository.loadChannelShortsPage] and are decorated once with [ChannelDetailRepository.getChannelHeader].
- * A Short opened outside both queues plays alone. With neither a channel nor a Short the global UNDER_FOUR_MIN feed is
- * used and channel fields stay empty.
+ * A Short opened outside both queues plays alone.
  *
  * Transient playback / load failures are emitted via [events] as one-shot
  * [LoadEvent]s (a [SharedFlow]). This avoids the "can't emit same value twice"
@@ -165,7 +164,6 @@ class ShortsPlayerViewModel @AssistedInject constructor(
         144 to "144p",
     )
 
-    private var initialShortApplied = false
     /** Channel mode: the tapped Short was found in the channel's pages, so the pages after it follow it. */
     private var anchorFound = false
 
@@ -205,7 +203,6 @@ class ShortsPlayerViewModel @AssistedInject constructor(
         val at = meQueue.indexOfFirst { it.id == initialShortId }
         if (at < 0) return false
         _items.value = meQueue.drop(at)
-        initialShortApplied = true
         exhausted = true
         return true
     }
@@ -282,24 +279,24 @@ class ShortsPlayerViewModel @AssistedInject constructor(
                 if (exhausted) return@launch
                 runCatching {
                     val header = ensureChannelHeader()
-                    // A Short opened with no queue (Me, its queue lost to process death): nothing follows it, so a
-                    // failed one shows its error instead of skipping to another Short. With or without a channel: a
-                    // saved playlist's Short has none (MeFeedVideo.toShortsItem), and the global feed below would
-                    // play that feed's first Short instead of it.
+                    // A Short opened with no queue (Me, its queue lost to process death; a deep link): nothing follows
+                    // it, so a failed one shows its error instead of skipping to another Short. With or without a
+                    // channel: a saved playlist's Short has none (MeFeedVideo.toShortsItem).
                     if (initialShortId != null && !channelQueue) {
                         playAlone(header)
                         exhausted = true
                         return@runCatching
                     }
-                    var page = if (channelId != null) {
-                        feed.loadChannelShortsPage(channelId, nextCursor)
-                    } else {
-                        feed.loadFeedPage(nextCursor)
+                    // Every route passes a Short or a channel (the global feed this once fell back to is gone).
+                    if (channelId == null) {
+                        exhausted = true
+                        return@runCatching
                     }
+                    var page = feed.loadChannelShortsPage(channelId, nextCursor)
                     var incoming = page.items
                     // A channel's Shorts run newest to oldest, like its tab: the tapped Short leads, the older ones
                     // follow, the newer ones before it go. Not found in the first pages: it plays alone, never another.
-                    if (channelQueue && channelId != null && initialShortId != null && !anchorFound) {
+                    if (channelQueue && initialShortId != null && !anchorFound) {
                         var searched = 1
                         var at = page.items.indexOfFirst { it.id == initialShortId }
                         while (at < 0 && searched < MAX_ANCHOR_SEARCH_PAGES) {
@@ -321,20 +318,7 @@ class ShortsPlayerViewModel @AssistedInject constructor(
                     } else {
                         incoming
                     }
-                    val combined = appendDistinct(_items.value, decorated)
-                    val ordered = if (!initialShortApplied && initialShortId != null) {
-                        val head = combined.firstOrNull { it.id == initialShortId }
-                        if (head != null) {
-                            initialShortApplied = true
-                            listOf(head) + combined.filter { it.id != initialShortId }
-                        } else {
-                            if (page.nextCursor == null) initialShortApplied = true
-                            combined
-                        }
-                    } else {
-                        combined
-                    }
-                    _items.value = ordered
+                    _items.value = appendDistinct(_items.value, decorated)
                     nextCursor = page.nextCursor
                     exhausted = page.nextCursor == null
                 }.onFailure {
@@ -411,7 +395,6 @@ class ShortsPlayerViewModel @AssistedInject constructor(
                 durationSeconds = initialDurationSeconds.coerceAtLeast(0),
             )
         )
-        initialShortApplied = true
     }
 
     override fun onCleared() {

@@ -4,11 +4,6 @@ import com.albunyaan.tube.data.channel.ChannelDetailRepository
 import com.albunyaan.tube.data.channel.ChannelPage
 import com.albunyaan.tube.data.channel.ChannelShort
 import com.albunyaan.tube.data.channel.Page
-import com.albunyaan.tube.data.filters.FilterState
-import com.albunyaan.tube.data.filters.VideoLength
-import com.albunyaan.tube.data.model.ContentType
-import com.albunyaan.tube.data.model.CursorResponse
-import com.albunyaan.tube.data.source.ContentService
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -16,8 +11,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
@@ -25,40 +18,8 @@ import org.mockito.kotlin.verify
 
 class ShortsFeedRepositoryTest {
 
-    private val contentService: ContentService = mock {
-        onBlocking { fetchContent(any(), anyOrNull(), any(), any()) } doReturn CursorResponse(emptyList(), null)
-    }
     private val channelDetailRepository: ChannelDetailRepository = mock()
-    private val repo = ShortsFeedRepository(contentService, channelDetailRepository)
-
-    @Test
-    fun feedMode_passesShortFilter() = runBlocking {
-        repo.loadFeedPage(cursor = null, pageSize = 10)
-
-        val filterCaptor = argumentCaptor<FilterState>()
-        val typeCaptor = argumentCaptor<ContentType>()
-        verify(contentService).fetchContent(
-            typeCaptor.capture(),
-            anyOrNull(),
-            eq(10),
-            filterCaptor.capture()
-        )
-        assertEquals(ContentType.VIDEOS, typeCaptor.firstValue)
-        assertEquals(VideoLength.UNDER_FOUR_MIN, filterCaptor.firstValue.videoLength)
-    }
-
-    // Round 7: a feed Short's favourite needs its channel name (PutFavoriteRequest @NotBlank); the feed carries it.
-    @Test
-    fun feedMode_carriesEachVideosChannelName() = runBlocking {
-        org.mockito.kotlin.whenever(contentService.fetchContent(any(), anyOrNull(), any(), any())).thenReturn(
-            CursorResponse(listOf(com.albunyaan.tube.data.model.ContentItem.Video(
-                id = "lec1", title = "Lecture", category = "General", durationSeconds = 50, uploadedDaysAgo = null,
-                description = "", channelName = "Lecturer",
-            )), null)
-        )
-
-        assertEquals("Lecturer", repo.loadFeedPage(cursor = null).items.single().channelName)
-    }
+    private val repo = ShortsFeedRepository(channelDetailRepository)
 
     @Test
     fun channelMode_fetchesFromChannelDetailRepository() = runBlocking {
@@ -204,7 +165,7 @@ class ShortsFeedRepositoryTest {
      */
     @Test
     fun channelPageTokens_evictEldestPastMaxCapacity() {
-        val freshRepo = ShortsFeedRepository(contentService, channelDetailRepository)
+        val freshRepo = ShortsFeedRepository(channelDetailRepository)
         val firstToken = "token-0"
         freshRepo.putChannelPageTokenForTest(firstToken, Page(null, null, null, null))
 
