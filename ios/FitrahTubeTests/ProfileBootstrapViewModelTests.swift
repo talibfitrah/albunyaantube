@@ -6,7 +6,7 @@ import Testing
 
 /// Task 12. The three things nothing else pins: the password step is asked for exactly when the
 /// account has no password provider, the `profileSaved` latch makes the commit two-phase (a retry
-/// after a failed `updatePassword` re-runs ONLY the password step), and the local age gate refuses
+/// after a failed password sign-in re-runs ONLY that sign-in), and the local age gate refuses
 /// under-13 without ever reaching the endpoint that would destroy the account permanently.
 ///
 /// Fakes only — `ScriptedTransport` for `/api/account/*`, `FakeAuthClient` for Firebase, an
@@ -47,20 +47,18 @@ struct ProfileBootstrapViewModelTests {
         let auth: FakeAuthClient
         let session: AccountSession
         let status: AccountStatusCenter
-        let google: FakeOAuthProvider
     }
 
     private func make(auth: FakeAuthClient, responses: [HTTPResponse] = [],
-                      calendar: Calendar = ProfileBootstrapViewModelTests.calendar,
-                      google: FakeOAuthProvider = FakeOAuthProvider()) -> Fixture {
+                      calendar: Calendar = ProfileBootstrapViewModelTests.calendar) -> Fixture {
         let transport = ScriptedTransport(responses)
         let account = AccountClient(transport: transport, baseURL: Self.base, deviceId: DeviceId(value: "dev-1"))
         let status = AccountStatusCenter()
         let session = AccountSession(auth: auth, account: account, stores: [],
                                      status: status, sleep: { _ in }, wipe: { _ in nil })
-        let model = ProfileBootstrapViewModel(account: account, auth: auth, session: session, google: google,
+        let model = ProfileBootstrapViewModel(account: account, auth: auth, session: session,
                                               calendar: calendar, today: { Self.today })
-        return Fixture(model: model, transport: transport, auth: auth, session: session, status: status, google: google)
+        return Fixture(model: model, transport: transport, auth: auth, session: session, status: status)
     }
 
     /// Fills the form with a valid submission. The phone is the NATIONAL portion — the screen owns
@@ -103,7 +101,8 @@ struct ProfileBootstrapViewModelTests {
         fill(fixture.model, phone: "")
         #expect(fixture.model.isFormValid, "Continue stayed disabled without a password")
         await fixture.model.submit()
-        #expect(fixture.auth.operations.contains(.updatePassword) == false)
+        #expect(body(profilePosts(fixture.transport)[0])["password"] == nil, "an Apple profile carried a password")
+        #expect(fixture.auth.entryPoints.isEmpty)
         #expect(fixture.model.nav == .main)
     }
 
@@ -445,26 +444,176 @@ struct ProfileBootstrapViewModelTests {
 
     // MARK: - The two-phase commit
 
-    /// `profileSaved` is the latch. The backend 409s a second `POST /profile`, so a retry that
-    /// re-sent it would turn a recoverable password failure into a dead form.
-    @Test func theProfileIsPostedExactlyOnceAcrossTwoSubmits() async {
+    /// A Google sign-up's password rides in the profile POST (the backend sets it with no recent-login window) and
+    /// is never written from the client. The backend's set revokes the session, so the form signs back in with the
+    /// email and that password before anything re-reads `/me`.
+    @Test func aGooglePasswordRidesInThePostThenSignsBackIn() async {
         let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
         let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)])
         await fixture.model.load()
         fill(fixture.model, password: "hunter2hunter2")
-        #expect(fixture.model.state.passwordRequired)
-
-        auth.nextError = .weakPassword
-        await fixture.model.submit()
-        #expect(fixture.model.state.error == .passwordSetFailed)
-        #expect(fixture.model.state.profileSaved, "the profile committed; only the password step failed")
-        #expect(fixture.model.nav == .idle, "the user stays on the screen to retry the password")
 
         await fixture.model.submit()
+
+        #expect(body(profilePosts(fixture.transport)[0])["password"] == "hunter2hunter2")
+        #expect(!auth.operations.contains(.updatePassword), "the client still wrote the password itself")
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "hunter2hunter2"]])
+        #expect(fixture.model.state.error == nil)
         #expect(fixture.model.nav == .main)
-        #expect(profilePosts(fixture.transport).count == 1, "the retry re-ran ONLY the password step")
     }
 
+    /// `profileSaved` is the latch. The backend 409s a second `POST /profile`, so a retry after a failed sign-in
+    /// re-runs ONLY the sign-in, with the password the POST set (the fields stay editable), and nothing asks
+    /// `/api/account/*` with the revoked session in between.
+    @Test func aFailedSignInRetriesOnlyTheSignInWithTheSetPassword() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .network
+        await fixture.model.submit()
+        #expect(fixture.model.state.error == .passwordSetFailed)
+        #expect(fixture.model.state.profileSaved, "the profile committed; only the sign-in failed")
+        #expect(fixture.model.nav == .idle, "the user stays on the screen to retry")
+        #expect(fixture.transport.sent.count == 1, "the revoked session asked the backend again")
+
+        fill(fixture.model, password: "edited-after-the-failure")
+        await fixture.model.submit()
+        #expect(fixture.model.nav == .main)
+        #expect(profilePosts(fixture.transport).count == 1, "the retry re-sent the profile")
+        #expect(auth.passwordSignIns.last == ["student@fitrah.test", "hunter2hunter2"],
+                "the retry signed in with a password the backend never set")
+    }
+
+    /// The sign-in lands on the form's own account or the form does not move on.
+    @Test func aSignInAsAnotherAccountIsPasswordSetFailed() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+        auth.user = AuthUser(uid: "someone-else", email: "student@fitrah.test", isEmailVerified: true, providerIDs: ["password"])
+
+        await fixture.model.submit()
+
+        #expect(fixture.model.state.error == .passwordSetFailed)
+        #expect(fixture.model.nav == .idle)
+    }
+
+    /// Another account is signed in when the sign-in is due: the form's account is never signed in over it.
+    @Test func anotherSignedInAccountIsNeverSignedOver() async throws {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.user = AuthUser(uid: "someone-else", email: "b@fitrah.test", isEmailVerified: true, providerIDs: ["password"])
+        _ = try await auth.signIn(email: "b@fitrah.test", password: "theirs")
+        await fixture.model.submit()
+        #expect(auth.passwordSignIns.count == 1, "the form signed its account in over another one")
+        #expect(fixture.model.state.error == .passwordSetFailed)
+        #expect(fixture.model.state.profileSaved)
+        #expect(fixture.model.nav == .idle)
+    }
+
+    /// The server sets the password BEFORE it saves the profile, and the set revokes this session: a POST that carried
+    /// one and failed may have set it anyway. The form signs in with it first, and only then re-sends the profile on
+    /// the fresh session (a re-send on the revoked one 401s, and Firebase signs the account out).
+    @Test func aFailedPasswordPostSignsInFirstThenResendsTheProfile() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(500, "{}"), .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        await fixture.model.submit()
+
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "hunter2hunter2"]])
+        #expect(profilePosts(fixture.transport).count == 2)
+        #expect(body(profilePosts(fixture.transport)[1])["password"] == nil, "the account already has its password")
+        #expect(fixture.model.state.error == nil)
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// A refused sign-in says the failed POST set no password: the usual retryable error, and the retry re-sends.
+    @Test func aFailedPasswordPostWhosePasswordWasNotSetIsRetryable() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(500, #"{"code":"PASSWORD_SET_FAILED"}"#),
+                                                   .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .wrongPassword
+        await fixture.model.submit()
+        #expect(fixture.model.state.error == .saveFailed)
+        #expect(fixture.model.state.profileSaved == false)
+        #expect(profilePosts(fixture.transport).count == 1)
+
+        await fixture.model.submit()
+        #expect(profilePosts(fixture.transport).count == 2)
+        #expect(body(profilePosts(fixture.transport)[1])["password"] == "hunter2hunter2")
+        #expect(auth.passwordSignIns.count == 2, "a settled refusal was asked again, toward Firebase's throttle")
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// While a failed POST's password is undecided (every sign-in failed on the network) it is the one re-sent, even
+    /// after an edit: the server may already hold it and never overwrites a password.
+    @Test func anUndecidedPasswordIsTheOneResent() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser), scriptedErrors: [.network, .network])
+        let fixture = make(auth: auth, responses: [.failing(URLError(.timedOut)),
+                                                   .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+        await fixture.model.submit()
+
+        fill(fixture.model, password: "edited-after-the-failure")
+        await fixture.model.submit()
+        #expect(body(profilePosts(fixture.transport)[1])["password"] == "hunter2hunter2")
+        #expect(auth.passwordSignIns.last == ["student@fitrah.test", "hunter2hunter2"])
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// The sign-in after a failed password POST can fail on the network too, which says nothing about the password.
+    /// The retry asks again BEFORE re-sending: on a session the set revoked, the re-send would 401 and Firebase
+    /// would sign the account out.
+    @Test func aRetryAfterAnUndecidedSignInSignsInBeforeResending() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.failing(URLError(.timedOut)),
+                                                   .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .network
+        await fixture.model.submit()
+        #expect(fixture.model.state.error == .saveFailed)
+
+        await fixture.model.submit()
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "hunter2hunter2"],
+                                         ["student@fitrah.test", "hunter2hunter2"]])
+        #expect(body(profilePosts(fixture.transport)[1])["password"] == nil, "the re-send went out before the sign-in")
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// The backend's own password rule: on the password field, nothing committed, nobody signed in.
+    @Test func aServerPasswordRefusalLandsOnThePasswordField() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(400, #"{"code":"invalid_password"}"#),
+                                                   .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        await fixture.model.submit()
+
+        #expect(fixture.model.shownError == ShownError(error: .invalidPassword, onField: true))
+        #expect(fixture.model.state.profileSaved == false)
+        #expect(auth.entryPoints.isEmpty)
+        #expect(fixture.model.nav == .idle)
+
+        // The refused password was never set, so the retry does not try to sign in with it.
+        fill(fixture.model, password: "a-better-password")
+        await fixture.model.submit()
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "a-better-password"]])
+        #expect(fixture.model.nav == .main)
+    }
     /// R8-P1: the WIRING half of `BootstrapValidatorTests.theFieldCapCannotHoldANameTheGateRefuses`
     /// — that the field's setter really is the validator's clamp, and not a second length rule.
     /// The `prefix(40)` it replaces counted grapheme CLUSTERS while the gate counted UTF-16 units,
@@ -487,8 +636,7 @@ struct ProfileBootstrapViewModelTests {
 
     // MARK: - R9-P2: the stuck password step has an exit
 
-    /// `profileSaved` sends every later `submit()` straight back into the password block, and a
-    /// Google/Apple session too old to write throws `requiresRecentLogin` on every retry. The
+    /// `profileSaved` sends every later `submit()` straight back into the sign-in, which can keep failing. The
     /// screen is a ROOT destination with the back button hidden and no tab bar, and nothing in
     /// `Features/Bootstrap/` signed anyone out — so the account was stranded, with force-quitting
     /// the app (which changes nothing) as the only move left. The action drops the session and
@@ -504,16 +652,14 @@ struct ProfileBootstrapViewModelTests {
         await fixture.model.load()
         fill(fixture.model, password: "hunter2hunter2")
 
-        auth.nextError = .unknown          // a refusal no re-confirmation can fix
+        auth.nextError = .unknown
         await fixture.model.submit()
         #expect(fixture.model.state.error == .passwordSetFailed)
-        #expect(fixture.model.state.profileSaved, "the profile committed; only the password failed")
+        #expect(fixture.model.state.profileSaved, "the profile committed; only the sign-in failed")
 
-        #expect(fixture.session.passwordPendingUid == "fake-uid")
         fixture.model.signOutFromStuckForm()
 
         #expect(await auth.currentUser() == nil, "the user is still stranded on the screen")
-        #expect(fixture.session.passwordPendingUid == nil, "a signed-out account still held the form")
         for _ in 0..<500 where fixture.status.pending == nil { await Task.yield() }
         #expect(fixture.status.consume()?.event == .signedOut)
     }
@@ -535,152 +681,6 @@ struct ProfileBootstrapViewModelTests {
         fixture.model.signOutFromStuckForm()
         #expect(await auth.currentUser() == nil, "a permanent save failure left no way off the screen")
     }
-
-    // MARK: - A Google sign-in too old to set a password
-
-    /// Live probe 2026-12-13: Firebase refuses `updatePassword` with `requiresRecentLogin` once the Google sign-in is
-    /// ~5 minutes old, and a Google sign-up fills this form AFTER signing in, so a slow form failed every password
-    /// forever. The step re-confirms the same Google account (a RE-authentication, never a sign-in) and retries once.
-    @Test func aStaleGoogleSignInIsReconfirmedAndThePasswordRetried() async {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)])
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        auth.nextError = .requiresRecentLogin
-        await fixture.model.submit()
-
-        #expect(fixture.google.presentCount == 1)
-        #expect(auth.operations == [.updatePassword, .reauthenticateCredential, .updatePassword])
-        #expect(auth.passwordsSet == ["hunter2hunter2"])
-        #expect(fixture.google.hints == ["student@fitrah.test"], "the chooser was not steered to the form's account")
-        #expect(!auth.entryPoints.contains(.credential), "the re-confirmation signed somebody in")
-        #expect(fixture.model.state.error == nil)
-        #expect(fixture.model.nav == .main)
-    }
-
-    /// The user backs out of Google's sheet: nothing is retried, and the stuck form keeps its way out.
-    @Test func aCancelledReconfirmationIsPasswordSetFailed() async {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)],
-                           google: FakeOAuthProvider(error: .cancelled))
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        auth.nextError = .requiresRecentLogin
-        await fixture.model.submit()
-
-        #expect(fixture.google.presentCount == 1)
-        #expect(auth.operations == [.updatePassword])
-        #expect(fixture.model.state.error == .passwordSetFailed)
-        #expect(fixture.model.nav == .idle)
-    }
-
-    /// The retry writes the password the form validated, to the account the form is for. The Google sheet is a
-    /// suspension: the fields stay editable under it, and another account can become current before the write.
-    @Test func theRetryWritesTheValidatedPasswordToTheFormsAccount() async throws {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let gate = Gate()
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)],
-                           google: FakeOAuthProvider(gate: gate))
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-        auth.nextError = .requiresRecentLogin
-
-        let submit = Task { await fixture.model.submit() }
-        await gate.waitUntilBlocked()
-        fixture.model.password = "edited-under-the-sheet"
-        await gate.release()
-        await submit.value
-        #expect(auth.passwordsSet == ["hunter2hunter2"], "the retry wrote a password nobody confirmed")
-
-        // Another account current by the retry's write: refused, never written to it.
-        let other = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let otherGate = Gate()
-        let second = make(auth: other, responses: [.json(200, Self.meJSON)], google: FakeOAuthProvider(gate: otherGate))
-        await second.model.load()
-        fill(second.model, password: "hunter2hunter2")
-        other.nextError = .requiresRecentLogin
-        let racing = Task { await second.model.submit() }
-        await otherGate.waitUntilBlocked()
-        other.user = AuthUser(uid: "someone-else", email: "b@fitrah.test", isEmailVerified: true, providerIDs: ["google.com"])
-        _ = try await other.signIn(email: "b@fitrah.test", password: "x")
-        await otherGate.release()
-        await racing.value
-        #expect(other.passwordsSet.isEmpty, "the form's password landed on another account")
-        #expect(second.model.state.error == .passwordSetFailed)
-    }
-
-    /// The committed profile already reads `active`, and a foreground (returning from the Google sheet is one)
-    /// re-reads `/me`: the form stays the destination for its account until the password is set.
-    @Test func theFormStaysUpUntilItsPasswordIsSet() async {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.pendingJSON),   // the session's /me
-                                                   .json(200, Self.meJSON),        // POST /profile
-                                                   .json(200, Self.meJSON),        // the foreground's /me
-                                                   .json(200, Self.meJSON)])       // the retry's /me
-        let running = Task { await fixture.session.start() }
-        defer { running.cancel() }
-        for _ in 0..<500 where fixture.session.state.me == nil { await Task.yield() }
-        #expect(fixture.session.state.me?.status == .pendingProfile)
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        auth.nextError = .weakPassword
-        await fixture.model.submit()
-        await fixture.session.refresh(maxAttempts: 1)
-        #expect(fixture.session.state.me?.status == .active)
-        #expect(RootView.outcome(onboardingCompleted: true, session: fixture.session).destination == .profileBootstrap,
-                "the form was routed away with its password unset")
-
-        await fixture.model.submit()
-        #expect(fixture.model.nav == .main)
-        #expect(RootView.outcome(onboardingCompleted: true, session: fixture.session).destination == .main)
-    }
-
-    /// The sheet hands back another Google account: Firebase refuses the re-authentication (`userMismatch`), and the
-    /// password is not retried on anybody.
-    @Test func aReconfirmationWithAnotherAccountIsPasswordSetFailed() async {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser), scriptedErrors: [.requiresRecentLogin, .userMismatch])
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        await fixture.model.submit()
-
-        #expect(auth.operations == [.updatePassword, .reauthenticateCredential], "the password was retried after a refusal")
-        #expect(auth.passwordsSet.isEmpty)
-        #expect(fixture.model.state.error == .passwordSetFailed)
-    }
-
-    /// Only the stale-session refusal asks Google: any other failure is reported as before, with no sheet.
-    @Test func anotherPasswordFailureAsksNoReconfirmation() async {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        auth.nextError = .weakPassword
-        await fixture.model.submit()
-
-        #expect(fixture.google.presentCount == 0)
-        #expect(fixture.model.state.error == .passwordSetFailed)
-    }
-
-    @Test func aMissingCurrentUserAtThePasswordStepIsPasswordSetFailed() async throws {
-        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
-        await fixture.model.load()
-        fill(fixture.model, password: "hunter2hunter2")
-
-        // The session expired between the profile save and the password attach.
-        try auth.signOut()
-        await fixture.model.submit()
-        #expect(fixture.model.state.error == .passwordSetFailed)
-        #expect(fixture.model.state.profileSaved)
-        #expect(fixture.model.nav == .idle)
-    }
-
     // MARK: - Failure routing
 
     /// R7-P1 #3. The 422 arm used to NAVIGATE and nothing else, leaving a live session on an
@@ -756,23 +756,34 @@ struct ProfileBootstrapViewModelTests {
         #expect(fixture.session.state.me != nil, "nothing re-read /me, so the router could not move")
     }
 
-    /// A Google form whose first POST landed with its answer lost: the 409 says the profile is done, not the password.
-    /// It goes on to the password step; returning `.main` left a form `RootView` keeps up for the owed password,
-    /// with no error and no exit.
-    @Test func aProfileAlreadyCompleted409StillAttachesTheGooglePassword() async {
+    /// A Google form whose first POST landed with its answer lost: the 409 says the profile is done. It signs in
+    /// with the password it sent, which the lost POST set, and re-sends nothing.
+    @Test func aGoogle409SignsInWithThePasswordItSent() async {
         let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(200, Self.pendingJSON),   // the session's /me
-                                                   .json(409, "{}"),               // POST /profile
-                                                   .json(200, Self.meJSON)])       // the refresh
-        await fixture.session.refresh(maxAttempts: 1)
+        let fixture = make(auth: auth, responses: [.json(409, "{}"), .json(200, Self.meJSON)])
         await fixture.model.load()
         fill(fixture.model, password: "hunter2hunter2")
 
         await fixture.model.submit()
 
-        #expect(auth.passwordsSet == ["hunter2hunter2"], "the 409 skipped the password the form still owes")
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "hunter2hunter2"]])
+        #expect(profilePosts(fixture.transport).count == 1)
         #expect(fixture.model.nav == .main)
-        #expect(fixture.session.passwordPendingUid == nil)
+    }
+
+    /// The 409's profile may have been completed without this password, so a refused sign-in is not a dead end: it
+    /// moves on as any 409 does, and `RootView` routes off whatever session is left.
+    @Test func aGoogle409WhoseSignInFailsMovesOnForTheSignedInOwner() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(409, "{}"), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .wrongPassword
+        await fixture.model.submit()
+
+        #expect(fixture.model.state.error == nil)
+        #expect(fixture.model.nav == .main)
     }
 
     /// The 403 is NOT the 409's shape. The backend already re-checks the Firebase RECORD

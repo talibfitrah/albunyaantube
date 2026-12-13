@@ -121,14 +121,11 @@ struct RootView: View {
     /// nothing left to end it (patch round 3).
     static func outcome(onboardingCompleted: Bool, session: AccountSession) -> SplashOutcome {
         let user = session.user
-        let status = session.state.me?.status
-        // The profile form stays up while its account still owes the password (`AccountSession.passwordPendingUid`).
-        let owesPassword = status == .active && user != nil && session.passwordPendingUid == user?.uid
         return SplashRouter.outcome(onboardingCompleted: onboardingCompleted,
                                     signedIn: user != nil,
                                     hasPasswordProvider: user?.hasPasswordProvider ?? false,
                                     isEmailVerified: user?.isEmailVerified ?? false,
-                                    status: owesPassword ? .pendingProfile : status,
+                                    status: session.state.me?.status,
                                     awaitingStatus: session.state == .loading)
     }
 

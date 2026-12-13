@@ -30,7 +30,7 @@ import Observation
         /// ask people to supply a password" to a Sign in with Apple user.
         var passwordRequired = false
         /// Set once `POST /profile` has returned 200. The backend 409s a second POST, so a retry
-        /// after a failed password attach must re-run ONLY the password step.
+        /// after a failed password sign-in must re-run ONLY that sign-in.
         var profileSaved = false
         var isLoading = false
         var error: BootstrapError?
@@ -39,23 +39,23 @@ import Observation
     private let account: AccountClient
     private let auth: any AuthClient
     private let session: AccountSession
-    private let google: any OAuthSignInProvider
-    /// The account this form is for (`load()`): every password write is refused for anyone else.
+    /// The account this form is for (`load()`): the password sign-in is refused for anyone else.
     private var formOwner: String?
-    /// Its email: the re-confirmation's account-chooser hint.
+    /// Its email: what the password sign-in signs in with.
     private var formOwnerEmail: String?
+    /// The password the last profile POST carried, until the sign-in with it succeeds (`submit()`).
+    private var sentPassword: String?
     private let calendar: Calendar
     private let today: @Sendable () -> Date
 
     private(set) var state = UiState()
     private(set) var nav: Nav = .idle
 
-    init(account: AccountClient, auth: any AuthClient, session: AccountSession, google: any OAuthSignInProvider,
+    init(account: AccountClient, auth: any AuthClient, session: AccountSession,
          calendar: Calendar = .current, today: @escaping @Sendable () -> Date = { Date() }) {
         self.account = account
         self.auth = auth
         self.session = session
-        self.google = google
         self.calendar = calendar
         self.today = today
     }
@@ -165,9 +165,10 @@ import Observation
         }
     }
 
-    /// Two-phase commit. Phase one is `POST /profile`, latched by `profileSaved`; phase two attaches
-    /// the password. A failure in phase two leaves the user on this screen with the latch set, so the
-    /// retry sends only the password (`ProfileBootstrapViewModel.kt:161-217`).
+    /// Two-phase commit. Phase one is `POST /profile`, latched by `profileSaved`, carrying the password when one is
+    /// required: the backend sets it (Firebase refuses a client `updatePassword` once the sign-in is ~5 minutes old)
+    /// and the set revokes this account's sessions, so phase two signs back in with it. A failure in phase two
+    /// leaves the user on this screen with the latch set, so the retry runs only the sign-in.
     func submit() async {
         guard !state.isLoading else { return }   // de-dupe rapid double-taps
         if let error = firstError() {
@@ -175,8 +176,6 @@ import Observation
             return
         }
         guard let dob = state.dateOfBirth else { return }   // firstError() guarantees non-nil
-        // The password the gate just passed: the Google sheet below is a suspension, and the fields stay editable under it.
-        let password = state.password
         state.isLoading = true
         state.error = nil
 
@@ -184,13 +183,24 @@ import Observation
             // Whose request this is, read BEFORE it goes out: the 422 can land after this account
             // was signed out and another one arrived (the task outlives the screen).
             let issuedFor = session.currentUid
-            do {
-                _ = try await account.completeProfile(
-                    displayName: state.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
-                    dateOfBirth: Self.wireDate(dob, calendar: calendar),
-                    phoneNumber: e164)
-                state.profileSaved = true
-            } catch {
+            // An earlier password POST failed and the sign-in after it settled nothing (it failed on the network
+            // too): ask again BEFORE re-sending, for the revoked-session reason below. Still unsettled, that
+            // password is the one re-sent, edits or not: the server may hold it already and never overwrites one.
+            if let earlier = sentPassword { _ = await signIn(with: earlier) }
+            // The password this POST sets, kept for the sign-in: the fields stay editable after a failure.
+            sentPassword = sentPassword ?? (state.passwordRequired ? state.password : nil)
+            var failure = await postProfile(dob)
+            // The server sets the password BEFORE it saves the profile, so a POST that carried one and did not come
+            // back 2xx may have set it anyway — and revoked this session, on which a re-send 401s and Firebase signs
+            // the account out. Signing in with it first is how to tell; on success the profile is re-sent on the fresh
+            // session (the server skips a password once one exists), unless the 409 already says it is done.
+            if let error = failure, Self.mayHaveSetPassword(error), let password = sentPassword,
+               await signIn(with: password), error != .profileAlreadyCompleted {
+                failure = await postProfile(dob)
+            }
+            if let error = failure {
+                // Any other refusal comes before the server sets anything: no sign-in is owed for it.
+                if !Self.mayHaveSetPassword(error) { sentPassword = nil }
                 // Stage 3 / M4: both of these were decoded, thrown, tested — and then collapsed
                 // into "couldn't save your profile", which for the 409 is a dead end BY
                 // CONSTRUCTION: the server says the form is already done, and the only thing that
@@ -201,11 +211,9 @@ import Observation
                 // `pending_profile` — a re-read only re-rendered this form, a spinner that stopped
                 // on nothing every time. It falls to `default`: a visible `.saveFailed`.
                 switch error {
-                case .profileAlreadyCompleted where state.passwordRequired:
-                    // A POST that landed with its answer lost: the profile is done, the password is not. On to it, or
-                    // `RootView` keeps this form up for the owed password with no error and no exit.
-                    state.profileSaved = true
                 case .profileAlreadyCompleted:
+                    // Also a Google form whose sign-in above failed: that profile was completed without this
+                    // password, and `RootView` routes off whatever session the refresh finds.
                     await session.refresh()
                     state.isLoading = false
                     nav = .main
@@ -231,33 +239,25 @@ import Observation
                     state.isLoading = false
                     state.error = .invalidNameCharacters
                     return
+                // 400 `invalid_password`: the backend's own password rule, or Firebase's refusal of it.
+                case .validation(field: "password"?, message: _):
+                    state.isLoading = false
+                    state.error = .invalidPassword
+                    return
                 default:
                     state.isLoading = false
                     state.error = .saveFailed
                     return
                 }
             }
+            state.profileSaved = true
         }
 
-        if state.passwordRequired {
-            // Held only for the account still signed in: a drop during the POST cleared it (`tearDown`), and the late
-            // answer must not pin the form for a session that is gone.
-            if let formOwner, session.currentUid == formOwner { session.passwordPendingUid = formOwner }
-            // The session can expire between the two phases. The profile is already committed, so
-            // the only way back is a fresh sign-in — say what happened, never why.
-            guard let formOwner, await auth.currentUser() != nil else {
-                state.isLoading = false
-                state.error = .passwordSetFailed
-                return
-            }
-            do {
-                try await setPassword(password, owner: formOwner)
-            } catch {
-                state.isLoading = false
-                state.error = .passwordSetFailed
-                return
-            }
-            session.passwordPendingUid = nil
+        // Still owed after a 200: the set revoked this session, and `/me` below must go out on a fresh one.
+        if let password = sentPassword, await !signIn(with: password) {
+            state.isLoading = false
+            state.error = .passwordSetFailed
+            return
         }
 
         // `RootView` routes off `AccountSession.state.me?.status` and NOTHING else re-reads `/me`, so
@@ -268,18 +268,45 @@ import Observation
         nav = .main
     }
 
-    /// Firebase refuses `updatePassword` once the sign-in is ~5 minutes old (`requiresRecentLogin`, live probe
-    /// 2026-12-13), and a Google sign-up fills this form AFTER signing in. The step re-confirms the same Google
-    /// account, as `DeleteAccountViewModel`'s federated leg does (re-authenticate, never `signIn(with:)`: another
-    /// account's credential is refused as `userMismatch`), then retries once. `passwordRequired` already rules out
-    /// Apple and password accounts. A cancelled or unavailable sheet keeps the original refusal.
-    private func setPassword(_ password: String, owner: String) async throws(AuthErrorCode) {
+    private func postProfile(_ dob: Date) async -> AccountError? {
         do {
-            try await auth.updatePassword(password, expecting: owner)
-        } catch .requiresRecentLogin {
-            guard google.isAvailable, let credential = try? await google.presentSignIn(hint: formOwnerEmail) else { throw .requiresRecentLogin }
-            try await auth.reauthenticate(with: credential)
-            try await auth.updatePassword(password, expecting: owner)
+            _ = try await account.completeProfile(
+                displayName: state.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                dateOfBirth: Self.wireDate(dob, calendar: calendar),
+                phoneNumber: e164,
+                password: sentPassword)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// The answers a password POST can give after the server already set the password: no answer, a server error
+    /// (5xx; a 401 on a session an earlier set revoked), and the 409 of a POST whose answer was lost.
+    private static func mayHaveSetPassword(_ error: AccountError) -> Bool {
+        switch error {
+        case .network, .unknown, .profileAlreadyCompleted: true
+        default: false
+        }
+    }
+
+    /// Signs the form's account back in with the password the backend set. Refused while ANOTHER account is signed
+    /// in (the task outlives the screen); nobody signed in is allowed, because Firebase itself signs the account out
+    /// when a revoked session's refresh is refused. Signed in, the account has its password; a wrong-password answer
+    /// says the backend never set it. Either settles `sentPassword`; any other failure leaves it owed.
+    private func signIn(with password: String) async -> Bool {
+        guard let formOwner, let formOwnerEmail else { return false }
+        if let current = await auth.currentUser(), current.uid != formOwner { return false }
+        do {
+            guard try await auth.signIn(email: formOwnerEmail, password: password).uid == formOwner else { return false }
+            state.passwordRequired = false
+            sentPassword = nil
+            return true
+        } catch .wrongPassword, .invalidCredential {
+            sentPassword = nil
+            return false
+        } catch {
+            return false
         }
     }
 
@@ -288,12 +315,9 @@ import Observation
     ///
     /// `ProfileBootstrapScreen` is a ROOT destination with `.navigationBarBackButtonHidden()` and no
     /// tab bar, and `profileSaved` sends every later `submit()` straight back into the password
-    /// block — where a Google/Apple session too old to write throws `requiresRecentLogin` on every
-    /// retry, forever. Waiting for the session to expire produces the SAME message, not an exit, so
-    /// the only other way out was force-quitting the app, which changes nothing. Signing out drops
-    /// the session and `SplashRouter` re-routes to sign-in, where a fresh sign-in is recent enough
-    /// to attach the password. `session.signOut()`, the path the Me kebab and Settings already use
-    /// — no new teardown.
+    /// sign-in, which can keep failing. The only other way out was force-quitting the app, which
+    /// changes nothing. Signing out drops the session and `SplashRouter` re-routes to sign-in.
+    /// `session.signOut()`, the path the Me kebab and Settings already use — no new teardown.
     ///
     /// Offered ONLY on `.passwordSetFailed` and `.saveFailed`: this is the recovery for a stranded
     /// form, not a second sign-out control on a screen that is working. R2-B: a failed save strands

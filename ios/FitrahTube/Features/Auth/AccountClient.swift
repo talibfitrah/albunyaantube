@@ -125,16 +125,19 @@ nonisolated struct AccountClient: Sendable {
         return try decode(response)
     }
 
-    /// `POST /api/account/profile` (`AccountController.java:69`) — the bootstrap form.
+    /// `POST /api/account/profile` (`AccountController.java:69`) — the bootstrap form. `password` is a Google
+    /// sign-up's: the backend sets it (no recent-login window), which revokes the caller's sessions.
     func completeProfile(displayName: String, dateOfBirth: String,
-                         phoneNumber: String?) async throws(AccountError) -> AccountMe {
+                         phoneNumber: String?, password: String? = nil) async throws(AccountError) -> AccountMe {
         let body = try encode(CompleteProfileBody(displayName: displayName, dateOfBirth: dateOfBirth,
-                                                  phoneNumber: phoneNumber))
+                                                  phoneNumber: phoneNumber, password: password))
         let response = try await send("POST", "api/account/profile", body: body)
         guard response.status == 200 else {
             throw failure(response) { status, peek -> AccountError? in
                 switch status {
                 case 403 where ApiErrorEnvelope.hasCode("EMAIL_NOT_VERIFIED", in: peek): .emailNotVerified
+                case 400 where ApiErrorEnvelope.hasCode("invalid_password", in: peek):
+                    .validation(field: "password", message: "invalid_password")
                 case 409: .profileAlreadyCompleted
                 default: nil
                 }
@@ -194,7 +197,7 @@ nonisolated struct AccountClient: Sendable {
     /// when nil — the server reads an absent number as "none".
     private struct CompleteProfileBody: Encodable {
         let displayName, dateOfBirth: String
-        let phoneNumber: String?
+        let phoneNumber, password: String?
     }
     /// Optional properties are synthesised as `encodeIfPresent`, so a nil is absent from the JSON.
     private struct UpdateProfileBody: Encodable { let displayName, dateOfBirth, phoneNumber: String? }

@@ -30,8 +30,6 @@ nonisolated enum AuthErrorCode: String, Error, Sendable, Equatable, CaseIterable
     case network, tooManyRequests, invalidCredential
     case googleSignInFailed, appleSignInFailed, passwordResetFailed, unknown
     case userMismatch
-    /// iOS's own: `updatePassword` on a sign-in older than ~5 minutes (`ProfileBootstrapViewModel` re-confirms Google).
-    case requiresRecentLogin
 
     /// The input mapping is rewritten against the iOS SDK (ruling C12): Firebase iOS raises
     /// `NSError` in `AuthErrors.domain` whose `code` is an `AuthErrorCode` raw Int, NOT Android's
@@ -59,7 +57,6 @@ nonisolated enum AuthErrorCode: String, Error, Sendable, Equatable, CaseIterable
         // re-auth legs call — for another account's credential; the delete confirmation's Apple leg
         // reads it to tell "another Apple ID" (fall back) from a transient failure (offer Apple again).
         case 17024: self = .userMismatch                    // userMismatch
-        case 17014: self = .requiresRecentLogin             // requiresRecentLogin
         default: self = .unknown
         }
     }
@@ -100,7 +97,7 @@ nonisolated enum AuthErrorCode: String, Error, Sendable, Equatable, CaseIterable
         case .googleSignInFailed: "auth_error_google"
         case .appleSignInFailed: "auth_error_apple"      // authored in Task 10
         case .passwordResetFailed: "auth_error_password_reset_failed"
-        case .unknown, .userMismatch, .requiresRecentLogin: "auth_error_generic"
+        case .unknown, .userMismatch: "auth_error_generic"
         }
     }
 }
@@ -196,8 +193,8 @@ nonisolated protocol AuthClient: AuthTokenProviding {
     /// `DELETE /api/account/me` that follows would tombstone the account the user did not pick.
     /// `User.reauthenticate(with:)` refuses a credential for a different account instead.
     func reauthenticate(with credential: OAuthCredential) async throws(AuthErrorCode)
-    /// Sets `uid`'s password and nobody else's, for `deleteUser(expecting:)`'s reason: the profile form's retry runs
-    /// after a provider sheet, and whoever Firebase holds by then is not necessarily the form's account.
+    /// Sets `uid`'s password and nobody else's, for `deleteUser(expecting:)`'s reason: whoever Firebase holds when
+    /// the write runs is not necessarily the account the caller read.
     func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode)
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode)
     /// CF-A-55 (e): deletes `uid`'s credential and nobody else's. Firebase's delete acts on whoever

@@ -175,13 +175,6 @@ nonisolated enum AccountState: Sendable, Equatable {
     /// the guest's.
     var currentUid: String? { user?.uid ?? state.me?.uid }
 
-    /// The account whose profile form committed and still owes its password (`ProfileBootstrapViewModel`). The commit
-    /// already reads `active`, and a foreground -- returning from the Google sheet is one -- re-reads `/me`: without
-    /// this the form was routed away mid-step, leaving the account with no password and no retry or sign-out exit.
-    /// `RootView.outcome` keeps the form up for this uid until the password is set or the session drops. In memory: it
-    /// lasts for the current app run only.
-    var passwordPendingUid: String?
-
     /// R7-P1 #3: the terminal under-13 verdict is up, and the session behind it is already gone.
     ///
     /// The server revokes the refresh tokens AND disables the Firebase account before it answers
@@ -789,7 +782,6 @@ nonisolated enum AccountState: Sendable, Equatable {
     /// `dropSession()` — sign-out, the blocked verdict, the age-ineligible teardown, the deletion —
     /// and by the auth stream's own `.signedOut` arm.
     private func tearDown() {
-        passwordPendingUid = nil
         for provider in providers { provider.signOutProvider() }
         cancelInFlight()
         unbindSync()

@@ -95,6 +95,24 @@ struct AccountClientTests {
                                             "phoneNumber": "+31612345678"])
     }
 
+    /// A Google sign-up's password rides in the profile POST: the backend sets it with no recent-login window.
+    @Test func completeProfileCarriesTheGooglePasswordWhenGiven() async throws {
+        let (client, transport) = self.client([.json(200, Self.meJSON)])
+        _ = try await client.completeProfile(displayName: "Aisha", dateOfBirth: "2001-04-09",
+                                             phoneNumber: nil, password: "hunter2hunter2")
+        #expect(try decodeBody(transport.sent.first) == ["displayName": "Aisha", "dateOfBirth": "2001-04-09",
+                                                         "password": "hunter2hunter2"])
+    }
+
+    /// The backend's own password rule (8..4096) is the form's password error.
+    @Test func completeProfileMapsInvalidPasswordToThePasswordField() async throws {
+        let (client, _) = self.client([.json(400, #"{"code":"invalid_password","message":"8 to 4096 characters"}"#)])
+        await #expect(throws: AccountError.validation(field: "password", message: "invalid_password")) {
+            _ = try await client.completeProfile(displayName: "a", dateOfBirth: "2001-04-09", phoneNumber: nil,
+                                                 password: "short")
+        }
+    }
+
     /// `PUT /api/account/profile` OMITS a nil field rather than sending JSON null — the backend's
     /// partial update treats an absent key as "no change" and an explicit null as a clear.
     @Test func updateProfileOmitsNilFieldsRatherThanSendingNull() async throws {
