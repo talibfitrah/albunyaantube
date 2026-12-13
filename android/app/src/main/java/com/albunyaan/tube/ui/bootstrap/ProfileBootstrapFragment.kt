@@ -156,9 +156,13 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
                         }
                         BootstrapNav.ConfirmGoogle -> {
                             viewModel.consumeNav()
-                            val options = googleAccount.options()
-                            if (options == null) viewModel.onGoogleConfirmed(null)
-                            else googleConfirmLauncher.launch(GoogleSignIn.getClient(requireContext(), options).signInIntent)
+                            val options = googleAccount.options() ?: return@collect viewModel.onGoogleConfirmed(null)
+                            val client = GoogleSignIn.getClient(requireContext(), options)
+                            // As SignInFragment: revoke first so Google shows its chooser; a plain sign-in intent
+                            // returns the cached account again, which may be the one Firebase just refused.
+                            client.revokeAccess().addOnCompleteListener {
+                                if (isAdded) googleConfirmLauncher.launch(client.signInIntent) else viewModel.onGoogleConfirmed(null)
+                            }
                         }
                     }
                 }
