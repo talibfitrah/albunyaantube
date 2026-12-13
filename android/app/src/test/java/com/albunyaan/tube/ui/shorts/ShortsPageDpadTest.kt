@@ -69,7 +69,8 @@ class ShortsPageDpadTest {
             ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false))
         assertFalse(video.isInTouchMode)
         assertTrue(video.requestFocus())
-        assertTrue(video.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+        // Through the window, as a real press: the activity hands it down the focused chain.
+        assertTrue(activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
         assertEquals(listOf(1), steps)
     }
 }
