@@ -22,10 +22,18 @@ public class CompleteProfileRequest {
     @Pattern(regexp = "^\\+[1-9]\\d{7,14}$", message = "must be E.164 format")
     private String phoneNumber;
 
+    /**
+     * Optional first password for a Google/Apple sign-up (null = none). Length is checked by the
+     * controller so a bad one answers invalid_password. Never logged; no toString on purpose.
+     */
+    private String password;
+
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String s) { this.displayName = s; }
     public LocalDate getDateOfBirth() { return dateOfBirth; }
     public void setDateOfBirth(LocalDate d) { this.dateOfBirth = d; }
     public String getPhoneNumber() { return phoneNumber; }
     public void setPhoneNumber(String s) { this.phoneNumber = (s == null || s.isBlank()) ? null : s; }
+    public String getPassword() { return password; }
+    public void setPassword(String s) { this.password = s; }
 }

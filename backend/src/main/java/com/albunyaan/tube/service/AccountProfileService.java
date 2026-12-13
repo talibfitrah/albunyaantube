@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -74,8 +75,9 @@ public class AccountProfileService {
                 Map.of("from", MailService.maskEmail(previous), "to", MailService.maskEmail(email))));
     }
 
-    public User completeProfile(String uid, String displayName, LocalDate dateOfBirth, String phoneNumber)
-            throws ExecutionException, InterruptedException, TimeoutException {
+    public User completeProfile(String uid, String displayName, LocalDate dateOfBirth, String phoneNumber,
+                                String password)
+            throws ExecutionException, InterruptedException, TimeoutException, FirebaseAuthException {
         validateDisplayName(displayName);
         validateDateOfBirth(dateOfBirth);
         // Phone is optional (owner ruling 2026-09-27): blank means "none" and is stored as null.
@@ -99,8 +101,21 @@ public class AccountProfileService {
             }
             throw new ProfileAlreadyCompletedException(uid);
         }
+        // A first password is only for an unfinished sign-up (it replaces Firebase's recent-login
+        // rule): an ACTIVE account without profileCompletedAt (legacy/admin-made) is refused too.
+        if (password != null && !user.isPendingProfile()) throw new ProfileAlreadyCompletedException(uid);
 
         enforceAgeOrReject(uid, dateOfBirth);
+
+        // A first password for a Google/Apple sign-up. The client's updatePassword needs a sign-in
+        // under ~5 min old; Admin has no window. An existing password is never overwritten here.
+        // Set before the ACTIVE save, so a Firebase failure commits nothing and a retry starts
+        // clean. Setting it revokes the caller's tokens (validSince moves).
+        if (password != null && Arrays.stream(firebaseAuth.getUser(uid).getProviderData())
+                .noneMatch(p -> "password".equals(p.getProviderId()))) {
+            firebaseAuth.updateUser(new com.google.firebase.auth.UserRecord.UpdateRequest(uid)
+                    .setPassword(password));
+        }
 
         Timestamp dobTs = Timestamp.ofTimeSecondsAndNanos(
                 dateOfBirth.atStartOfDay(ZoneOffset.UTC).toEpochSecond(), 0);

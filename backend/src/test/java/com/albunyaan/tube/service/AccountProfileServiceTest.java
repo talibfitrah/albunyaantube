@@ -9,6 +9,8 @@ import com.google.firebase.ErrorCode;
 import com.google.firebase.FirebaseException;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
+import com.google.firebase.auth.UserInfo;
+import com.google.firebase.auth.UserRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,7 +57,7 @@ class AccountProfileServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         User result = service.completeProfile("uid-1", "Alice",
-            LocalDate.of(2000, 1, 1), "+31612345678"); // age 26
+            LocalDate.of(2000, 1, 1), "+31612345678", null); // age 26
 
         assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
         assertEquals("Alice", result.getDisplayName());
@@ -75,7 +77,7 @@ class AccountProfileServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AgeIneligibleException ex = assertThrows(AgeIneligibleException.class,
-            () -> service.completeProfile("uid-1", "Tot", LocalDate.of(2020, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", "Tot", LocalDate.of(2020, 1, 1), "+31612345678", null));
 
         // Revoke must happen BEFORE the soft-delete write — see Tier C javadoc:
         // if we wrote first and revoke failed, a stale ID token could be used
@@ -98,7 +100,7 @@ class AccountProfileServiceTest {
         when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User result = service.completeProfile("uid-1", "Teen", LocalDate.of(2013, 5, 11), "+31612345678");
+        User result = service.completeProfile("uid-1", "Teen", LocalDate.of(2013, 5, 11), "+31612345678", null);
         assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
     }
 
@@ -111,7 +113,7 @@ class AccountProfileServiceTest {
 
         assertThrows(AgeIneligibleException.class,
             () -> service.completeProfile("uid-1", "Almost",
-                LocalDate.of(2013, 5, 12), "+31612345678"));
+                LocalDate.of(2013, 5, 12), "+31612345678", null));
     }
 
     private AccountProfileService serviceAt(String instant) {
@@ -141,9 +143,9 @@ class AccountProfileServiceTest {
         anyUidIsPendingProfile();
 
         assertThrows(AgeIneligibleException.class, () -> serviceAt("2025-02-28T12:00:00Z")
-                .completeProfile("uid-feb28", "Leap", LocalDate.of(2012, 2, 29), null));
+                .completeProfile("uid-feb28", "Leap", LocalDate.of(2012, 2, 29), null, null));
         assertEquals(UserStatus.ACTIVE, serviceAt("2025-03-01T00:00:00Z")
-                .completeProfile("uid-mar1", "Leap", LocalDate.of(2012, 2, 29), null).getStatusEnum());
+                .completeProfile("uid-mar1", "Leap", LocalDate.of(2012, 2, 29), null, null).getStatusEnum());
     }
 
     @Test
@@ -154,21 +156,21 @@ class AccountProfileServiceTest {
         when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
 
         assertThrows(ProfileAlreadyCompletedException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+31612345678", null));
     }
 
     @Test
     void completeProfileRejectsMissingUser() throws Exception {
         when(userRepository.findByUid("ghost")).thenReturn(Optional.empty());
         assertThrows(UserNotFoundException.class,
-            () -> service.completeProfile("ghost", "x", LocalDate.of(2000, 1, 1), "+31612345678"));
+            () -> service.completeProfile("ghost", "x", LocalDate.of(2000, 1, 1), "+31612345678", null));
     }
 
     @Test
     void completeProfileRejectsBlankDisplayName() {
         // Validation fires before any repository call — no stub needed.
         assertThrows(ProfileValidationException.class,
-            () -> service.completeProfile("uid-1", "   ", LocalDate.of(2000, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", "   ", LocalDate.of(2000, 1, 1), "+31612345678", null));
     }
 
     @Test
@@ -176,7 +178,7 @@ class AccountProfileServiceTest {
         // Validation fires before any repository call — no stub needed.
         String over40 = "a".repeat(41);
         assertThrows(ProfileValidationException.class,
-            () -> service.completeProfile("uid-1", over40, LocalDate.of(2000, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", over40, LocalDate.of(2000, 1, 1), "+31612345678", null));
     }
 
     @Test
@@ -207,7 +209,7 @@ class AccountProfileServiceTest {
             .when(firebaseAuth).revokeRefreshTokens("uid-1");
 
         assertThrows(AgeIneligibleAbortedException.class,
-            () -> service.completeProfile("uid-1", "Tot", LocalDate.of(2020, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", "Tot", LocalDate.of(2020, 1, 1), "+31612345678", null));
 
         // Did NOT delete the doc — abort preserves recoverability.
         verify(userRepository, never()).deleteByUid(any());
@@ -222,7 +224,7 @@ class AccountProfileServiceTest {
             when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), phone);
+            User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), phone, null);
 
             assertNull(result.getPhoneNumber(), "phone <" + phone + "> was not stored as null");
             assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
@@ -235,8 +237,8 @@ class AccountProfileServiceTest {
         User existing = completedAlice(null);
         when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
 
-        assertSame(existing, service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null));
-        assertSame(existing, service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), " "));
+        assertSame(existing, service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, null));
+        assertSame(existing, service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), " ", null));
         verify(userRepository, never()).save(any(User.class));
     }
 
@@ -247,7 +249,7 @@ class AccountProfileServiceTest {
         when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
 
         assertThrows(ProfileAlreadyCompletedException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+31612345678"));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+31612345678", null));
         verify(userRepository, never()).save(any(User.class));
     }
 
@@ -258,9 +260,9 @@ class AccountProfileServiceTest {
         when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
 
         assertThrows(ProfileAlreadyCompletedException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, null));
         assertThrows(ProfileAlreadyCompletedException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), " "));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), " ", null));
         verify(userRepository, never()).save(any(User.class));
     }
 
@@ -279,13 +281,13 @@ class AccountProfileServiceTest {
         // Validation fires before any repository call — no stub needed.
         // Missing leading + sign
         assertThrows(ProfileValidationException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "31612345678"));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "31612345678", null));
         // Too short (7 digits after +)
         assertThrows(ProfileValidationException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+1234567"));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+1234567", null));
         // Leading zero after + is invalid (E.164: first digit 1-9)
         assertThrows(ProfileValidationException.class,
-            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+0123456789"));
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), "+0123456789", null));
     }
 
     @Test
@@ -296,9 +298,134 @@ class AccountProfileServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         User result = service.completeProfile("uid-1", "Alice",
-            LocalDate.of(2000, 1, 1), "+31612345678");
+            LocalDate.of(2000, 1, 1), "+31612345678", null);
 
         assertEquals("+31612345678", result.getPhoneNumber());
         assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
+    }
+
+    // ── First password at profile setup (no recent-login window) ───────────
+
+    private User pendingUser() throws Exception {
+        User existing = new User("uid-1", "a@b.com", null, "user");
+        existing.setStatusEnum(UserStatus.PENDING_PROFILE);
+        when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
+        return existing;
+    }
+
+    private void firebaseProviders(String... providerIds) throws Exception {
+        UserRecord record = mock(UserRecord.class);
+        UserInfo[] infos = new UserInfo[providerIds.length];
+        for (int i = 0; i < providerIds.length; i++) {
+            infos[i] = mock(UserInfo.class);
+            when(infos[i].getProviderId()).thenReturn(providerIds[i]);
+        }
+        when(record.getProviderData()).thenReturn(infos);
+        when(firebaseAuth.getUser("uid-1")).thenReturn(record);
+    }
+
+    /** UpdateRequest's getters are package-private; read the property map it sends. */
+    @SuppressWarnings("unchecked")
+    private static Object requested(UserRecord.UpdateRequest req, String key) {
+        try {
+            var f = UserRecord.UpdateRequest.class.getDeclaredField("properties");
+            f.setAccessible(true);
+            return ((java.util.Map<String, Object>) f.get(req)).get(key);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void completeProfileWithoutPasswordNeverTouchesFirebaseAuth() throws Exception {
+        pendingUser();
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, null);
+
+        verifyNoInteractions(firebaseAuth);
+    }
+
+    @Test
+    void completeProfileSetsFirstPasswordBeforeCommittingActive() throws Exception {
+        pendingUser();
+        firebaseProviders("google.com");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass");
+
+        assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
+        var order = inOrder(firebaseAuth, userRepository);
+        order.verify(firebaseAuth).updateUser(argThat((UserRecord.UpdateRequest r) ->
+                "uid-1".equals(requested(r, "localId")) && "s3cret-pass".equals(requested(r, "password"))));
+        order.verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    void completeProfileCommitsNothingWhenFirebaseRefusesThePassword() throws Exception {
+        User existing = pendingUser();
+        firebaseProviders("google.com");
+        when(firebaseAuth.updateUser(any(UserRecord.UpdateRequest.class))).thenThrow(
+                new FirebaseAuthException(new FirebaseException(ErrorCode.UNAVAILABLE, "down", null)));
+
+        assertThrows(FirebaseAuthException.class,
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+
+        verify(userRepository, never()).save(any(User.class));
+        assertEquals(UserStatus.PENDING_PROFILE, existing.getStatusEnum());
+        assertNull(existing.getProfileCompletedAt());
+    }
+
+    @Test
+    void completeProfileNeverOverwritesAnExistingPassword() throws Exception {
+        pendingUser();
+        firebaseProviders("google.com", "password");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass");
+
+        assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
+        verify(firebaseAuth, never()).updateUser(any());
+    }
+
+    /** The security boundary: only an unfinished sign-up can get a first password here. */
+    @Test
+    void completedProfileNeverGetsAPassword() throws Exception {
+        User existing = completedAlice(null);
+        when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
+
+        assertThrows(ProfileAlreadyCompletedException.class,
+            () -> service.completeProfile("uid-1", "Bob", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+        // The idempotent retry (same payload) answers 200 and must not set one either.
+        assertSame(existing, service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+
+        verifyNoInteractions(firebaseAuth);
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    /** An ACTIVE account without profileCompletedAt (legacy / admin-made) finished sign-up too. */
+    @Test
+    void activeAccountWithoutCompletedAtNeverGetsAPassword() throws Exception {
+        User existing = new User("uid-1", "a@b.com", null, "user");
+        existing.setStatusEnum(UserStatus.ACTIVE);
+        when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
+
+        assertThrows(ProfileAlreadyCompletedException.class,
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+
+        verifyNoInteractions(firebaseAuth);
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void underAgeNeverGetsAPassword() throws Exception {
+        pendingUser();
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThrows(AgeIneligibleException.class,
+            () -> service.completeProfile("uid-1", "Tot", LocalDate.of(2020, 1, 1), null, "s3cret-pass"));
+
+        verify(firebaseAuth, never()).getUser(any());
+        verify(firebaseAuth).updateUser(argThat((UserRecord.UpdateRequest r) -> requested(r, "password") == null));
     }
 }

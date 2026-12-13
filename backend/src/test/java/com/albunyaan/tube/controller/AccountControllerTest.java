@@ -15,7 +15,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.google.cloud.Timestamp;
+import com.google.firebase.ErrorCode;
+import com.google.firebase.FirebaseException;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -171,7 +175,7 @@ class AccountControllerTest {
     @Test
     void postProfileHappyPath() throws Exception {
         User saved = activeUser();
-        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Test User"), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Test User"), any(LocalDate.class), any(String.class), isNull()))
                 .thenReturn(saved);
 
         CompleteProfileRequest req = new CompleteProfileRequest();
@@ -192,7 +196,7 @@ class AccountControllerTest {
     /** Both apps put this 400 on the name field by its "displayName: " prefix. */
     @Test
     void postProfileServerRefusedDisplayNameNamesTheField() throws Exception {
-        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class), isNull()))
                 .thenThrow(new com.albunyaan.tube.service.ProfileValidationException(
                         "displayName", "URLs not allowed in display name"));
 
@@ -213,7 +217,7 @@ class AccountControllerTest {
 
     @Test
     void postProfileUnder13Returns422() throws Exception {
-        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class), isNull()))
                 .thenThrow(new AgeIneligibleException(TEST_UID, 10));
 
         CompleteProfileRequest req = new CompleteProfileRequest();
@@ -232,7 +236,7 @@ class AccountControllerTest {
 
     @Test
     void postProfileAlreadyCompletedReturns409() throws Exception {
-        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class), isNull()))
                 .thenThrow(new ProfileAlreadyCompletedException(TEST_UID));
 
         CompleteProfileRequest req = new CompleteProfileRequest();
@@ -267,7 +271,7 @@ class AccountControllerTest {
     /** No phone, or a blank one, reaches the service as null -- never a 400. */
     @Test
     void postProfileWithoutPhoneNumberSucceeds() throws Exception {
-        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Test User"), any(LocalDate.class), eq(null)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Test User"), any(LocalDate.class), eq(null), isNull()))
                 .thenReturn(activeUser());
 
         for (String body : java.util.List.of(
@@ -281,7 +285,7 @@ class AccountControllerTest {
                     .andExpect(jsonPath("$.uid").value(TEST_UID));
         }
         verify(accountProfileService, org.mockito.Mockito.times(3))
-                .completeProfile(eq(TEST_UID), eq("Test User"), eq(LocalDate.of(2000, 1, 1)), eq(null));
+                .completeProfile(eq(TEST_UID), eq("Test User"), eq(LocalDate.of(2000, 1, 1)), eq(null), isNull());
     }
 
     /** Optional is not unvalidated: a phone that IS given must still be E.164. */
@@ -291,7 +295,66 @@ class AccountControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Test User\",\"dateOfBirth\":\"2000-01-01\",\"phoneNumber\":\"0612345678\"}"))
                 .andExpect(status().isBadRequest());
-        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any());
+        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any(), any());
+    }
+
+    // ── Optional first password (no recent-login window) ────────────────────
+
+    private static String profileBodyWithPassword(String password) {
+        return "{\"displayName\":\"Test User\",\"dateOfBirth\":\"2000-01-01\",\"password\":\"" + password + "\"}";
+    }
+
+    @Test
+    void postProfilePassesThePasswordToTheService() throws Exception {
+        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Test User"), any(LocalDate.class), isNull(),
+                eq("s3cret-pass"))).thenReturn(activeUser());
+
+        String response = mockMvc.perform(post("/api/account/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBodyWithPassword("s3cret-pass")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(response.contains("s3cret-pass"));
+    }
+
+    /** Length 8..4096 (the apps' MIN_PASSWORD_LENGTH is 8); refused before any side effect. */
+    @Test
+    void postProfileRefusesAPasswordOutsideTheLengthBounds() throws Exception {
+        for (String bad : java.util.List.of("", "1234567", "x".repeat(4097))) {
+            mockMvc.perform(post("/api/account/profile")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(profileBodyWithPassword(bad)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid_password"));
+        }
+        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(firebaseAuth);
+    }
+
+    @Test
+    void postProfileMapsAFirebaseWeakPasswordRefusalTo400() throws Exception {
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(), any()))
+                .thenThrow(new FirebaseAuthException(new FirebaseException(ErrorCode.INVALID_ARGUMENT, "WEAK_PASSWORD", null)));
+
+        mockMvc.perform(post("/api/account/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBodyWithPassword("s3cret-pass")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_password"));
+    }
+
+    @Test
+    void postProfileAnswers500WhenFirebaseCannotSetThePassword() throws Exception {
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(), any()))
+                .thenThrow(new FirebaseAuthException(new FirebaseException(ErrorCode.UNAVAILABLE, "down", null)));
+
+        String response = mockMvc.perform(post("/api/account/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBodyWithPassword("s3cret-pass")))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("PASSWORD_SET_FAILED"))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(response.contains("s3cret-pass"));
     }
 
     /** PUT: "" or whitespace reaches the service as-is (it means "remove"); omitted/null = no change. */
@@ -426,7 +489,7 @@ class AccountControllerTest {
 
     @Test
     void postProfileAgeIneligibleAbortedReturns500() throws Exception {
-        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), any(), any(LocalDate.class), any(String.class), isNull()))
                 .thenThrow(new AgeIneligibleAbortedException(TEST_UID,
                         new RuntimeException("revoke failed")));
 
@@ -496,7 +559,7 @@ class AccountControllerTest {
     void postProfile_succeedsWhenTokenClaimStaleButFirebaseRecordVerified() throws Exception {
         signInUnverified(TEST_UID);
         firebaseRecordVerified(true);
-        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Alice"), any(LocalDate.class), any(String.class)))
+        when(accountProfileService.completeProfile(eq(TEST_UID), eq("Alice"), any(LocalDate.class), any(String.class), isNull()))
                 .thenReturn(activeUser());
 
         postAliceProfile().andExpect(status().isOk());
@@ -510,7 +573,7 @@ class AccountControllerTest {
         postAliceProfile()
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
-        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any());
+        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -522,7 +585,7 @@ class AccountControllerTest {
         postAliceProfile()
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
-        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any());
+        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -533,7 +596,7 @@ class AccountControllerTest {
         postAliceProfile()
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
-        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any());
+        verify(accountProfileService, never()).completeProfile(any(), any(), any(), any(), any());
     }
 
     // ── DELETE /api/account/me — self-serve account deletion ────────────────

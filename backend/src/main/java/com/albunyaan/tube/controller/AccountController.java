@@ -111,6 +111,12 @@ public class AccountController {
             @Valid @RequestBody CompleteProfileRequest req)
             throws ExecutionException, InterruptedException, TimeoutException {
         if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        // Mirrors the apps' MIN_PASSWORD_LENGTH = 8; checked before anything else runs.
+        String password = req.getPassword();
+        if (password != null && (password.length() < 8 || password.length() > 4096)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("code", "invalid_password", "message", "Password must be 8 to 4096 characters"));
+        }
         // Reviewer-flagged: client-only email gate is bypassed via curl. The
         // EmailVerificationFragment is a UX-layer enforcement; the backend
         // is the source of truth.
@@ -120,8 +126,20 @@ public class AccountController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("code", "EMAIL_NOT_VERIFIED", "message", "Verify your email first"));
         }
-        var saved = accountProfileService.completeProfile(
-                principal.getUid(), req.getDisplayName(), req.getDateOfBirth(), req.getPhoneNumber());
+        User saved;
+        try {
+            saved = accountProfileService.completeProfile(
+                    principal.getUid(), req.getDisplayName(), req.getDateOfBirth(), req.getPhoneNumber(), password);
+        } catch (FirebaseAuthException e) {
+            // Only the first-password step calls Firebase Auth here; nothing was committed.
+            logger.error("complete-profile password set failed uid={}: {}", principal.getUid(), e.getErrorCode());
+            if (e.getErrorCode() == ErrorCode.INVALID_ARGUMENT) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("code", "invalid_password", "message", "That password was not accepted"));
+            }
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("code", "PASSWORD_SET_FAILED", "message", "Could not set the password. Please try again."));
+        }
         return ResponseEntity.ok(AccountMeResponse.from(saved));
     }
 
