@@ -1,7 +1,9 @@
 package com.albunyaan.tube.ui.bootstrap
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AccountState
 import com.albunyaan.tube.auth.AccountStatus
@@ -41,6 +43,7 @@ class ProfileBootstrapViewModelTest {
     private lateinit var googleAccount: GoogleAccount
     private lateinit var ctx: Context
     private lateinit var viewModel: ProfileBootstrapViewModel
+    private val savedState = SavedStateHandle()
 
     @Before
     fun setUp() {
@@ -54,7 +57,7 @@ class ProfileBootstrapViewModelTest {
         firebaseAuth = mock()
         ctx = ApplicationProvider.getApplicationContext()
         googleAccount = mock()
-        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx)
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
     }
 
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -419,6 +422,7 @@ class ProfileBootstrapViewModelTest {
     private fun googleUserSignedInLongAgo(): FirebaseUser {
         val google = mock<UserInfo> { on { providerId } doReturn "google.com" }
         val user = mock<FirebaseUser> {
+            on { uid } doReturn "uid-1"
             on { providerData } doReturn listOf(google)
             on { updatePassword(any()) } doReturn Tasks.forException(tooOld()) doReturn Tasks.forResult(null)
         }
@@ -453,7 +457,7 @@ class ProfileBootstrapViewModelTest {
         verify(firebaseAuth, never()).signInWithCredential(any()) // the session's user stays; never replaced
     }
 
-    @Test fun `a refused Google re-confirmation surfaces PASSWORD_SET_FAILED`() = runTest(dispatcher) {
+    @Test fun `a silent token Firebase refuses opens the chooser, and a refusal there ends with PASSWORD_SET_FAILED`() = runTest(dispatcher) {
         val user = googleUserSignedInLongAgo()
         googleAccount.stub { onBlocking { silentIdToken() } doReturn "other-account-token" }
         whenever(user.reauthenticate(any())).thenReturn(Tasks.forException(IllegalStateException("user mismatch")))
@@ -461,11 +465,78 @@ class ProfileBootstrapViewModelTest {
 
         viewModel.submit()
         advanceUntilIdle()
+        assertEquals("a wrong silent account must not block the chooser", BootstrapNav.ConfirmGoogle, viewModel.nav.value)
+        assertNull(viewModel.ui.value.error)
 
-        verify(user).reauthenticate(any()) // the same user is re-confirmed; Firebase refuses another account
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed("still-another-account-token")
+        advanceUntilIdle()
+        verify(user, times(2)).reauthenticate(any()) // the same user is re-confirmed; Firebase refuses another account
         assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
         assertTrue(viewModel.ui.value.profileSaved)
         assertNotEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a different Firebase user by the time the chooser returns gets no password`() = runTest(dispatcher) {
+        googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        val someoneElse = mock<FirebaseUser> {
+            on { uid } doReturn "uid-2"
+            on { reauthenticate(any()) } doReturn Tasks.forResult(null)
+            on { updatePassword(any()) } doReturn Tasks.forResult(null)
+        }
+        whenever(firebaseAuth.currentUser).thenReturn(someoneElse)
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed("uid-2-token")
+        advanceUntilIdle()
+
+        verify(someoneElse, never()).reauthenticate(any())
+        verify(someoneElse, never()).updatePassword(any())
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+    }
+
+    @Test fun `the retry sets the password that was submitted, not one typed during the re-confirmation`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn "google-id-token" }
+        val reauth = TaskCompletionSource<Void>()
+        whenever(user.reauthenticate(any())).thenReturn(reauth.task)
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        viewModel.onPasswordChanged("typed-meanwhile")
+        reauth.setResult(null)
+        advanceUntilIdle()
+
+        verify(user, times(2)).updatePassword("longenough1")
+        verify(user, never()).updatePassword("typed-meanwhile")
+    }
+
+    @Test fun `process death during the chooser keeps the saved profile and never sets an empty password`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapNav.ConfirmGoogle, viewModel.nav.value)
+
+        // The process dies while Google's chooser is up; the restored screen gets a fresh ViewModel.
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
+        viewModel.onGoogleConfirmed("google-id-token")
+        advanceUntilIdle()
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error) // asks to try again
+        verify(user, times(1)).updatePassword(any()) // only the first, refused attempt
+
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull()) // not re-sent: the backend would 409 a changed one
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
     @Test fun `without a silent token the user confirms Google, then the password is set`() = runTest(dispatcher) {

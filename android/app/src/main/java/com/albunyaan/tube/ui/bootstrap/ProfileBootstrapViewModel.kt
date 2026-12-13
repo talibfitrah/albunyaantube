@@ -1,6 +1,7 @@
 package com.albunyaan.tube.ui.bootstrap
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.albunyaan.tube.auth.AccountRepository
@@ -60,6 +61,7 @@ class ProfileBootstrapViewModel @Inject constructor(
     private val firebaseAuth: FirebaseAuth,
     private val googleAccount: GoogleAccount,
     @ApplicationContext private val appContext: Context,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
     data class UiState(
@@ -93,7 +95,8 @@ class ProfileBootstrapViewModel @Inject constructor(
         val left: Set<BootstrapField> = emptySet(),
     )
 
-    private val _ui = MutableStateFlow(UiState())
+    // profileSaved outlives process death (Google's chooser can outlast the app): a re-sent profile that differs gets a 409.
+    private val _ui = MutableStateFlow(UiState(profileSaved = savedState[KEY_PROFILE_SAVED] ?: false))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val _nav = MutableStateFlow<BootstrapNav>(BootstrapNav.Idle)
@@ -241,7 +244,10 @@ class ProfileBootstrapViewModel @Inject constructor(
             if (!s.profileSaved) {
                 val profileResult = accountRepository.completeProfile(name, dob, phoneE164)
                 profileResult.fold(
-                    onSuccess = { _ui.update { it.copy(profileSaved = true) } },
+                    onSuccess = {
+                        savedState[KEY_PROFILE_SAVED] = true
+                        _ui.update { it.copy(profileSaved = true) }
+                    },
                     onFailure = { e ->
                         _ui.update { it.copy(isLoading = false) }
                         if (e is AgeIneligibleError) {
@@ -263,15 +269,17 @@ class ProfileBootstrapViewModel @Inject constructor(
                     // user has to sign in again to attach a password.
                     return@launch passwordSetFailed()
                 }
+                passwordStep = user.uid to s.password  // the validated password, whatever is typed later
                 try {
-                    user.updatePassword(_ui.value.password).await()
+                    user.updatePassword(s.password).await()
                 } catch (e: FirebaseAuthRecentLoginRequiredException) {
                     // Firebase sets a password only within ~5 minutes of the sign-in; filling this form can take
                     // longer. A Google user re-confirms the same account (silently when Google can), then retry once.
                     if (user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }) return@launch passwordSetFailed()
+                    // No silent token, or one Firebase refuses (another Google account on this device): Google's chooser.
                     val idToken = googleAccount.silentIdToken()
-                        ?: return@launch run { _nav.value = BootstrapNav.ConfirmGoogle }  // still loading meanwhile
-                    return@launch setPasswordAfterReconfirming(user, idToken)
+                    if (idToken == null || !reconfirm(idToken)) return@launch run { _nav.value = BootstrapNav.ConfirmGoogle }  // still loading meanwhile
+                    return@launch setPassword()
                 } catch (e: Exception) {
                     // Profile is saved, password attach failed. Stay on
                     // screen so the user can retry password without
@@ -286,21 +294,38 @@ class ProfileBootstrapViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The uid and password the password step started with. Memory only, never saved state: a screen restored after
+     * process death has none, so it asks the user to try again instead of setting an empty password.
+     */
+    private var passwordStep: Pair<String, String>? = null
+
     /** The user's own Google confirmation ([BootstrapNav.ConfirmGoogle]): its id token, or null when cancelled or failed. */
     fun onGoogleConfirmed(idToken: String?) {
-        val user = firebaseAuth.currentUser
-        if (idToken == null || user == null) return passwordSetFailed()
-        viewModelScope.launch { setPasswordAfterReconfirming(user, idToken) }
+        if (idToken == null) return passwordSetFailed()
+        viewModelScope.launch { if (reconfirm(idToken)) setPassword() else passwordSetFailed() }
     }
 
+    /** The password step's user, while it is still the one signed in. */
+    private fun stepUser(): FirebaseUser? = firebaseAuth.currentUser?.takeIf { it.uid == passwordStep?.first }
+
     /**
-     * Re-authenticates the signed-in [user] with [idToken], then sets the password. Never a new sign-in: Firebase refuses
-     * a different Google account here, so the session can't change hands, and that refusal is a failure.
+     * Re-authenticates the step's user with [idToken]. Never a new sign-in: Firebase refuses a different Google account
+     * here, so the session can't change hands; that refusal is false.
      */
-    private suspend fun setPasswordAfterReconfirming(user: FirebaseUser, idToken: String) {
+    private suspend fun reconfirm(idToken: String): Boolean = try {
+        val user = stepUser()
+        user != null && run { user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await(); true }
+    } catch (e: Exception) {
+        false
+    }
+
+    private suspend fun setPassword() {
+        val password = passwordStep?.second
+        val user = stepUser()
+        if (password == null || user == null) return passwordSetFailed()
         try {
-            user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await()
-            user.updatePassword(_ui.value.password).await()
+            user.updatePassword(password).await()
         } catch (e: Exception) {
             return passwordSetFailed()
         }
@@ -314,6 +339,7 @@ class ProfileBootstrapViewModel @Inject constructor(
 
     companion object {
         const val MIN_PASSWORD_LENGTH = 8
+        private const val KEY_PROFILE_SAVED = "profile_saved"
 
         /** Typed fields whose own error stays off the field while the user is still in it. */
         private val LEAVE_FIRST = setOf(BootstrapField.PHONE, BootstrapField.PASSWORD, BootstrapField.CONFIRM)
