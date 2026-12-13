@@ -1,0 +1,26 @@
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPlayerViewModel.kt
+  s_38b4d722a47913::t_d9456a514409ea 181-183
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPageViewHolder.kt
+  s_38b4d722a47913::t_d9456a514409ea 104,110-112
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPlayerFragment.kt
+  s_38b4d722a47913::t_d9456a514409ea 642-645,647-651
+android/app/src/test/java/com/albunyaan/tube/ui/shorts/ShortsPageDpadTest.kt
+  s_38b4d722a47913::t_8d13603d0f0271 40,64,76-89
+  s_38b4d722a47913::t_f0b3602f2c78eb 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14fbda6c9ba238da8fe9f4092ec666216e30de72",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
