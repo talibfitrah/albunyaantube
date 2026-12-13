@@ -260,4 +260,19 @@ class DpadFocusTest {
             override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) = Unit
         }
     }
+
+    @Test
+    fun aRepeatedItemFocusesTheSameOccurrenceAfterTheListShifts() {
+        val after = pickThenBack(before = listOf("a", "b", "a"), picked = 2, after = listOf("x", "a", "b", "a"))
+        assertEquals(3, after.focusedRow())
+    }
+
+    @Test
+    fun aTargetNotInAListThatStoppedGrowingIsDropped() {
+        val (_, rebuilt) = rebornOnPageOne() // "d" is not on page one
+        rebuilt.requestLayout() // a layout without new rows: the list is done growing
+        shadowOf(Looper.getMainLooper()).idle()
+        pageTwo(rebuilt) // much later, e.g. the user scrolls to load more
+        assertEquals(null, rebuilt.focusedRow())
+    }
 }

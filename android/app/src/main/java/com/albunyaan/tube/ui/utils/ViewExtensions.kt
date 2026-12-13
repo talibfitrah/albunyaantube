@@ -149,25 +149,29 @@ private fun View.contains(view: View?): Boolean = generateSequence<Any>(view) { 
  * item id ([idAt]: null for a row with no item, e.g. the footer), so a list that changed meanwhile still finds it.
  */
 class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
-    /** The picked item and its row: the row tells apart repeats of one item (a playlist may hold a video twice). */
+    /** The picked item and which occurrence of it: a playlist may hold a video twice. */
     private var left: Pair<String, Int>? = null
     private var pending: Pair<String, Int>? = null
+    /** Rows the list had when the target was last looked for and not found. */
+    private var rowsSeen = 0
 
     /** From onStop. */
     fun remember(list: RecyclerView?) {
-        left = list?.focusedChild?.let { list.getChildAdapterPosition(it) }?.let { row -> idAt(row)?.let { it to row } }
+        val row = list?.focusedChild?.let { list.getChildAdapterPosition(it) } ?: return run { left = null }
+        left = idAt(row)?.let { id -> id to (0 until row).count { idAt(it) == id } }
     }
 
     /** From onSaveInstanceState: Android may kill the app in the background, and the fragment comes back new. */
     fun save(state: Bundle) {
         state.putString(KEY, left?.first)
-        state.putInt(KEY_ROW, left?.second ?: 0)
+        state.putInt(KEY_NTH, left?.second ?: 0)
     }
 
     /** From onViewCreated. Only a rebuilt view restores; after Home and back the view kept its own focus. */
     fun viewCreated(savedState: Bundle?) {
-        pending = left ?: savedState?.getString(KEY)?.let { it to savedState.getInt(KEY_ROW) }
+        pending = left ?: savedState?.getString(KEY)?.let { it to savedState.getInt(KEY_NTH) }
         left = null
+        rowsSeen = 0
     }
 
     /** The user scrolling the list ends the wait: focus is theirs by then. */
@@ -178,8 +182,10 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
     }
 
     /**
-     * Once [list] holds its rows again. After process death they load later, page by page: until the item is there it
-     * waits for the list's next layout, unless the user scrolls first. An item no longer in the list focuses nothing.
+     * Once [list] holds its rows again. After process death they come back page by page: while the list is hidden,
+     * empty or still growing it waits for its next layout; once it stops growing without the item, it gives up.
+     * ponytail: only pages that load on their own count (a cache, autofill); a target deeper than the user has to
+     * scroll to focuses nothing. Driving pagination to reach it is the upgrade if that matters.
      */
     fun restore(list: RecyclerView) {
         val target = pending ?: return
@@ -189,12 +195,18 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
         list.doOnLayout {
             if (pending !== target) return@doOnLayout
             if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout run { pending = null }
-            val (id, row) = target
+            val (id, nth) = target
+            val rows = list.adapter?.itemCount ?: 0
             // ponytail: linear scan of the loaded rows; fine for paged lists of hundreds.
-            val position = row.takeIf { idAt(it) == id }
-                ?: (0 until (list.adapter?.itemCount ?: 0)).firstOrNull { idAt(it) == id }
-            // Hidden, or not loaded yet. Posted: inside a layout callback the list still reads as layout-requested.
-            if (!list.isVisible || position == null) return@doOnLayout list.doOnNextLayout { list.post { restore(list) } }
+            val position = (0 until rows).filter { idAt(it) == id }.getOrNull(nth)
+            if (position == null) {
+                if (list.isVisible && idAt(0) != null) { // rows are showing: give up unless more came since last look
+                    if (rows <= rowsSeen) return@doOnLayout run { pending = null }
+                    rowsSeen = rows
+                }
+                // Posted: inside a layout callback the list still reads as layout-requested.
+                return@doOnLayout list.doOnNextLayout { list.post { restore(list) } }
+            }
             pending = null
             if (!focusRow(position)) {
                 list.scrollToPosition(position)
@@ -205,6 +217,6 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
 
     private companion object {
         const val KEY = "dpad_return_item"
-        const val KEY_ROW = "dpad_return_row"
+        const val KEY_NTH = "dpad_return_nth"
     }
 }
