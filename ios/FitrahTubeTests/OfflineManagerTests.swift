@@ -168,7 +168,9 @@ struct OfflineManagerTests {
     /// is what `makeModelContainer` falls back to, and the thumbnail sweep must tell the two apart).
     private func makeRig(_ outcome: RecordingResolver.Outcome = .hls, relaunching previous: Rig? = nil, persistent: Bool = false,
                          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
-                         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true }) -> Rig {
+                         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
+                         join: @escaping @Sendable (URL, URL, URL) async throws -> Void
+                            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) }) -> Rig {
         // Round 1 / M1: a SPACE in the base, as production's `Library/Application Support` has —
         // every path lookup a fix-up missed shows here, not only on a device.
         let base = previous?.base ?? FileManager.default.temporaryDirectory
@@ -217,7 +219,7 @@ struct OfflineManagerTests {
             },
             downloadsEnabled: { await flags.downloadsEnabled() },
             refusesOwner: { flags.refusedOwners.contains($0) },
-            thumbnail: thumbnail, askIsShort: askIsShort)
+            thumbnail: thumbnail, askIsShort: askIsShort, join: join)
         return Rig(manager: manager, store: store, container: container, engine: engine,
                    resolver: resolver, flags: flags, base: base)
     }
@@ -445,7 +447,7 @@ struct OfflineManagerTests {
         #expect(rig.resolver.calls == [.init(videoId: Self.lectureVideoId, kind: .prefetch, purpose: .prefetch,
                                              forceRefresh: false)])
         #expect(rig.engine.starts.map(\.url.absoluteString) == ["https://r1/a140"])
-        #expect(rig.persisted(id: id)?.totalBytes == 4_000, "the save's whole size, from the answer")
+        #expect(rig.persisted(id: id)?.totalBytes == 4_500, "the save's whole size, from the answer")
 
         try Data(count: 10).write(to: rig.directory.appending(path: "\(id).tmp"))
         await rig.manager.handle(.finished(id: id))
@@ -565,11 +567,11 @@ struct OfflineManagerTests {
     /// A Retry whose video half is already whole joins from disk: no resume, so no 403 from a link hours dead and no
     /// re-download. (These halves cannot join, so it fails again: what matters is that it joined, offline.)
     @Test func aRetryWithBothHalvesWholeJoinsWithoutTheNetwork() async throws {
-        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let rig = makeRig(.hls, join: { _, _, _ in throw CocoaError(.fileWriteOutOfSpace) }); defer { rig.cleanUp() }
         let id = await save(rig, audioOnly: false)
-        #expect(rig.persisted(id: id)?.totalBytes == 4_000)
-        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).m4a"))
-        try Data(count: 3_990).write(to: rig.directory.appending(path: "\(id).tmp"))
+        #expect(rig.persisted(id: id)?.totalBytes == 4_500)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
         await rig.manager.handle(.finished(id: id))
         #expect(rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue)
 
@@ -580,6 +582,140 @@ struct OfflineManagerTests {
         let row = try #require(rig.persisted(id: id))
         #expect(row.status == OfflineStatus.failed.rawValue, "joined again: \(row.status)")
         #expect(row.resumeData == Data("RD".utf8))
+    }
+
+    /// Killed mid-join with both halves whole (sizes the answer's own): the relaunch joins from disk, with no resume
+    /// and no resolve at all.
+    @Test func aRelaunchWithBothHalvesWholeJoinsFromDisk() async throws {
+        let fixture = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
+        let joinFixture: @Sendable (URL, URL, URL) async throws -> Void = { _, _, output in
+            try FileManager.default.copyItem(at: fixture, to: output)
+        }
+        let first = makeRig(.hls, join: joinFixture); defer { first.cleanUp() }
+        let id = await save(first, audioOnly: false)
+        try Data(count: 500).write(to: first.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: first.directory.appending(path: "\(id).tmp"))
+
+        let relaunched = makeRig(.hls, relaunching: first, join: joinFixture)
+        await relaunched.manager.reattach()
+        #expect(relaunched.engine.resumes.isEmpty)
+        #expect(relaunched.engine.starts.isEmpty)
+        #expect(relaunched.resolver.calls.isEmpty)
+        #expect(relaunched.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: relaunched.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+    }
+
+    /// Out of background time (or suspended), the export stops: the row waits, running with both halves and no error,
+    /// and the next finish joins it.
+    @Test func anInterruptedJoinWaitsAndJoinsAgain() async throws {
+        let calls = Counter()
+        let rig = makeRig(.hls, join: { video, audio, output in
+            if calls.next() == 1 { throw AVError(.operationInterrupted) }
+            try await OfflineManager.combine(video: video, audio: audio, into: output)
+        }); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        await rig.manager.handle(.finished(id: id))
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.running.rawValue)
+        #expect(row.errorCode == nil)
+        var names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.sorted() == ["\(id).m4a", "\(id).tmp"])
+
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+    }
+
+    /// A half the join cannot read fails it on every Retry: both halves and the token go, so the Retry walks anew.
+    @Test func anUnreadableHalfDropsBothHalvesForAFreshWalk() async throws {
+        let rig = makeRig(.hls, join: { _, _, _ in throw CocoaError(.fileReadCorruptFile) }); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.failed.rawValue)
+        #expect(row.resumeData == nil)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files: \(names)")
+    }
+
+    /// Cancel during the join: the row is cancelled and nothing of it is left on disk.
+    @Test func aCancelDuringTheJoinLeavesNoFiles() async throws {
+        let hold = JoinHold()
+        let rig = makeRig(.hls, join: hold.join); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        async let joined: Void = rig.manager.handle(.finished(id: id))
+        await waitUntil { hold.entered == 1 }
+        await rig.manager.cancel(id)
+        hold.held = false
+        await joined
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.cancelled.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files: \(names)")
+    }
+
+    /// Delete during the join: the row and every file go, the join's output included.
+    @Test func aDeleteDuringTheJoinLeavesNoFiles() async throws {
+        let hold = JoinHold()
+        let rig = makeRig(.hls, join: hold.join); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        async let joined: Void = rig.manager.handle(.finished(id: id))
+        await waitUntil { hold.entered == 1 }
+        await rig.manager.delete(id)
+        hold.held = false
+        await joined
+        #expect(rig.persisted(id: id) == nil)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.isEmpty, "files: \(names)")
+    }
+
+    /// Pause and Resume during the join: one join, one completion, and the resumed walk's own finish changes nothing.
+    @Test func aPauseAndResumeDuringTheJoinCompleteOnce() async throws {
+        let hold = JoinHold()
+        let rig = makeRig(.hls, join: hold.join); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        async let joined: Void = rig.manager.handle(.finished(id: id))
+        await waitUntil { hold.entered == 1 }
+        await rig.manager.pause(id)
+        await rig.manager.resume(id)
+        await rig.manager.handle(.finished(id: id))                     // the resumed walk's 416, during the join
+        hold.held = false
+        await joined
+        await rig.manager.handle(.finished(id: id))                     // and once more after it
+        #expect(hold.entered == 1, "joined \(hold.entered) times")
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+        #expect(try await AVURLAsset(url: rig.directory.appending(path: "\(id).mp4")).load(.isPlayable))
+    }
+
+    /// Killed between a join's completion and the removal of its halves: the next launch removes them.
+    @Test func aRelaunchRemovesHalvesLeftBehindASavedVideo() async throws {
+        let first = makeRig(.hls); defer { first.cleanUp() }
+        let id = await save(first, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: first.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: first.directory.appending(path: "\(id).m4a"))
+        await first.manager.handle(.finished(id: id))
+        #expect(first.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        for name in ["\(id).tmp", "\(id).m4a", "\(id).join.mp4"] {
+            try Data(count: 1).write(to: first.directory.appending(path: name))
+        }
+
+        let relaunched = makeRig(.hls, relaunching: first)
+        await relaunched.manager.reattach()
+        let names = try FileManager.default.contentsOfDirectory(atPath: relaunched.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
     }
 
     /// The video walk's 403 sends the row back through a fresh resolve; the bar keeps the whole audio half meanwhile.
@@ -3767,4 +3903,28 @@ struct OfflineManagerTests {
         #expect(isPlayable)
         #expect(duration.seconds > 0)
     }
+}
+
+/// A join that waits until released, counting how many began.
+nonisolated private final class JoinHold: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _held = true
+    private var _entered = 0
+    var held: Bool {
+        get { lock.withLock { _held } }
+        set { lock.withLock { _held = newValue } }
+    }
+    var entered: Int { lock.withLock { _entered } }
+
+    func join(_ video: URL, _ audio: URL, _ output: URL) async throws {
+        lock.withLock { _entered += 1 }
+        await FakeOfflineEngine.hold(while: { self.held }, what: "the join")
+        try await OfflineManager.combine(video: video, audio: audio, into: output)
+    }
+}
+
+nonisolated private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }

@@ -166,8 +166,9 @@ actor OfflineManager: OfflineSaving {
     /// Video saves joining now, and whether each join is still wanted (`forget` says no: a cancel, delete or failure).
     /// One join per row at a time: a `.finished` arriving during one is the same halves again (a pause and resume, a
     /// relaunch's race) and is dropped, so the output name `<id>.join.mp4` is only ever this join's.
-    /// ponytail: a Cancel then Retry that walks both halves again inside one join would drop that walk's finish; a
-    /// join takes seconds and two walks minutes. Key the joins by attempt if that ever shows.
+    /// ponytail: a Cancel then Retry that walks both halves again inside one join would drop that walk's finish, and
+    /// with it the serial queue's claim stays held: every save waits until the next launch. A join takes seconds and
+    /// two walks minutes. Key the joins by attempt if that ever shows.
     private var joining: [String: Bool] = [:]
     private var lastProgressPersist: [String: Date] = [:]
     /// CF-A-59: whether a save for this owner must be refused — an account being deleted
@@ -181,6 +182,8 @@ actor OfflineManager: OfflineSaving {
     /// screen offline. Production's detector answers a known id from its cache, so only an unknown one reaches YouTube.
     /// Returns whether the video's kind is now known (false offline, on a timeout).
     private let askIsShort: @Sendable (String) async -> Bool
+    /// A video save's two halves into one mp4 (`combine`); a seam for the tests' held and failing joins.
+    private let join: @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
     /// The saved videos are asked about once per process: `reattach` re-runs (two launch callers, RootView's `.task`
     /// again after iPad AVKit fullscreen). A pass that left any of them unknown (an offline launch) does not count, so
     /// the next one (`askSavedKinds`, also run when the device comes back online) asks again.
@@ -204,7 +207,9 @@ actor OfflineManager: OfflineSaving {
          downloadsEnabled: @escaping @Sendable () async -> Bool = { true },
          refusesOwner: @escaping @MainActor @Sendable (String) -> Bool = { _ in false },
          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
-         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true }) {
+         askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
+         join: @escaping @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
+            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) }) {
         self.store = store
         self.engine = engine
         self.resolver = resolver
@@ -217,6 +222,7 @@ actor OfflineManager: OfflineSaving {
         self.refusesOwner = refusesOwner
         self.thumbnail = thumbnail
         self.askIsShort = askIsShort
+        self.join = join
         self.baseDirectory = baseDirectory
         directory = OfflineStorage.directoryURL(base: baseDirectory)
         Task { [engine] in
@@ -463,6 +469,12 @@ actor OfflineManager: OfflineSaving {
                 }
             }
         }
+        // A kill between a join's completion and the removal of its halves leaves them behind a Saved video.
+        for row in rows where row.status == .completed && !row.audioOnly {
+            for name in ["\(row.id).tmp", "\(row.id).join.mp4", OfflineStorage.fileName(itemId: row.id, kind: .m4a)] {
+                try? FileManager.default.removeItem(at: directory.appending(path: name))
+            }
+        }
         // Stage 6 I-S3: a Saved row's picture that finished loading after its row went (a delete, the account wipe;
         // `RemoteImage.backfill`) left a copy no teardown will ever name. Swept against a fresh read of the rows: this
         // also runs mid-session (the root `.task` re-runs when iPad AVKit fullscreen ends, stage 7 D1).
@@ -649,7 +661,7 @@ actor OfflineManager: OfflineSaving {
             let destination = directory.appending(path: name)
             // A failed join or completion keeps both halves and the video walk's token, so a Retry finishes the walk
             // (on disk, or the 416) and joins again with no download: on a near-full phone it is the join's space that
-            // is short, not the walks'. A join that fails for good (a broken half) fails on every Retry; Delete clears it.
+            // is short, not the walks'. A half that cannot be read is the exception (`unreadable`, below).
             let keep = row.audioOnly ? nil : row.resumeData
             do {
                 try? FileManager.default.removeItem(at: destination)
@@ -658,7 +670,10 @@ actor OfflineManager: OfflineSaving {
                 } else {
                     let output = directory.appending(path: "\(id).join.mp4")
                     try? FileManager.default.removeItem(at: output)
-                    do { try await Self.combine(video: tmp, audio: part, into: output) } catch {
+                    // Out of background time, the export is stopped rather than suspended mid-file.
+                    let combining = Task { [join] in try await join(tmp, part, output) }
+                    if let background { await MainActor.run { background.expiring = { combining.cancel() } } }
+                    do { try await combining.value } catch {
                         try? FileManager.default.removeItem(at: output)
                         throw error
                     }
@@ -672,6 +687,23 @@ actor OfflineManager: OfflineSaving {
                 }
             } catch {
                 guard row.audioOnly || joining[id] == true else { return }
+                if !row.audioOnly, Self.interrupted(error) {
+                    // Nothing is wrong with the halves: the app ran out of background time or was suspended. The
+                    // row stays running and claimed, and the finish comes again shortly (a wake, a foreground);
+                    // killed first, the relaunch joins it from disk (`begin`). Its 5 s are suspended time too.
+                    Task { [weak self] in
+                        try? await Task.sleep(for: .seconds(5))
+                        await self?.handle(.finished(id: id))
+                    }
+                    return
+                }
+                if !row.audioOnly, Self.unreadable(error) {
+                    // A half that cannot be read joins on no Retry: both go, with the token, so the Retry walks anew.
+                    try? FileManager.default.removeItem(at: tmp)
+                    try? FileManager.default.removeItem(at: part)
+                    await fail(id, .unknown)
+                    return
+                }
                 await fail(id, row.audioOnly ? .network : .unknown, resumeData: keep)
                 return
             }
@@ -1220,6 +1252,20 @@ actor OfflineManager: OfflineSaving {
         try await export.export(to: output, as: .mp4)
     }
 
+    /// A join stopped from outside (its background time spent, the app suspended): it can run again as it was.
+    nonisolated static func interrupted(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        guard let code = (error as? AVError)?.code else { return false }
+        return [.operationInterrupted, .sessionWasInterrupted, .operationCancelled].contains(code)
+    }
+
+    /// A join that read a half it cannot use (no track, or not a media file): running it again changes nothing.
+    nonisolated static func unreadable(_ error: Error) -> Bool {
+        if (error as? CocoaError)?.code == .fileReadCorruptFile { return true }
+        guard let code = (error as? AVError)?.code else { return false }
+        return [.fileFormatNotRecognized, .fileFailedToParse, .failedToParse].contains(code)
+    }
+
     nonisolated static func code(for error: Error) -> ErrorCode {
         switch error as? ExtractionError {
         case .transport?: return .network
@@ -1457,12 +1503,16 @@ actor OfflineManager: OfflineSaving {
     }
 }
 
-/// Background time, ended once: by its holder, or at expiry (a join cut short there re-runs at the next launch).
+/// Background time, ended once: by its holder, or at expiry after `expiring` has stopped the work.
 @MainActor private final class BackgroundTime {
     private var task = UIBackgroundTaskIdentifier.invalid
+    var expiring: (@MainActor () -> Void)?
 
     init(_ name: String) {
-        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            self?.expiring?()
+            self?.end()
+        }
     }
 
     func end() {

@@ -207,6 +207,9 @@ final class RecordingResolver: StreamResolving, @unchecked Sendable {
                                        width: side * 16 / 9, height: side, initRange: 0...1, indexRange: 2...3,
                                        contentLength: length)
             }
+            resolved.audioOnly = SyntheticHLS.Rendition(url: URL(string: "https://r1/a140")!, codecs: "mp4a.40.2",
+                                                        bandwidth: 140, width: nil, height: nil, initRange: 0...1,
+                                                        indexRange: 2...3, contentLength: 500)
             return resolved
         case .liveHLS:
             return Resolved(stream: .hls(url: playedURL, isLive: true, audioOnlyURL: nil,
