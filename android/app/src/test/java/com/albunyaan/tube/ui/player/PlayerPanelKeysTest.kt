@@ -47,4 +47,26 @@ class PlayerPanelKeysTest {
         playerView.pinControls(false) // the panel went away: the controls hide on their own again
         assertEquals(5000, playerView.controllerShowTimeoutMs)
     }
+
+    @Test
+    fun aHideStillAnimatingWhenThePanelComesUpDoesNotTakeTheControlsAway() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val playerView = PlayerView(activity)
+        activity.setContentView(playerView)
+        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { playerView.keepPinned(it) }) // as PlayerFragment
+        playerView.showController()
+        idle(1)
+
+        playerView.hideController() // the auto-hide after playback starts: it slides out
+        playerView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS // a panel comes up meanwhile
+        playerView.isFocusable = true
+        playerView.requestFocus()
+        playerView.pinControls(true)
+        idle(1) // the slide-out ends
+
+        val up = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue(playerView.isControllerFullyVisible)
+        assertFalse("Up must go on to focus search (Fullscreen), not be eaten", playerView.dispatchKeyEvent(up))
+    }
 }

@@ -1224,6 +1224,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "Controller visibility changed: $visibility, " +
                         "playerView.resizeMode=$resizeMode, playerView.width=$width, playerView.height=$height")
                     binding.playerOverlayControls.visibility = visibility
+                    keepPinned(visibility)
 
                     // Re-apply our custom prev/next button states when controller becomes visible
                     // This prevents Media3 from overriding our button configuration
@@ -4594,4 +4595,12 @@ internal fun PlayerView.pinControls(pinned: Boolean) {
     // Media3 eats D-pad presses until the controls are fully shown: no slide-in, so an immediate Up is not lost.
     setControllerAnimationEnabled(!pinned)
     if (pinned) showController()
+}
+
+/**
+ * From the controller visibility listener. Pinning can't stop a slide-out already running (Media3 has no public cancel,
+ * and its end hides the controls), so pinned controls that hide are shown again at once.
+ */
+internal fun PlayerView.keepPinned(visibility: Int) {
+    if (visibility != View.VISIBLE && controllerShowTimeoutMs == 0) showController()  // a timeout of 0 is only ever pinned
 }
