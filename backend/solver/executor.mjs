@@ -27,11 +27,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const DENIED = 'import() is disabled inside the solver realm';
 const denyImport = () => { throw DENIED; };
 
-const EJS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'vendor', 'ejs-0.8.0');
-const EJS_SOURCE = fs.readFileSync(path.join(EJS_DIR, 'lib.min.js'), 'utf8')
-  + '\nObject.assign(globalThis, lib);\n'
+// 0.9.0 keeps base.js's top-level prototype-helper calls (yt-dlp/ejs#81); 0.8.0 dropped them and failed from player 92eef845 on
+// with "a.addOnDisposeCallback is not a function". Wired as yt-dlp's ejs.py does: meriyah 7 calls structuredClone, which a vm
+// realm lacks (only in cloneIdentifier/cloneStringLiteral, plain AST nodes, so a JSON copy is exact: recheck on an EJS bump), and core takes meriyah and astring through esbuild's require shim, given here only to core's load, so the
+// realm keeps no require (R40).
+const EJS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'vendor', 'ejs-0.9.0');
+const EJS_SOURCE = 'globalThis.structuredClone = (x) => JSON.parse(JSON.stringify(x));\n'
+  + fs.readFileSync(path.join(EJS_DIR, 'lib.min.js'), 'utf8')
+  + '\n(() => { const require = (name) => lib.lib[name];\n'
   + fs.readFileSync(path.join(EJS_DIR, 'core.min.js'), 'utf8')
-  + '\nglobalThis.jsc = jsc;';
+  + '\nglobalThis.jsc = jsc.default; })();';
 
 /** A fresh realm holding EJS and nothing of Node's (R40). One per player, so eviction drops it whole. */
 export function newContext(timeoutMs = 10_000) {

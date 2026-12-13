@@ -93,6 +93,24 @@ test('the held functions reproduce the 70 recorded live answers (spec §6.3)', {
   assert.equal(selfTest(player), true);
 });
 
+// Players from 92eef845 (b6fad11a: 2026-12-06 on) wire subclass prototypes with a top-level helper CALL; EJS 0.8.0 dropped it,
+// so the next top-level `new` threw "a.addOnDisposeCallback is not a function" and every poll failed at build.
+test('a player that sets prototypes with a top-level helper call builds and solves (EJS 0.9.0, yt-dlp/ejs#81)', () => {
+  const player = buildPlayer(newContext(), `var _yt_player={};(function(g){var window=this;
+    g.inherits=function(a,b){a.prototype=Object.create(b.prototype);a.prototype.constructor=a};
+    var Base=function(){};Base.prototype.addOnDisposeCallback=function(){};
+    var Sub=function(){this.addOnDisposeCallback(null)};
+    g.inherits(Sub,Base);
+    g.instance=new Sub;
+    g.Url=function(){this.p={}};
+    g.Url.prototype.set=function(k,v){this.p[k]=v};g.Url.prototype.get=function(k){return this.p[k]};
+    g.Url.prototype.clone=function(){return this};
+    g.Url.prototype.apply=function(){this.p.n&&(this.p.n=this.p.n.split('').reverse().join('')+'A');this.p.s&&(this.p.s=this.p.s.slice(1))};
+    g.makeUrl=function(a,b,c){var u=new g.Url;c&&u.set(b,c);u.set("alr","yes");return u};
+  })(_yt_player);`);
+  assert.deepEqual(solveAll(player, ['abc'], ['xyz']), { n: { abc: 'cbaA' }, s: { xyz: 'yz' } });
+});
+
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
