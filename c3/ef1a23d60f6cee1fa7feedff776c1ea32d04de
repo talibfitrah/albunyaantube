@@ -1,0 +1,22 @@
+backend/src/test/java/com/albunyaan/tube/service/AccountProfileServiceTest.java
+  s_38b4d722a47913::t_2f978f946c68c3 29,407,439-465
+  s_38b4d722a47913::t_7ac0c36b12424a 466
+backend/src/main/java/com/albunyaan/tube/service/AccountProfileService.java
+  s_38b4d722a47913::t_aa522ee7112bbc 104-109,122-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c3ef1a23d60f6cee1fa7feedff776c1ea32d04de",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
