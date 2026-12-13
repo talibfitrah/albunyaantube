@@ -85,6 +85,9 @@ public actor AtomFeedFetcher {
         // Persisted, not re-derived: `publishedText` is already humanized by the time it lands here,
         // so a replay that dropped this field would hand the Me feed a list it cannot sort.
         var publishedAt: Date?
+        /// Optional so a cache written before it decodes; such a row reads as a video until the next 200 rewrites it
+        /// (the live feed sends no validators, so there is no 304 replay to keep it).
+        var isShort: Bool?
 
         init(_ item: VideoItem) {
             id = item.id
@@ -92,12 +95,14 @@ public actor AtomFeedFetcher {
             publishedText = item.publishedText
             thumbnailURL = item.thumbnailURL?.absoluteString
             publishedAt = item.publishedAt
+            isShort = item.isShort
         }
 
         var videoItem: VideoItem {
             VideoItem(
                 id: id, title: title, publishedText: publishedText,
-                thumbnailURL: thumbnailURL.flatMap(URL.init(string:)), publishedAt: publishedAt)
+                thumbnailURL: thumbnailURL.flatMap(URL.init(string:)), publishedAt: publishedAt,
+                isShort: isShort ?? false)
         }
     }
 
@@ -145,7 +150,7 @@ public actor AtomFeedFetcher {
 
     // MARK: - XML parsing
 
-    /// Parses `<entry>` elements for `yt:videoId` / `title` / `published` with Foundation
+    /// Parses `<entry>` elements for `yt:videoId` / `title` / `published` / the alternate `link` with Foundation
     /// `XMLParser` (no namespace processing — YouTube's feed elements come through as qualified
     /// names like `"yt:videoId"`). Defensive like `AtomFeedParser.kt`: a parse error mid-stream
     /// returns whatever entries were already collected rather than throwing.
@@ -169,6 +174,7 @@ private final class AtomParserDelegate: NSObject, XMLParserDelegate {
     private var title: String?
     private var published: String?
     private var thumbnailURL: URL?
+    private var link: String?
 
     func parser(
         _ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
@@ -181,6 +187,9 @@ private final class AtomParserDelegate: NSObject, XMLParserDelegate {
             title = nil
             published = nil
             thumbnailURL = nil
+            link = nil
+        } else if elementName == "link", inEntry, link == nil, (attributeDict["rel"] ?? "alternate") == "alternate" {
+            link = attributeDict["href"]
         } else if elementName == "media:thumbnail", inEntry, thumbnailURL == nil {
             thumbnailURL = attributeDict["url"].flatMap(URL.init(string:))
         }
@@ -209,7 +218,9 @@ private final class AtomParserDelegate: NSObject, XMLParserDelegate {
                         id: id, title: t,
                         publishedText: AtomFeedFetcher.humanizePublished(from: publishedAt),
                         thumbnailURL: thumbnailURL,
-                        publishedAt: publishedAt))
+                        publishedAt: publishedAt,
+                        // `AtomFeedParser.kt:85`: a Short's alternate link is `/shorts/<id>`, a video's `/watch?v=`.
+                        isShort: link?.contains("/shorts/") == true))
             }
         }
         currentElement = ""

@@ -44,11 +44,14 @@ public struct VideoItem: Sendable, Equatable {
     /// `publishedText` — except cached Atom rows, whose `publishedText` froze at write time; render
     /// those from `publishedAt`.
     public var publishedAt: Date?
+    /// A YouTube Short. Only the Atom path knows it (the entry's `/shorts/` link); the Me feed opens these in the Shorts
+    /// player. Everywhere else false.
+    public var isShort: Bool
 
     public init(
         id: String, title: String, channelName: String? = nil, channelId: String? = nil,
         durationSeconds: Int? = nil, viewCountText: String? = nil, publishedText: String? = nil,
-        thumbnailURL: URL? = nil, badge: VideoBadge? = nil, publishedAt: Date? = nil
+        thumbnailURL: URL? = nil, badge: VideoBadge? = nil, publishedAt: Date? = nil, isShort: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -60,6 +63,7 @@ public struct VideoItem: Sendable, Equatable {
         self.thumbnailURL = thumbnailURL
         self.badge = badge
         self.publishedAt = publishedAt
+        self.isShort = isShort
     }
 }
 

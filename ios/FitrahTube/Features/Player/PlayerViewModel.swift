@@ -560,9 +560,10 @@ extension StreamState {
     /// What the queue is a list of: a playlist, or (owner 2026-11-14) the channel the video was opened from.
     private var queueKey: String? { args.playlistId ?? args.queueChannelId }
 
-    /// Owner issue 2: what the playlist screen already loaded. Same guards as `loadQueue`.
+    /// Owner issue 2: what the playlist screen already loaded. No `queueKey` needed: the Me feed's Shorts (owner
+    /// 2026-12-13) are a list of their own with nothing to page, so `pageIfNeeded`'s own key guard keeps them unpaged.
     private func seedQueue() {
-        guard queueKey != nil, queueSource != nil, let items = args.queueItems, !items.isEmpty else { return }
+        guard queueSource != nil, let items = args.queueItems, !items.isEmpty else { return }
         queue = PlayerQueue.start(items: items, targetVideoId: args.targetVideoId, startIndex: args.startIndex,
                                   shuffled: args.shuffled, cursor: args.queueContinuation)
     }
@@ -712,7 +713,7 @@ extension StreamState {
     /// The queue context rides along: playlistId/queueChannelId/shuffled keep the queue alive across the hop;
     /// targetVideoId/startIndex are consumed and must NOT be re-applied to the next video. A channel's queue is all that
     /// channel's, so the next video keeps its channel id (the report's parent, the gate's hint) and a Short its avatar;
-    /// a playlist's members can come from any channel, so theirs is not carried.
+    /// a playlist's members can come from any channel, so theirs is not carried. The Me feed's Shorts carry their own.
     private func swapArgs(to item: ContentItem) {
         var next = PlayerArgs(item: item)
         next.playlistId = args.playlistId
@@ -721,6 +722,11 @@ extension StreamState {
         if let channel = args.queueChannelId {
             next.channelId = channel
             next.channelAvatarURL = args.channelAvatarURL
+        } else {
+            // Set only by the Me feed's Shorts, each its own subscribed channel's; nil on a playlist's rows, which keep
+            // what `PlayerArgs(item:)` gave them (a live item's channel).
+            next.channelId = item.channelId ?? next.channelId
+            next.channelAvatarURL = item.channelAvatarURL ?? next.channelAvatarURL
         }
         beginStream(next)
     }

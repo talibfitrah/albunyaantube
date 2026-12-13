@@ -623,47 +623,62 @@ class ShortsPlayerViewModelTest {
     )
 
     @Test
-    fun initialShortId_reorderAppliedOnlyOnFirstPage() = runTest(dispatcher) {
-        // Page 1: v1, v2, v3 (v3 is requested as the initial short).
-        // Page 2: v4, v5. The second load must NOT re-run the reorder —
-        // i.e. page-1 items must keep their positions after v3 was pulled to index 0.
-        val firstPage = ShortsPage(
-            items = listOf(sample("v1"), sample("v2"), sample("v3")),
-            nextCursor = "cursor-2"
+    fun meQueue_lostWithNoApprovedChannelStillPlaysTheTappedShortNeverAFeedShort() = runTest(dispatcher) {
+        // A saved playlist's Short opens with no channel; its queue lost to process death, it used to fall into the
+        // global feed and play that feed's first Short.
+        whenever(feed.loadFeedPage(anyOrNull(), any())).thenReturn(
+            ShortsPage(listOf(sample("v1"), sample("v2")), null)
         )
-        val secondPage = ShortsPage(
-            items = listOf(sample("v4"), sample("v5")),
-            nextCursor = null
-        )
-        whenever(feed.loadFeedPage(eq(null), any())).thenReturn(firstPage)
-        whenever(feed.loadFeedPage(eq("cursor-2"), any())).thenReturn(secondPage)
 
         val vm = ShortsPlayerViewModel(
-            context = context,
-            feed = feed,
-            favorites = favorites,
-
-            channelDetailRepo = channelDetailRepo,
-            bufferPolicy = bufferPolicy,
-            featureFlags = featureFlags,
-            neverFreezeTrackSelectionFactory = neverFreezeFactory,
-            coldStartQualityChooser = coldStartQualityChooser,
-            initialShortId = "v3",
-            channelId = null
+            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+            bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
+            coldStartQualityChooser = coldStartQualityChooser, initialShortId = "v3", channelId = null,
+            initialShortTitle = "title-v3", meQueue = emptyList(),
         )
         advanceUntilIdle()
 
-        // After page 1: v3 pulled to index 0, then v1, v2 keep relative order.
-        val afterFirst = vm.items.value.map { it.id }
-        assertEquals(listOf("v3", "v1", "v2"), afterFirst)
+        assertEquals(listOf("v3"), vm.items.value.map { it.id })
+        verify(feed, never()).loadFeedPage(anyOrNull(), any())
+    }
 
-        // Trigger page 2 (PREFETCH_THRESHOLD = 3; size=3, index 0 satisfies >= size-3).
-        vm.onPageChanged(0)
+    private fun meVm(initialShortId: String, meQueue: List<ShortsItem>) = ShortsPlayerViewModel(
+        context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+        bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
+        coldStartQualityChooser = coldStartQualityChooser, initialShortId = initialShortId, channelId = "UC2",
+        initialShortTitle = "title-$initialShortId", meQueue = meQueue,
+    )
+
+    @Test
+    fun meQueue_theTappedShortIsFollowedByTheMeShortsAfterItEachWithItsOwnChannel() = runTest(dispatcher) {
+        val shown = listOf(
+            sample("m1", channelId = "UC1", channelName = "One"),
+            sample("m2", channelId = "UC2", channelName = "Two"),
+            sample("m3", channelId = "UC3", channelName = "Three"),
+            sample("m4", channelId = "UC1", channelName = "One"),
+        )
+
+        val vm = meVm("m2", shown)
         advanceUntilIdle()
 
-        val afterSecond = vm.items.value.map { it.id }
-        // Critical: page-1 items (v3, v1, v2) must keep their exact positions.
-        assertEquals(listOf("v3", "v1", "v2", "v4", "v5"), afterSecond)
+        assertEquals(listOf("m2", "m3", "m4"), vm.items.value.map { it.id })
+        assertEquals(listOf("UC2", "UC3", "UC1"), vm.items.value.map { it.channelId })
+        // Nothing to page and no channel header to paint over another channel's Short.
+        vm.onPageChanged(2)
+        advanceUntilIdle()
+        verify(feed, never()).loadChannelShortsPage(any(), anyOrNull())
+        verify(channelDetailRepo, never()).getChannelHeader(any(), any())
+    }
+
+    @Test
+    fun meQueue_lostAfterProcessDeathPlaysTheTappedShortAlone() = runTest(dispatcher) {
+        whenever(channelDetailRepo.getChannelHeader(eq("UC2"), any())).thenReturn(header(id = "UC2"))
+
+        val vm = meVm("m2", emptyList())
+        advanceUntilIdle()
+
+        assertEquals(listOf("m2"), vm.items.value.map { it.id })
+        verify(feed, never()).loadChannelShortsPage(any(), anyOrNull())
     }
 
     @Test

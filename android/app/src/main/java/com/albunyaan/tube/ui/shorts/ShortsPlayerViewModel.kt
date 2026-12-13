@@ -32,10 +32,11 @@ import kotlinx.coroutines.sync.Mutex
  * Holds the list of [ShortsItem]s, exposes the current page index, and delegates
  * like actions to the [FavoritesRepository].
  *
- * From a channel's Shorts tab (channelQueue), the tapped Short and the channel's older ones; from Me/history, the one
- * Short alone. Channel items come from [ShortsFeedRepository.loadChannelShortsPage] and are decorated once with
- * [ChannelDetailRepository.getChannelHeader]. Without a channel the global UNDER_FOUR_MIN feed is used and channel
- * fields stay empty.
+ * From a channel's Shorts tab (channelQueue), the tapped Short and the channel's older ones; from Me (meQueue), the
+ * tapped Short and the Me feed's Shorts after it, across channels. Channel items come from
+ * [ShortsFeedRepository.loadChannelShortsPage] and are decorated once with [ChannelDetailRepository.getChannelHeader].
+ * A Short opened outside both queues plays alone. With neither a channel nor a Short the global UNDER_FOUR_MIN feed is
+ * used and channel fields stay empty.
  *
  * Transient playback / load failures are emitted via [events] as one-shot
  * [LoadEvent]s (a [SharedFlow]). This avoids the "can't emit same value twice"
@@ -59,6 +60,11 @@ class ShortsPlayerViewModel @AssistedInject constructor(
     @Assisted("initialDurationSeconds") private val initialDurationSeconds: Int = 0,
     /** Opened from the channel's Shorts tab: the channel's older Shorts follow the tapped one (swipe on). */
     @Assisted("channelQueue") private val channelQueue: Boolean = false,
+    /**
+     * Opened from Me: its Shorts as shown, each with its own channel
+     * ([com.albunyaan.tube.data.shorts.ShortsQueueHandover]).
+     */
+    @Assisted("meQueue") private val meQueue: List<ShortsItem> = emptyList(),
 ) : ViewModel() {
 
     /**
@@ -185,11 +191,31 @@ class ShortsPlayerViewModel @AssistedInject constructor(
     private val loadMutex = Mutex()
 
     init {
-        seedInitialShortIfAvailable()
-        loadNextPage()
+        if (!seedMeQueue()) {
+            seedInitialShortIfAvailable()
+            loadNextPage()
+        }
     }
 
+    /**
+     * Me: the tapped Short leads and the Me feed's Shorts after it follow, as a channel's older ones do; nothing to
+     * page. Not in the list (the handover lost after process death): false, and it plays alone as before.
+     */
+    private fun seedMeQueue(): Boolean {
+        val at = meQueue.indexOfFirst { it.id == initialShortId }
+        if (at < 0) return false
+        _items.value = meQueue.drop(at)
+        initialShortApplied = true
+        exhausted = true
+        return true
+    }
+
+    /** The page on screen, so Back from a Short's channel lands on it again (the fragment's pager is new). */
+    var currentIndex = 0
+        private set
+
     fun onPageChanged(index: Int) {
+        currentIndex = index
         if (!exhausted && index >= _items.value.size - PREFETCH_THRESHOLD) {
             loadNextPage()
         }
@@ -256,9 +282,11 @@ class ShortsPlayerViewModel @AssistedInject constructor(
                 if (exhausted) return@launch
                 runCatching {
                     val header = ensureChannelHeader()
-                    // Me/history open one channel Short with swipe off: nothing follows it, so a failed one shows its
-                    // error instead of skipping to another of the channel's Shorts.
-                    if (channelId != null && initialShortId != null && !channelQueue) {
+                    // A Short opened with no queue (Me, its queue lost to process death): nothing follows it, so a
+                    // failed one shows its error instead of skipping to another Short. With or without a channel: a
+                    // saved playlist's Short has none (MeFeedVideo.toShortsItem), and the global feed below would
+                    // play that feed's first Short instead of it.
+                    if (initialShortId != null && !channelQueue) {
                         playAlone(header)
                         exhausted = true
                         return@runCatching
@@ -431,6 +459,7 @@ class ShortsPlayerViewModel @AssistedInject constructor(
             @Assisted("initialChannelAvatarUrl") initialChannelAvatarUrl: String?,
             @Assisted("initialDurationSeconds") initialDurationSeconds: Int,
             @Assisted("channelQueue") channelQueue: Boolean,
+            @Assisted("meQueue") meQueue: List<ShortsItem>,
         ): ShortsPlayerViewModel
     }
 

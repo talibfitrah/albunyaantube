@@ -101,6 +101,33 @@ import Testing
         #expect(second[0].publishedAt == expected)
     }
 
+    // MARK: - isShort (owner 2026-12-13: the Me feed opens a Short in the Shorts player)
+
+    @Test func theLiveFixturesShortsLinkEntriesAreShortsAndTheCacheKeepsIt() async throws {
+        let transport = RecordingTransport([HTTPResponse(status: 200, headers: [:], body: try fixtureBody())])
+        let fetcher = AtomFeedFetcher(transport: transport, keyValueStore: InMemoryKeyValueStore())
+
+        let fetched = try await fetcher.latest(Self.channelId)
+        let cached = await fetcher.cached(Self.channelId)
+
+        // The fixture's four `/shorts/` alternate links; every `/watch?v=` entry stays a video.
+        #expect(Set(fetched.filter(\.isShort).map(\.id)) == ["MzWtDxAH784", "_ql9LGKShiw", "qIwVJAKd1Zw", "vi4WpLCziP4"])
+        #expect(cached.map(\.isShort) == fetched.map(\.isShort))
+    }
+
+    /// A cache written before `isShort` existed still loads: its rows read as videos until the next 200 rewrites them.
+    @Test func aCacheWrittenBeforeShortsStillLoadsItsRowsAsVideos() async throws {
+        let store = InMemoryKeyValueStore()
+        store.set(AtomFeedFetcher.cacheKeyPrefix + Self.channelId,
+                  Data(#"{"items":[{"id":"old-1","title":"Old row"}]}"#.utf8))
+        let fetcher = AtomFeedFetcher(transport: RecordingTransport([]), keyValueStore: store)
+
+        let cached = await fetcher.cached(Self.channelId)
+
+        #expect(cached.map(\.id) == ["old-1"])
+        #expect(cached.map(\.isShort) == [false])
+    }
+
     // MARK: - cached(_:) (the no-network reader the Me feed renders between refreshes)
 
     @Test func cachedReturnsTheStoredListWithNoTransportSend() async throws {

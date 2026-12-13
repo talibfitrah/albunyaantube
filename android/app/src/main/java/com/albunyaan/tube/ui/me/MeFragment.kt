@@ -30,6 +30,7 @@ import com.albunyaan.tube.data.me.MeFeedState
 import com.albunyaan.tube.data.me.MeFeedVideo
 import com.albunyaan.tube.data.me.WeekContent
 import com.albunyaan.tube.data.me.work.RefreshScheduler
+import com.albunyaan.tube.data.shorts.ShortsItem
 import com.albunyaan.tube.databinding.FragmentMeBinding
 import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.settings.NavHostIds
@@ -77,6 +78,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
 
     @Inject lateinit var prefetchService: com.albunyaan.tube.player.StreamPrefetchService
     @Inject lateinit var playbackFeatureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags
+    @Inject lateinit var shortsQueueHandover: com.albunyaan.tube.data.shorts.ShortsQueueHandover
 
     // B13: created lazily so requireContext() is safe at first use (onResume or later).
     private val settingsPreferences: SettingsPreferences by lazy { SettingsPreferences(requireContext()) }
@@ -610,19 +612,21 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         //     drive the placeholder.
         if (findNavController().currentDestination?.id == R.id.meFragment) {
             if (video.isShort) {
+                val short = video.toShortsItem(channelMap)
                 val args = Bundle().apply {
-                    putString("initialShortId", video.videoId)
-                    putString("channelId", video.channelId)
-                    putString("initialShortTitle", video.title)
-                    putString("initialChannelName", video.channelName)
-                    video.thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
-                        putString("initialThumbnailUrl", it)
-                    }
-                    channelMap[video.channelId]?.imageUrl?.takeIf { it.isNotBlank() }?.let {
-                        putString("initialChannelAvatarUrl", it)
-                    }
-                    putInt("initialDurationSeconds", (video.durationSeconds ?: 0L).toInt())
+                    putString("initialShortId", short.id)
+                    putString("channelId", short.channelId.ifBlank { null })
+                    putString("initialShortTitle", short.title)
+                    putString("initialChannelName", short.channelName)
+                    short.thumbnailUrl?.let { putString("initialThumbnailUrl", it) }
+                    short.channelAvatarUrl?.let { putString("initialChannelAvatarUrl", it) }
+                    putInt("initialDurationSeconds", short.durationSeconds)
+                    // Owner 2026-12-13: swipe up to the next Short on Me, as on a channel's Shorts tab: the Shorts as
+                    // shown, week by week, each with its own channel.
+                    putBoolean("meQueue", true)
                 }
+                shortsQueueHandover.items =
+                    viewModel.weeks.value.flatMap { it.shorts }.map { it.toShortsItem(channelMap) }
                 findNavController().navigate(R.id.action_global_shortsPlayerFragment, args)
             } else {
                 val args = Bundle().apply {
@@ -727,4 +731,23 @@ class MeFragment : Fragment(R.layout.fragment_me) {
          */
         private const val PREFETCH_DISTANCE = 10
     }
+}
+
+/**
+ * A Me row as the Shorts player shows it. The channel id, name and avatar are the subscription's (the chip's), else no
+ * channel: a saved playlist's row carries its uploader's channel, which may be unapproved, and the Shorts player names
+ * and opens only an approved one (owner ruling 2026-12-12) and asks the availability check about that channel instead
+ * of the video. The row's own channel name is kept for favourites.
+ */
+internal fun MeFeedVideo.toShortsItem(channels: Map<String, ChipItem.Channel>): ShortsItem {
+    val channel = channels[channelId]
+    return ShortsItem(
+        id = videoId,
+        title = title,
+        channelId = channel?.id.orEmpty(),
+        channelName = channel?.label?.takeIf { it.isNotBlank() } ?: channelName,
+        channelAvatarUrl = channel?.imageUrl?.takeIf { it.isNotBlank() },
+        thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
+        durationSeconds = (durationSeconds ?: 0L).toInt(),
+    )
 }

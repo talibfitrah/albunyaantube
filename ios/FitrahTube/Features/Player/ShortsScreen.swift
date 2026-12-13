@@ -72,7 +72,8 @@ struct ShortsScreen: View {
         .onDisappear { OrientationLock.release(); model?.stopUpgrade() }
         .task {
             guard model == nil else { return }
-            // The Shorts tab's queue; the VM ignores it without `queueChannelId` (a deep link: one Short, as before).
+            // The Shorts tab's queue pages through `queueChannelId`; Me's (`queueItems` with no key) never pages; with
+            // neither (a deep link) one Short, as before.
             let vm = PlayerViewModel(resolver: PlayerScreen.resolver(container: container),
                                      settings: container.settings, args: args,
                                      queueSource: ChannelQueueSource(browse: container.browse, channelTitle: args.channelName,

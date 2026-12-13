@@ -93,6 +93,21 @@ struct MeFeedRepositoryTests {
         #expect(repo.state(for: Self.alpha)?.consecutiveErrorCount == 0)
     }
 
+    /// Owner 2026-12-13: each row knows its channel (the Shorts player's channel row and swipe), and a `/shorts/` entry
+    /// is a Short.
+    @Test func everyRowCarriesItsSubscriptionsChannelAndAShortsLinkMakesAShort() async {
+        let short = "<entry><yt:videoId>short-0</yt:videoId><title>Short</title><published>\(Self.week0)</published>"
+            + "<link rel=\"alternate\" href=\"https://www.youtube.com/shorts/short-0\"/></entry>"
+        let repo = makeRepo(ScriptedTransport([feed(entry("vid-0", Self.week0), short)]))
+
+        await repo.refresh(channelIds: [Self.alpha], force: false)
+
+        let rows = repo.weeks.flatMap(\.items)
+        #expect(Set(rows.map(\.id)) == ["vid-0", "short-0"])
+        #expect(rows.allSatisfy { $0.channelId == Self.alpha })
+        #expect(rows.filter(\.isShort).map(\.id) == ["short-0"])
+    }
+
     @Test func forcingARefreshBypassesTheTTL() async {
         let transport = ScriptedTransport([
             feed(entry("vid-0", Self.week0)),
@@ -883,5 +898,31 @@ struct MeFeedRepositoryTests {
         let forcedResult = await forced.value
         #expect(forcedResult == nil)
         #expect(repo.lastError == nil, "the round that replaced it succeeded")
+    }
+
+    /// Owner 2026-12-13: a Me Short opens the Shorts player with the Me feed's Shorts after it, across weeks and
+    /// channels, videos left out; a channel is named only while it is a subscription.
+    @MainActor @Test func aMeShortOpensWithTheShortsAfterItEachNamedOnlyByItsSubscription() {
+        func short(_ id: String, _ channel: String) -> VideoItem {
+            var item = VideoItem(id: id, title: id, isShort: true)
+            item.channelId = channel
+            return item
+        }
+        var video = VideoItem(id: "v", title: "v")
+        video.channelId = "UCa"
+        let weeks = [WeekSection(index: 0, items: [short("s0", "UCa"), short("s1", "UCa"), video]),
+                     WeekSection(index: 1, items: [short("s2", "UCgone")])]
+        let chips = [MeChipItem(id: "UCa", title: "Alpha", avatarURL: URL(string: "https://a/x.jpg"), addedAt: .now,
+                                kind: .channel)]
+
+        let args = MeSignedInView.shortsArgs(short("s1", "UCa"), weeks: weeks, chips: chips)
+
+        #expect(args.queueItems?.map(\.id) == ["s1", "s2"])
+        #expect(args.targetVideoId == "s1")
+        #expect(args.channelId == "UCa")
+        #expect(args.channelName == "Alpha")
+        #expect(args.channelAvatarURL == URL(string: "https://a/x.jpg"))
+        let gone = args.queueItems?.last
+        #expect(gone?.channelId == nil && gone?.channelTitle == nil && gone?.channelAvatarURL == nil)
     }
 }

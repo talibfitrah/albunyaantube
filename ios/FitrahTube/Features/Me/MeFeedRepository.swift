@@ -396,7 +396,8 @@ nonisolated struct WeekSection: Sendable, Equatable, Identifiable {
         // A channel not answered yet is held back: its rows could include a video it excludes.
         for id in ids where !goneChannelIds.contains(id) {
             guard let hidden = hiddenByChannel[id] else { continue }
-            items += await atom.cached(id).filter { !hidden.contains($0.id) }
+            // The Atom rows name no channel: each takes its subscription's id, which the Shorts row hands the Shorts player.
+            items += await atom.cached(id).filter { !hidden.contains($0.id) }.map { var item = $0; item.channelId = id; return item }
             guard generation == started else { return }   // a newer rebucket owns it: read no more caches
         }
         // A chip tapped during those hops has already cleared the feed and moved the generation

@@ -79,6 +79,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
     @Inject lateinit var dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider
     @Inject lateinit var dubAudioEnumerator: DubAudioEnumerator
     @Inject lateinit var dubAudioResolver: DubAudioResolver
+    @Inject lateinit var shortsQueueHandover: com.albunyaan.tube.data.shorts.ShortsQueueHandover
 
     private val viewModel: ShortsPlayerViewModel by viewModels {
         object : ViewModelProvider.Factory {
@@ -95,6 +96,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
                     initialChannelAvatarUrl = arguments?.getString(ARG_INITIAL_CHANNEL_AVATAR_URL),
                     initialDurationSeconds = arguments?.getInt(ARG_INITIAL_DURATION_SECONDS, 0) ?: 0,
                     channelQueue = arguments?.getBoolean(ARG_CHANNEL_QUEUE, false) == true,
+                    meQueue = if (arguments?.getBoolean(ARG_ME_QUEUE, false) == true) shortsQueueHandover.items
+                    else emptyList(),
                 ) as T
             }
         }
@@ -328,9 +331,10 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             ?.supportsChangeAnimations = false
         bnd.shortsPager.offscreenPageLimit = 1
         // Swipe-to-next stays off (510a8761: don't feed doom-scrolling; tap a Short, Back, tap another) except from a
-        // channel's Shorts tab, where the owner's request (2026-11) overrides that decision: swipe up goes to that
-        // channel's next Short, newest to oldest. A tapped Short the channel search can't find plays alone.
-        bnd.shortsPager.isUserInputEnabled = arguments?.getBoolean(ARG_CHANNEL_QUEUE, false) == true
+        // channel's Shorts tab and (owner 2026-12-13) from Me, where the owner's requests override that decision: swipe
+        // up goes to the next Short of that channel, or of the Me feed. A tapped Short not found in either plays alone.
+        bnd.shortsPager.isUserInputEnabled = arguments?.getBoolean(ARG_CHANNEL_QUEUE, false) == true ||
+            arguments?.getBoolean(ARG_ME_QUEUE, false) == true
 
         val callback = object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -420,11 +424,18 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.items.collect { list ->
                 pagerAdapter.submitList(list) {
-                    // After the first non-empty commit, bind page 0 once.
+                    // After the first non-empty commit, bind the page on screen once: the first, or after Back from a
+                    // Short's channel the one the user had swiped to. The pager restores its own position while this
+                    // new adapter is still empty, so it lands on 0; moving it there binds through onPageSelected.
                     if (!hasBoundInitialPage && list.isNotEmpty()) {
                         hasBoundInitialPage = true
-                        val first = list[0]
-                        bindPageWhenReady(0, first.id, first.channelId)
+                        val at = viewModel.currentIndex.coerceAtMost(list.lastIndex)
+                        val pager = binding?.shortsPager
+                        if (pager != null && pager.currentItem != at) {
+                            pager.setCurrentItem(at, false)
+                        } else {
+                            bindPageWhenReady(at, list[at].id, list[at].channelId)
+                        }
                     }
                 }
             }
@@ -440,6 +451,9 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
                         is ShortsPlayerViewModel.LoadEvent.SkipCurrent -> {
                             val b = binding ?: return@collect
                             val cur = b.shortsPager.currentItem
+                            // A failure that lands after the user swiped on is the Short they left: skipping now would
+                            // pass over the playable one on screen.
+                            if (viewModel.items.value.getOrNull(cur)?.id != evt.shortId) return@collect
                             val size = viewModel.items.value.size
                             if (cur < size - 1) {
                                 b.shortsPager.currentItem = cur + 1
@@ -814,14 +828,17 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
      */
     private fun showReportSheetForCurrentShort() {
         val bnd = binding ?: return
-        val currentIndex = bnd.shortsPager.currentItem
-        val videoId = viewModel.items.value.getOrNull(currentIndex)?.id
-            ?: arguments?.getString("initialShortId")
+        val current = viewModel.items.value.getOrNull(bnd.shortsPager.currentItem)
+        val videoId = current?.id ?: arguments?.getString("initialShortId")
         if (videoId.isNullOrBlank()) {
             Toast.makeText(requireContext(), R.string.player_video_not_ready, Toast.LENGTH_SHORT).show()
             return
         }
-        val channelId = arguments?.getString("channelId")?.takeIf { it.isNotBlank() }
+        // The Short on screen's channel: a Me swipe crosses channels, so there the opening one's is never its.
+        val channelId = current?.channelId?.takeIf { it.isNotBlank() }
+            ?: arguments?.getString("channelId")?.takeIf {
+                it.isNotBlank() && arguments?.getBoolean(ARG_ME_QUEUE, false) != true
+            }
         val parentType = if (channelId != null) {
             com.albunyaan.tube.data.report.ReportTargetType.CHANNEL
         } else null
@@ -1021,6 +1038,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         private const val ARG_INITIAL_SHORT_ID = "initialShortId"
         private const val ARG_CHANNEL_ID = "channelId"
         private const val ARG_CHANNEL_QUEUE = "channelQueue"
+        private const val ARG_ME_QUEUE = "meQueue"
         private const val ARG_INITIAL_SHORT_TITLE = "initialShortTitle"
         private const val ARG_INITIAL_CHANNEL_NAME = "initialChannelName"
         private const val ARG_INITIAL_THUMBNAIL_URL = "initialThumbnailUrl"

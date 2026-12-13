@@ -9,6 +9,7 @@ stable release.
 - TV remote (Android) player: Up from the play controls goes straight to Fullscreen (and Down comes back), the focused top-bar button gets a visible highlight, the controls stay up while you move through them, and Back leaves fullscreen before closing the player.
 - Shorts (Android): leaving Shorts no longer keeps the app locked to portrait; on a TV, which can't turn, Shorts no longer shrink the whole app into a narrow column.
 - TV remote (Android) follow-ups: the selected Subscribe button shows a clear ring; Down from Subscribe goes to the selected tab; Back from a video puts the selection on the video you picked (channel Videos, Live, Playlists and Shorts tabs, playlists); when a video fails, Retry gets the selection and the hidden controls behind the error can't. A playlist whose next page failed no longer comes back empty after Back.
+- Me Shorts (Android, iOS): a Short opened from Me plays in the Shorts player, as from a channel's Shorts tab, with Back and its channel's name and picture (only for a channel you follow; tapping it opens the channel). Swipe up goes to the next Short on Me, whichever channel it is from. iOS now shows Me's Shorts in their own row per week, as Android does (they opened as ordinary videos).
 
 - Android 1.0.10 (downloadable APK only) ships the TV remote and Shorts changes above. Google Play and the App Store get them with their next release.
 

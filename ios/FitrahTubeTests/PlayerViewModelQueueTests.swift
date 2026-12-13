@@ -974,6 +974,36 @@ struct PlayerViewModelQueueTests {
                                                              parentId: "UC1", contentSubType: .short))
     }
 
+    /// Owner 2026-12-13: the Me feed's Shorts are one list across channels (`MeSignedInView.openShort`): a swipe lands
+    /// on the next one with ITS channel -- the row, the avatar, the report's parent -- and nothing is ever paged.
+    @Test func aMeShortsSwipeCarriesEachShortsOwnChannelAndPagesNothing() async {
+        func row(_ id: String, _ channel: String) -> ContentItem {
+            var item = ContentItem(video: VideoItem(id: id, title: "T-\(id)", thumbnailURL: nil), channelTitle: "Name-\(channel)")
+            item.channelId = channel
+            item.channelAvatarURL = URL(string: "https://example.com/\(channel).jpg")
+            return item
+        }
+        let source = FakeQueueSource(pages: [], failFrom: 0)          // any page call fails
+        var args = PlayerArgs(videoId: "a", channelName: "Name-UC1", channelId: "UC1")
+        args.targetVideoId = "a"
+        args.queueItems = [row("a", "UC1"), row("b", "UC2"), row("c", "UC1")]
+        let (vm, _) = makeModel(args: args, source: source)
+        await vm.open()
+        #expect(ShortsScreen.canSwipe(vm, by: 1))
+
+        await vm.swipe(by: 1)
+
+        #expect(vm.args.videoId == "b")
+        #expect(vm.args.channelId == "UC2")
+        #expect(vm.args.channelName == "Name-UC2")
+        #expect(vm.args.channelAvatarURL == URL(string: "https://example.com/UC2.jpg"))
+        #expect(vm.args.shortsReportContext.parentId == "UC2")
+        await vm.swipe(by: 1)
+        #expect(vm.args.videoId == "c")
+        #expect(!ShortsScreen.canSwipe(vm, by: 1))                  // the last Me Short: nothing after it
+        #expect(source.pageCalls == 0)
+    }
+
     @Test func aVerticalSwipeMovesOneShortAndNothingElseDoes() {
         #expect(ShortsSwipe.offset(CGSize(width: 0, height: -120)) == 1)      // up: the next, older Short
         #expect(ShortsSwipe.offset(CGSize(width: 0, height: 120)) == -1)      // down: the previous one

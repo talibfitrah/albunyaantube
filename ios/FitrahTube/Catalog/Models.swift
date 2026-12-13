@@ -41,6 +41,10 @@ nonisolated struct ContentItem: Identifiable, Hashable, Sendable {
     var liveChannelId: String? = nil
     /// An exact live link of a live category (`liveLink: true`): the player asks `/live/links/{id}` while it plays.
     var liveLink: Bool = false
+    /// The Me feed's Shorts (owner 2026-12-13): each one's own subscribed channel and its avatar, carried by the Shorts
+    /// swipe to the Short it lands on (`PlayerViewModel.swapArgs`). Nil on every other list.
+    var channelId: String? = nil
+    var channelAvatarURL: URL? = nil
 }
 
 /// Spec §4.1: `GET /api/v1/live/channels/{id}`, a live-category channel's current lives (1.0.4 live-channel mode).

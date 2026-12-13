@@ -112,7 +112,7 @@ struct MeSignedInView: View {
                         if model.selectedTab == .pending {
                             awaitingSection(model)
                         } else {
-                            feedSection
+                            feedSection(model)
                         }
                     }
                 }
@@ -310,7 +310,7 @@ struct MeSignedInView: View {
     /// which would make the per-section load-more trigger below page the whole cache on first
     /// render. (The single `Color.clear` sentinel that trigger replaced is gone — R7-P1 #2.)
     @ViewBuilder
-    private var feedSection: some View {
+    private func feedSection(_ model: MeViewModel) -> some View {
         LazyVStack(alignment: .leading, spacing: Spacing.lg(widthClass)) {
             // WHAT, never WHY: `me_refresh_error` says the feed didn't refresh and how to retry,
             // and it is delivered by the banner above (`refreshFeed`) rather than as a line of
@@ -327,7 +327,10 @@ struct MeSignedInView: View {
             ForEach(feed.weeks) { week in
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     SectionHeader(emoji: nil, title: Self.weekTitle(week.index, locale: locale), onSeeAll: nil)
-                    ForEach(week.items, id: \.id) { feedRow($0) }
+                    // `MeWeekSectionAdapter.kt`: the week's Shorts in their own row above its videos.
+                    let shorts = week.items.filter(\.isShort)
+                    if !shorts.isEmpty { shortsRow(shorts, model) }
+                    ForEach(week.items.filter { !$0.isShort }, id: \.id) { feedRow($0) }
                 }
                 // R7-P1 #2: the scroll-position half of the pagination rule, hung on the LAST
                 // SECTION the way `ContentListView` hangs it on the last rows
@@ -371,6 +374,59 @@ struct MeSignedInView: View {
                                            thumbnailURL: item.thumbnailURL)))
         }
         .accessibilityIdentifier("me.feed.row.\(item.id)")
+    }
+
+    /// `item_me_shorts_section.xml` / `item_me_short.xml`: a "Shorts" title over a sideways row of 140 x 220 pt cells.
+    private func shortsRow(_ shorts: [VideoItem], _ model: MeViewModel) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            SectionHeader(emoji: nil, title: String(localized: "me_section_shorts"), onSeeAll: nil)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: Spacing.sm) {
+                    ForEach(shorts, id: \.id) { item in
+                        Button { openShort(item, model) } label: {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                RemoteImage(url: item.thumbnailURL)
+                                    .frame(width: 140, height: 220)
+                                    .clipShape(RoundedRectangle(cornerRadius: Radius.homeThumbnail))
+                                Text(item.title).font(TypeScale.caption).foregroundStyle(Color.textPrimary)
+                                    .lineLimit(2).multilineTextAlignment(.leading)
+                            }
+                            .frame(width: 140, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.title)
+                        .accessibilityIdentifier("me.feed.short.\(item.id)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Owner 2026-12-13: a Me Short opens in the Shorts player, like a channel's, and a swipe up goes on to the Me
+    /// feed's next Short, whichever channel it is from (`MeFragment.playVideo`).
+    private func openShort(_ item: VideoItem, _ model: MeViewModel) {
+        router.push(.shorts(Self.shortsArgs(item, weeks: feed.weeks, chips: model.chips)))
+    }
+
+    /// The tapped Short and the loaded weeks' Shorts after it. Each carries its subscription's id, name and avatar (the
+    /// chip's), else no channel: one unsubscribed since this feed rendered names nothing (`MeFeedVideo.toShortsItem`).
+    static func shortsArgs(_ item: VideoItem, weeks: [WeekSection], chips: [MeChipItem]) -> PlayerArgs {
+        let channels = Dictionary(chips.filter { $0.kind == .channel }.map { ($0.id, $0) }) { first, _ in first }
+        func contentItem(_ short: VideoItem) -> ContentItem {
+            let channel = short.channelId.flatMap { channels[$0] }
+            var row = ContentItem(video: short, channelTitle: channel?.title)
+            row.channelId = channel?.id
+            row.channelAvatarURL = channel?.avatarURL
+            return row
+        }
+        let first = contentItem(item)
+        var args = PlayerArgs(item: first)
+        args.channelId = first.channelId
+        args.channelAvatarURL = first.channelAvatarURL
+        args.targetVideoId = item.id
+        args.queueItems = weeks.flatMap { $0.items.filter(\.isShort) }.drop { $0.id != item.id }.map(contentItem)
+        return args
     }
 
     /// CLAUDE.md's pagination rule: a page whose loaded weeks already fit the viewport never
