@@ -343,6 +343,9 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         // stays attached to the first one's PlayerView: a black picture with the audio still playing.
         ((bnd.shortsPager.getChildAt(0) as? RecyclerView)?.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
             ?.supportsChangeAnimations = false
+        // Remote: ViewPager2 makes its RecyclerView focusable, so focus search could land on the pager itself, where
+        // Up/Down don't step; it now goes to the Short's own view.
+        bnd.shortsPager.getChildAt(0)?.isFocusable = false
         bnd.shortsPager.offscreenPageLimit = 1
         // Swipe-to-next stays off (510a8761: don't feed doom-scrolling; tap a Short, Back, tap another) except from a
         // channel's Shorts tab and (owner 2026-12-13) from Me, where the owner's requests override that decision: swipe
