@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 // Note: ProfileValidationException is in the same package — no explicit import needed.
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -403,6 +404,7 @@ class AccountProfileServiceTest {
 
         assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
         verify(firebaseAuth, never()).updateUser(any());
+        verifyNoInteractions(auditLogService);
     }
 
     /** The security boundary: only an unfinished sign-up can get a first password here. */
@@ -432,6 +434,34 @@ class AccountProfileServiceTest {
 
         verifyNoInteractions(firebaseAuth);
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    /** Lazy-create re-mints PENDING_PROFILE rows with the token's role: staff never get one here. */
+    @Test
+    void staffPendingProfileNeverGetsAPassword() throws Exception {
+        for (String role : new String[] {"admin", "moderator"}) {
+            User existing = new User("uid-1", "a@b.com", null, role);
+            existing.setStatusEnum(UserStatus.PENDING_PROFILE);
+            when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
+
+            assertThrows(ProfileAlreadyCompletedException.class,
+                () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+        }
+        verifyNoInteractions(firebaseAuth);
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    /** A first password set this way leaves an audit row naming the uid, never the password. */
+    @Test
+    void firstPasswordSetIsAudited() throws Exception {
+        pendingUser();
+        firebaseProviders("google.com");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass");
+
+        verify(auditLogService).logSystem(eq("USER_FIRST_PASSWORD_SET"), eq("user"), eq("uid-1"),
+                argThat((String d) -> !d.contains("s3cret-pass")));
     }
 
     @Test

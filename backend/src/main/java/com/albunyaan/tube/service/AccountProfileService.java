@@ -101,9 +101,12 @@ public class AccountProfileService {
             }
             throw new ProfileAlreadyCompletedException(uid);
         }
-        // A first password is only for an unfinished sign-up (it replaces Firebase's recent-login
-        // rule): an ACTIVE account without profileCompletedAt (legacy/admin-made) is refused too.
-        if (password != null && !user.isPendingProfile()) throw new ProfileAlreadyCompletedException(uid);
+        // A first password is only for an unfinished plain-user sign-up (it replaces Firebase's
+        // recent-login rule): an ACTIVE account without profileCompletedAt (legacy/admin-made) is
+        // refused, and so is staff, whose missing doc lazy-create re-mints as PENDING_PROFILE.
+        if (password != null && (!user.isPendingProfile() || !"user".equals(user.getRole()))) {
+            throw new ProfileAlreadyCompletedException(uid);
+        }
 
         enforceAgeOrReject(uid, dateOfBirth);
 
@@ -116,6 +119,11 @@ public class AccountProfileService {
                 .noneMatch(p -> "password".equals(p.getProviderId()))) {
             firebaseAuth.updateUser(new com.google.firebase.auth.UserRecord.UpdateRequest(uid)
                     .setPassword(password));
+            try {
+                auditLogService.logSystem("USER_FIRST_PASSWORD_SET", "user", uid, "complete-profile");
+            } catch (RuntimeException auditEx) {
+                log.error("first-password audit emission failed uid={}", uid, auditEx);
+            }
         }
 
         Timestamp dobTs = Timestamp.ofTimeSecondsAndNanos(
