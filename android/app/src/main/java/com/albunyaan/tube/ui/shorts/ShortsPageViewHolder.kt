@@ -1,6 +1,8 @@
 package com.albunyaan.tube.ui.shorts
 
+import android.view.KeyEvent
 import android.view.View
+import androidx.core.view.children
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
@@ -92,6 +94,28 @@ class ShortsPageViewHolder(
 
         binding.shortSubtitleBtn.visibility = if (hasSubtitles) View.VISIBLE else View.GONE
         binding.shortSubtitleBtn.setOnClickListener { onSubtitleTap() }
+    }
+
+    /**
+     * Remote: the Short on screen takes focus (else it stays on the nav rail, where Down walks the rail). Up/Down
+     * [step] to the previous/next Short; toward the action column reaches it, the other side the nav rail; from the
+     * column, back toward the video returns to it (the video spans the page, so focus search by position misses it).
+     */
+    fun takeDpadFocus(step: (Int) -> Unit) {
+        val video = binding.shortTapTarget
+        if (video.isInTouchMode) return
+        val rtl = video.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val towardColumn = if (rtl) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        video.setOnKeyListener { _, keyCode, event ->
+            event.action == KeyEvent.ACTION_DOWN && when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> true.also { step(1) }
+                KeyEvent.KEYCODE_DPAD_UP -> true.also { step(-1) }
+                towardColumn -> binding.shortActionRail.requestFocus()
+                else -> false
+            }
+        }
+        binding.shortActionRail.children.forEach { if (rtl) it.nextFocusRightId = video.id else it.nextFocusLeftId = video.id }
+        video.requestFocus()
     }
 
     /** Update only the Like icon, leaving the language and subtitle buttons as the count flows set them. */

@@ -607,6 +607,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         if (holder != null) {
             b2.bind(holder.playerView, videoId, channelId)
             attachTimeBarToHolder(holder)
+            holder.takeDpadFocus(::stepShort)
             return
         }
         // Not yet attached — retry after the pending layout pass.
@@ -628,8 +629,20 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             if (currentItem.id != videoId) return@post
             val retry = findViewHolderAt(position) ?: return@post
             attachTimeBarToHolder(retry)
+            retry.takeDpadFocus(::stepShort)
             val activeBinder = binder ?: return@post
             activeBinder.bind(retry.playerView, videoId, channelId)
+        }
+    }
+
+    /** Remote Down/Up on a Short: the next/previous one, as a swipe would; a Short playing alone has none. */
+    private fun stepShort(delta: Int) {
+        val pager = binding?.shortsPager ?: return
+        if (!pager.isUserInputEnabled) return
+        val to = pager.currentItem + delta
+        when {
+            to in viewModel.items.value.indices -> pager.setCurrentItem(to, true)
+            delta > 0 -> viewModel.onPageChanged(pager.currentItem) // past the last: ask for the next page, as a swipe does
         }
     }
 
