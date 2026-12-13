@@ -1,0 +1,48 @@
+package com.albunyaan.tube.ui.player
+
+import android.app.Activity
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.ViewGroup
+import androidx.media3.ui.PlayerView
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** Remote over the player's error / reconnect panel, where the PlayerView itself holds focus. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class PlayerPanelKeysTest {
+
+    private fun idle(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
+
+    @Test
+    fun theFirstPressOverAPanelIsNotSpentOnShowingControls() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val playerView = PlayerView(activity)
+        activity.setContentView(playerView)
+        // As PlayerFragment does while a panel is up: the controls behind it can't take focus, so the video holds it.
+        playerView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        playerView.isFocusable = true
+        playerView.requestFocus()
+        idle(1)
+
+        playerView.pinControls(true)
+        idle(10)
+        val up = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+        assertFalse("Up must go on to focus search (Fullscreen), not be eaten", playerView.dispatchKeyEvent(up))
+        assertTrue(playerView.isControllerFullyVisible)
+
+        playerView.pinControls(false) // the panel went away: the controls hide on their own again
+        assertEquals(5000, playerView.controllerShowTimeoutMs)
+    }
+}

@@ -1213,7 +1213,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.playerView.apply {
             setControllerAutoShow(true)
             setControllerHideOnTouch(true)
-            controllerShowTimeoutMs = 5000 // 5 seconds
+            controllerShowTimeoutMs = CONTROLS_TIMEOUT_MS
             setShowFastForwardButton(true)
             setShowNextButton(true)
             setShowPreviousButton(true)
@@ -2260,6 +2260,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         val panelUp = binding.panelUp()
         binding.playerView.descendantFocusability =
             if (panelUp) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS // Media3's default
+        binding.playerView.pinControls(panelUp && !binding.root.isInTouchMode)
         if (panelUp && !binding.root.isInTouchMode && binding.playerView.hasFocus()) {
             (binding.panelAction() ?: binding.playerView).requestFocus()
         }
@@ -4577,4 +4578,18 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
          *  Set to 3s to accommodate slow devices/TVs where rotation animation takes longer. */
         private const val ORIENTATION_UNLOCK_FALLBACK_MS = 3000L
     }
+}
+
+private const val CONTROLS_TIMEOUT_MS = 5000
+
+/**
+ * Remote: a D-pad press that reaches PlayerView while its controls aren't fully shown is spent on showing them. Over a
+ * panel with no button the video itself holds focus, so the first Up never reached Fullscreen. [pinned] keeps the
+ * controls (and the top bar that follows them) shown meanwhile, so the press goes on to focus search.
+ */
+internal fun PlayerView.pinControls(pinned: Boolean) {
+    val timeout = if (pinned) 0 else CONTROLS_TIMEOUT_MS
+    // Only on a change: Media3 re-shows visible controls on every set, which would restart their hide timer each update.
+    if (controllerShowTimeoutMs != timeout) controllerShowTimeoutMs = timeout
+    if (pinned) showController()
 }
