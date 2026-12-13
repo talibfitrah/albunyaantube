@@ -157,6 +157,7 @@
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/passwordField"
+                    android:saveEnabled="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="textPassword"
@@ -181,6 +182,7 @@
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/passwordConfirmField"
+                    android:saveEnabled="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="textPassword"
