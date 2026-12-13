@@ -740,6 +740,25 @@ struct ProfileBootstrapViewModelTests {
         #expect(fixture.session.state.me != nil, "nothing re-read /me, so the router could not move")
     }
 
+    /// A Google form whose first POST landed with its answer lost: the 409 says the profile is done, not the password.
+    /// It goes on to the password step; returning `.main` left a form `RootView` keeps up for the owed password,
+    /// with no error and no exit.
+    @Test func aProfileAlreadyCompleted409StillAttachesTheGooglePassword() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.pendingJSON),   // the session's /me
+                                                   .json(409, "{}"),               // POST /profile
+                                                   .json(200, Self.meJSON)])       // the refresh
+        await fixture.session.refresh(maxAttempts: 1)
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        await fixture.model.submit()
+
+        #expect(auth.passwordsSet == ["hunter2hunter2"], "the 409 skipped the password the form still owes")
+        #expect(fixture.model.nav == .main)
+        #expect(fixture.session.passwordPendingUid == nil)
+    }
+
     /// The 403 is NOT the 409's shape. The backend already re-checks the Firebase RECORD
     /// (`AccountController.java:117`), so it means the record itself is unverified — a federated
     /// ID such as Apple's "at Work & School", say — and `/me` still answers `pending_profile`. The

@@ -178,7 +178,8 @@ nonisolated enum AccountState: Sendable, Equatable {
     /// The account whose profile form committed and still owes its password (`ProfileBootstrapViewModel`). The commit
     /// already reads `active`, and a foreground -- returning from the Google sheet is one -- re-reads `/me`: without
     /// this the form was routed away mid-step, leaving the account with no password and no retry or sign-out exit.
-    /// `RootView.outcome` keeps the form up for this uid until the password is set or the session drops.
+    /// `RootView.outcome` keeps the form up for this uid until the password is set or the session drops. In memory: it
+    /// lasts for the current app run only.
     var passwordPendingUid: String?
 
     /// R7-P1 #3: the terminal under-13 verdict is up, and the session behind it is already gone.

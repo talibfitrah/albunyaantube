@@ -187,7 +187,6 @@ import Observation
                     dateOfBirth: Self.wireDate(dob, calendar: calendar),
                     phoneNumber: e164)
                 state.profileSaved = true
-                if state.passwordRequired { session.passwordPendingUid = formOwner }
             } catch {
                 // Stage 3 / M4: both of these were decoded, thrown, tested — and then collapsed
                 // into "couldn't save your profile", which for the 409 is a dead end BY
@@ -199,6 +198,10 @@ import Observation
                 // `pending_profile` — a re-read only re-rendered this form, a spinner that stopped
                 // on nothing every time. It falls to `default`: a visible `.saveFailed`.
                 switch error {
+                case .profileAlreadyCompleted where state.passwordRequired:
+                    // A POST that landed with its answer lost: the profile is done, the password is not. On to it, or
+                    // `RootView` keeps this form up for the owed password with no error and no exit.
+                    state.profileSaved = true
                 case .profileAlreadyCompleted:
                     await session.refresh()
                     state.isLoading = false
@@ -234,6 +237,9 @@ import Observation
         }
 
         if state.passwordRequired {
+            // Held only for the account still signed in: a drop during the POST cleared it (`tearDown`), and the late
+            // answer must not pin the form for a session that is gone.
+            if let formOwner, session.currentUid == formOwner { session.passwordPendingUid = formOwner }
             // The session can expire between the two phases. The profile is already committed, so
             // the only way back is a fresh sign-in — say what happened, never why.
             guard let formOwner, await auth.currentUser() != nil else {
