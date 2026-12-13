@@ -80,6 +80,26 @@ final class ShortsGestureChecks: XCTestCase {
         XCTAssertEqual(slider.normalizedSliderPosition, 0.8, accuracy: 0.1)
     }
 
+    /// The rail's Save, as the regular player's: shown once the per-video gate affirms (the debug allowance answers
+    /// `.allowed` for this one id), hidden for a Short it does not (the fixture gate's canned 503 is no answer).
+    func testTheRailOffersSaveOnlyWhenTheGateAllows() {
+        let allowed = openLoneShort("fixtureShortA", allowing: "fixtureShortA")
+        XCTAssertTrue(allowed.buttons["shorts.saveButton"].waitForExistence(timeout: 20), "no Save on an allowed Short")
+        allowed.terminate()
+        let refused = openLoneShort("fixtureShortB", allowing: "fixtureShortA")
+        XCTAssertFalse(refused.buttons["shorts.saveButton"].waitForExistence(timeout: 5), "Save on an unanswered Short")
+    }
+
+    private func openLoneShort(_ id: String, allowing allowedId: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fitrah-fake-container", "-fitrah-fake-auth", "active", "-onboarding_completed", "YES",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-fitrah-fake-player",
+                               "-fitrah-debug-offline-allowed", allowedId, "-fitrah-route", "shorts", id]
+        app.launch()
+        XCTAssertTrue(app.buttons["shorts.likeButton"].waitForExistence(timeout: 30), "the Short never played")
+        return app
+    }
+
     /// From the screen's very edge: the system flags only a touch that starts there as an edge touch (one 4 pt in does
     /// not begin the pop, measured 2026-11-14). On iPad that edge is the rail's.
     private func edgeSwipe(_ app: XCUIApplication, rtl: Bool) {

@@ -200,7 +200,7 @@ struct PlayerToolbar: View {
             .accessibilityIdentifier("player.saveButton")
             .accessibilityLabel(String(localized: "offline_save"))
         case .progress:
-            slotLabel(title: progressCaption) { progressRing }
+            slotLabel(title: progressCaption) { SaveProgressRing(fraction: offlineItem?.progressFraction ?? 0) }
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier("player.saveProgress")
             .accessibilityLabel(String(localized: "offline_save"))
@@ -224,24 +224,7 @@ struct PlayerToolbar: View {
         }
     }
 
-    /// Determinate ring, icon-sized. Not `ProgressView(value:).progressViewStyle(.circular)` --
-    /// on iOS that renders the indeterminate spinner regardless of the value.
-    private var progressRing: some View {
-        let fraction = offlineItem?.progressFraction ?? 0
-        return ZStack {
-            Circle().stroke(Color.textPrimary.opacity(0.2), lineWidth: 2)
-            Circle().trim(from: 0, to: fraction)
-                .stroke(Color.brand, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: 20, height: 20)
-    }
-
-    /// The Saved row's own status→key mapping (`SavedRowText`), not a third copy of it.
-    private var progressCaption: String {
-        let status = offlineItem.flatMap { OfflineStatus(rawValue: $0.status) } ?? .queued
-        return String(localized: String.LocalizationValue(SavedRowText.statusKey(status)))
-    }
+    private var progressCaption: String { SaveProgressRing.caption(offlineItem) }
 
     private func toolbarLabel(systemImage: String, title: String) -> some View {
         slotLabel(title: title) { Image(systemName: systemImage) }
@@ -261,6 +244,30 @@ struct PlayerToolbar: View {
         .foregroundStyle(Color.textPrimary)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .top)
         .contentShape(Rectangle())
+    }
+}
+
+/// The Save slot's running state, shared by `PlayerToolbar` and `ShortsOverlay`'s rail: a determinate ring,
+/// icon-sized. Not `ProgressView(value:).progressViewStyle(.circular)` -- on iOS that renders the indeterminate
+/// spinner regardless of the value. `track`: the Shorts rail draws on black, not the app's background.
+struct SaveProgressRing: View {
+    let fraction: Double
+    var track: Color = .textPrimary
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(track.opacity(0.2), lineWidth: 2)
+            Circle().trim(from: 0, to: fraction)
+                .stroke(Color.brand, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 20, height: 20)
+    }
+
+    /// The Saved row's own status→key mapping (`SavedRowText`), not a third copy of it.
+    static func caption(_ item: OfflineItem?) -> String {
+        let status = item.flatMap { OfflineStatus(rawValue: $0.status) } ?? .queued
+        return String(localized: String.LocalizationValue(SavedRowText.statusKey(status)))
     }
 }
 

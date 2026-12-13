@@ -42,7 +42,7 @@ extension View {
 
 /// The Shorts chrome over the Task 2 stage (Android `item_shorts_page.xml`, brief §9.2-§9.3): the
 /// full-screen tap target, the play/pause flash, the bottom channel/title block, the rail
-/// (Like / Share / audio language / captions) and the scrub bar. Back and the kebab live in
+/// (Like / Share / audio language / captions / Save) and the scrub bar. Back and the kebab live in
 /// `ShortsScreen`, over every branch. Exactly ONE `AVPlayer` is ever touched here --
 /// `model.currentPlayer`, handed off by `PlayerHostView` -- and it can be nil on the first render,
 /// so every control no-ops on nil.
@@ -66,6 +66,11 @@ struct ShortsOverlay: View {
     @State private var flashTask: Task<Void, Never>?
     @State private var isFavorite = false
     @State private var bannerMessage: BannerMessage?
+    /// The regular player's Save slot (`PlayerScreen`'s `saveGate`/`saveEnabled`, fail-closed until both land), per
+    /// Short: this overlay is one per Short (`ShortsScreen`'s `.id`), so its task is that Short's gate fetch.
+    @State private var saveGate: GateAnswer?
+    @State private var saveEnabled = false
+    @State private var saveSheetArgs: SaveSheetArgs?
 
     private enum Indicator { case play, pause }
 
@@ -114,7 +119,18 @@ struct ShortsOverlay: View {
             .padding(Spacing.md(widthClass))
         }
         .transientBanner($bannerMessage)
-        .task { isFavorite = container.favorites.isFavorite(args.videoId) }
+        .sheet(item: $saveSheetArgs) { SaveOfflineSheet(args: $0.args) }
+        .task {
+            isFavorite = container.favorites.isFavorite(args.videoId)
+            // `model.args` at the ask, as `PlayerScreen`'s gate: the resolve may have filled the channel since mount.
+            let slot = await PlayerScreen.saveSlot(
+                for: model.args,
+                downloadsEnabled: { await container.innerTube.remoteConfig.current().isDownloadsEnabled },
+                gate: { await PlayerScreen.offlineGateAnswer(container.offlineGate, for: model.args) })
+            guard let slot, !Task.isCancelled else { return }
+            saveEnabled = slot.enabled
+            saveGate = slot.gate
+        }
         // The periodic observer is an OWNER: (re)start on every player hand-off, cancel on
         // disappear -- the same start/store/cancel discipline `CaptionOverlay` uses.
         .onChange(of: model.currentPlayer, initial: true) { _, player in
@@ -235,6 +251,51 @@ struct ShortsOverlay: View {
             // Hides itself at <=1 option (ruling 52) -- nothing here writes its visibility.
             AudioLanguageMenu(model: model)
             CaptionsMenu(model: model)
+            // Android's rail ends with its download button. A saved file has nothing to save (`PlayerToolbar`).
+            if !model.isOfflinePlayback { saveButton }
+        }
+    }
+
+    // MARK: - Save (`PlayerToolbar.saveSlot`'s states, as rail glyphs)
+
+    private var offlineItem: OfflineItem? {
+        container.offlineStore.items.first { $0.videoId == args.videoId }
+    }
+
+    @ViewBuilder
+    private var saveButton: some View {
+        switch SaveAffordance.state(gate: saveGate, downloadsEnabled: saveEnabled,
+                                    itemStatus: offlineItem.flatMap { OfflineStatus(rawValue: $0.status) }) {
+        case .save:
+            Button {
+                saveSheetArgs = SaveSheetArgs(args: model.args)
+            } label: {
+                railGlyph("arrow.down.circle")
+            }
+            .accessibilityIdentifier("shorts.saveButton")
+            .accessibilityLabel(String(localized: "offline_save"))
+        case .progress:
+            SaveProgressRing(fraction: offlineItem?.progressFraction ?? 0, track: .white)
+                .shortsGlyph()
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("shorts.saveProgress")
+                .accessibilityLabel(String(localized: "offline_save"))
+                .accessibilityValue(SaveProgressRing.caption(offlineItem))
+        case .open:
+            // The saved file, in this same screen (`ShortsScreen`'s offline open), as the toolbar's Open pushes `.player`.
+            Button {
+                guard let itemId = offlineItem?.id else { return }
+                var offlineArgs = model.args.loneShort   // the offline open has no queue
+                offlineArgs.offlineItemId = itemId
+                router.push(.shorts(offlineArgs))
+            } label: {
+                railGlyph("checkmark.circle")
+            }
+            .accessibilityIdentifier("shorts.saveButton")
+            .accessibilityLabel(String(localized: "offline_save"))
+            .accessibilityValue(String(localized: "offline_status_completed"))
+        case .hidden:
+            EmptyView()
         }
     }
 
