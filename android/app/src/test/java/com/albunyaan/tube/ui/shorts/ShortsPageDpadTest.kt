@@ -37,7 +37,7 @@ class ShortsPageDpadTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         val steps = mutableListOf<Int>()
-        holder.takeDpadFocus { steps += it }
+        holder.takeDpadFocus { steps += it; true }
         assertTrue("the Short on screen holds focus, not the nav rail", video.isFocused)
 
         fun press(view: View, keyCode: Int) = view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
@@ -61,7 +61,7 @@ class ShortsPageDpadTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         val steps = mutableListOf<Int>()
-        holder.takeDpadFocus { steps += it }
+        holder.takeDpadFocus { steps += it; true }
         assertFalse("touch leaves focus alone", video.isFocused)
 
         // A remote or keyboard takes over: the window leaves touch mode as on a real key press.
@@ -72,5 +72,20 @@ class ShortsPageDpadTest {
         // Through the window, as a real press: the activity hands it down the focused chain.
         assertTrue(activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
         assertEquals(listOf(1), steps)
+    }
+
+    @Test
+    fun upAndDownWithNowhereToStepGoOnToFocusSearch() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_Albunyaan)
+        val holder = ShortsPageViewHolder(ItemShortsPageBinding.inflate(LayoutInflater.from(activity)))
+        activity.setContentView(holder.itemView)
+        val video = holder.itemView.findViewById<View>(R.id.shortTapTarget).apply { setOnClickListener {} }
+        shadowOf(Looper.getMainLooper()).idle()
+
+        holder.takeDpadFocus { false } // a lone Short, or a swipe still settling
+        assertFalse(video.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+        assertFalse(video.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)))
     }
 }

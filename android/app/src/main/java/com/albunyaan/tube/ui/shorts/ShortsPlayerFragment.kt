@@ -639,13 +639,16 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
     }
 
     /** Remote Down/Up on a Short: the next/previous one, as a swipe would; a Short playing alone has none. */
-    private fun stepShort(delta: Int) {
-        val pager = binding?.shortsPager ?: return
-        if (!pager.isUserInputEnabled) return
+    /** False when there is nowhere to step, so the key goes on to focus search. */
+    private fun stepShort(delta: Int): Boolean {
+        val pager = binding?.shortsPager ?: return false
+        if (!pager.isUserInputEnabled) return false
         val to = pager.currentItem + delta
-        when {
-            to in viewModel.items.value.indices -> pager.setCurrentItem(to, true)
-            delta > 0 -> viewModel.onPageChanged(pager.currentItem) // past the last: ask for the next page, as a swipe does
+        return when {
+            to in viewModel.items.value.indices -> true.also { pager.setCurrentItem(to, true) }
+            // Past the last: ask for the next page, as a swipe does.
+            delta > 0 && !viewModel.exhausted -> true.also { viewModel.onPageChanged(pager.currentItem) }
+            else -> false
         }
     }
 

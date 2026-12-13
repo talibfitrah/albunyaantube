@@ -178,7 +178,9 @@ class ShortsPlayerViewModel @AssistedInject constructor(
     val events: SharedFlow<LoadEvent> = _events.asSharedFlow()
 
     private var nextCursor: String? = null
-    private var exhausted = false
+    /** No more pages to load. */
+    var exhausted = false
+        private set
     private var cachedChannelHeader: ChannelHeader? = null
 
     /**

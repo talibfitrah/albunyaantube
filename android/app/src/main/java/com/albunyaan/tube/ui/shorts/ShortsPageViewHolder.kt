@@ -101,14 +101,15 @@ class ShortsPageViewHolder(
      * [step] to the previous/next Short; toward the action column reaches it, the other side the nav rail; from the
      * column, back toward the video returns to it (the video spans the page, so focus search by position misses it).
      */
-    fun takeDpadFocus(step: (Int) -> Unit) {
+    fun takeDpadFocus(step: (Int) -> Boolean) {
         val video = binding.shortTapTarget
         val rtl = video.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val towardColumn = if (rtl) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
         video.setOnKeyListener { _, keyCode, event ->
             event.action == KeyEvent.ACTION_DOWN && when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_DOWN -> true.also { step(1) }
-                KeyEvent.KEYCODE_DPAD_UP -> true.also { step(-1) }
+                // Nowhere to step (a lone Short, a swipe settling): not handled, so focus search goes on.
+                KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
+                KeyEvent.KEYCODE_DPAD_UP -> step(-1)
                 towardColumn -> binding.shortActionRail.requestFocus()
                 else -> false
             }
