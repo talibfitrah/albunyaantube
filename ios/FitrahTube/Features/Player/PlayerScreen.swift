@@ -237,6 +237,15 @@ struct PlayerScreen: View {
         Task { await model.retry() }
     }
 
+    /// Owner 2026-12-13: a Short in Up next opens the Shorts screen, as from any list (`Router.openVideo`).
+    private func openUpNext(_ model: PlayerViewModel, _ item: ContentItem, at index: Int) {
+        router.openVideo(PlayerArgs(item: item)) {
+            // An auto-advance while YouTube answered may have moved the queue: play only the row still tapped.
+            guard model.queue.items.indices.contains(index), model.queue.items[index].id == item.id else { return }
+            Self.playUpNext(model, at: index)
+        }
+    }
+
     /// An Up Next tap is the user's Play (round 3, m2), then the queue jump. The hold goes at the tap, as Retry's. The
     /// lock screen's next/previous does the same (`PlayerHostView.trackSkip`).
     static func playUpNext(_ model: PlayerViewModel, at index: Int) {
@@ -475,7 +484,7 @@ struct PlayerScreen: View {
         // address a row by video.
         if columns == 1 {
             ForEach(Array(zip(model.queue.upcoming.indices, model.queue.upcoming)), id: \.0) { index, item in
-                VideoRow(item: item.withoutChannel) { Self.playUpNext(model, at: index) }
+                VideoRow(item: item.withoutChannel) { openUpNext(model, item, at: index) }
                     .accessibilityIdentifier("player.upNext.row.\(index).\(item.id)")
                     .modifier(UpNextEnd(model: model, index: index))
             }
@@ -483,7 +492,7 @@ struct PlayerScreen: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: GridRules.cardGap(widthClass)),
                                      count: columns), spacing: GridRules.cardGap(widthClass)) {
                 ForEach(Array(zip(model.queue.upcoming.indices, model.queue.upcoming)), id: \.0) { index, item in
-                    VideoGridCell(item: item.withoutChannel) { Self.playUpNext(model, at: index) }
+                    VideoGridCell(item: item.withoutChannel) { openUpNext(model, item, at: index) }
                         .accessibilityIdentifier("player.upNext.row.\(index).\(item.id)")
                         .modifier(UpNextEnd(model: model, index: index))
                 }

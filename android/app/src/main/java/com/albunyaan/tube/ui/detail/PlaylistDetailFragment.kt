@@ -74,6 +74,9 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
 
+    @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
     private var latestPlaylistHeader: com.albunyaan.tube.data.playlist.PlaylistHeader? = null
     private var isPlaylistSavedNow: Boolean = false
     private var prefetchController: PredictivePrefetchController? = null
@@ -244,7 +247,17 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
         videosAdapter = PlaylistVideosAdapter { item, position ->
             Log.d(TAG, "Video clicked: ${item.title} at position $position")
             prefetchService.triggerPrefetch(item.videoId, lifecycleScope)
-            navigateToPlayer(item.videoId, position)
+            // A Short row opens alone in the Shorts player; Play all / shuffle stay a queue in the regular one.
+            val shortArgs = com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(
+                item.videoId,
+                androidx.core.os.bundleOf(
+                    "title" to item.title,
+                    "thumbnailUrl" to item.thumbnailUrl,
+                    "durationSeconds" to (item.durationSeconds ?: 0),
+                    "channelName" to item.channelName,
+                ),
+            )
+            videoOpener.open(this@PlaylistDetailFragment, item.videoId, shortArgs) { navigateToPlayer(item.videoId, position) }
         }
 
         binding?.videosRecyclerView?.apply {

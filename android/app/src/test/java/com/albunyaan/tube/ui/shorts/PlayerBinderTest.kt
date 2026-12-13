@@ -634,4 +634,41 @@ class PlayerBinderTest {
         )
     }
 
+    @Test
+    fun offline_aSavedCopyPlaysItsLocalFileWithoutResolving() = runTest(dispatcher) {
+        val ops = RecordingPlayerOps()
+        val repo = TestPlayerRepository()
+        val binder = PlayerBinder(
+            repo, ops, RecordingAttach(),
+            org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
+            isOnline = { false },
+            savedCopyUri = { id -> if (id == "S") "file:///data/downloads/S.mp4" else null },
+        )
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("no network resolve offline", repo.calls.isEmpty())
+        assertEquals(
+            "file:///data/downloads/S.mp4",
+            ops.mediaSources.single().mediaItem.localConfiguration?.uri.toString(),
+        )
+        assertTrue(ops.calls.containsAll(listOf("setRepeatModeOne", "prepare", "setPlayWhenReady=true")))
+    }
+
+    @Test
+    fun online_aSavedCopyStillStreams() = runTest(dispatcher) {
+        // Online the stream (and the server's gates) wins, as before.
+        val repo = TestPlayerRepository()
+        val binder = PlayerBinder(
+            repo, RecordingPlayerOps(), RecordingAttach(),
+            org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
+            isOnline = { true },
+            savedCopyUri = { "file:///data/downloads/S.mp4" },
+        )
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+
+        assertEquals(listOf("S"), repo.calls.map { it.videoId })
+    }
 }

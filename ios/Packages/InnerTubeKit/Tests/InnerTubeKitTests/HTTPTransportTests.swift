@@ -12,6 +12,22 @@ import Testing
         #expect(String(decoding: resp.body, as: UTF8.self) == "{\"ok\":true}")
     }
 
+    /// `followsRedirects: false` hands back the 3xx itself (the app's Shorts check, measured 2026-12-13 on catalog
+    /// lectures): `/shorts/{id}` is 200 for a Short and a 303 to `/watch` for a regular video. Live, gated as
+    /// `LiveResolveTests`: `INNERTUBE_LIVE=1 swift test --filter HTTPTransportTests`.
+    @Test(.tags(.live), .enabled(if: ProcessInfo.processInfo.environment["INNERTUBE_LIVE"] == "1"))
+    func aTransportThatRefusesRedirectsReturnsTheRedirect() async throws {
+        let transport = URLSessionTransport(followsRedirects: false, timeout: 5)
+        func head(_ id: String) async throws -> HTTPResponse {
+            try await transport.send(HTTPRequest(method: "HEAD", url: URL(string: "https://www.youtube.com/shorts/\(id)")!,
+                                                 headers: ["User-Agent": "Mozilla/5.0"], body: nil))
+        }
+        #expect(try await head("VBa1gUirtjg").status == 200)
+        let regular = try await head("kuCeDPGJnus")
+        #expect(regular.status == 303)
+        #expect(regular.headers.first { $0.key.lowercased() == "location" }?.value.contains("/watch?v=kuCeDPGJnus") == true)
+    }
+
     /// A byte source that counts what was pulled from it, so a test can see how much of a body was ever read.
     final class Pulled: @unchecked Sendable {
         private let lock = NSLock()

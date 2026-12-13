@@ -73,12 +73,21 @@ struct ShortsScreen: View {
         .task {
             guard model == nil else { return }
             // The Shorts tab's queue pages through `queueChannelId`; Me's (`queueItems` with no key) never pages; with
-            // neither (a deep link) one Short, as before.
-            let vm = PlayerViewModel(resolver: PlayerScreen.resolver(container: container),
-                                     settings: container.settings, args: args,
-                                     queueSource: ChannelQueueSource(browse: container.browse, channelTitle: args.channelName,
-                                                                     shorts: true),
-                                     hd: PlayerScreen.hdUpgrade(container: container))
+            // neither (a deep link) one Short, as before. A saved Short plays its file, alone, as `PlayerScreen`'s
+            // offline open does (no queue, no HD).
+            let vm = if let offlineItemId = args.offlineItemId {
+                PlayerViewModel(resolver: OfflineResolver(store: container.offlineStore, itemId: offlineItemId,
+                                                          base: container.offlineBase, gate: container.browseGate),
+                                settings: container.settings, args: args,
+                                channelApproved: { [gate = container.browseGate] id in await gate.channelIsApproved(id) })
+            } else {
+                PlayerViewModel(resolver: PlayerScreen.resolver(container: container),
+                                settings: container.settings, args: args,
+                                queueSource: ChannelQueueSource(browse: container.browse, channelTitle: args.channelName,
+                                                                shorts: true),
+                                hd: PlayerScreen.hdUpgrade(container: container),
+                                channelApproved: { [gate = container.browseGate] id in await gate.channelIsApproved(id) })
+            }
             model = vm
             await vm.open()
         }

@@ -59,8 +59,9 @@ object DownloadModule {
         storage: DownloadStorage,
         metrics: ExtractorMetricsReporter,
         expiryPolicy: DownloadExpiryPolicy,
-        @Named("applicationScope") scope: CoroutineScope
+        @Named("applicationScope") scope: CoroutineScope,
+        shortsDetector: com.albunyaan.tube.data.shorts.ShortsDetector,
     ): DownloadRepository {
-        return DefaultDownloadRepository(workManager, scheduler, storage, metrics, expiryPolicy, scope)
+        return DefaultDownloadRepository(workManager, scheduler, storage, metrics, expiryPolicy, scope, shortsDetector)
     }
 }

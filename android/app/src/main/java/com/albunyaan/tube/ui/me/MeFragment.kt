@@ -79,6 +79,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
     @Inject lateinit var prefetchService: com.albunyaan.tube.player.StreamPrefetchService
     @Inject lateinit var playbackFeatureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags
     @Inject lateinit var shortsQueueHandover: com.albunyaan.tube.data.shorts.ShortsQueueHandover
+    @Inject lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
 
     // B13: created lazily so requireContext() is safe at first use (onResume or later).
     private val settingsPreferences: SettingsPreferences by lazy { SettingsPreferences(requireContext()) }
@@ -637,7 +638,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
                     putInt("durationSeconds", (video.durationSeconds ?: 0L).toInt())
                     putLong("viewCount", video.viewCount ?: -1L)
                 }
-                findNavController().navigate(R.id.playerFragment, args)
+                videoOpener.open(this, args, R.id.playerFragment)
             }
         }
     }
@@ -657,7 +658,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             putLong("viewCount", -1L)
         }
         if (findNavController().currentDestination?.id == R.id.meFragment) {
-            findNavController().navigate(R.id.playerFragment, args)
+            videoOpener.open(this, args, R.id.playerFragment)
         }
     }
 

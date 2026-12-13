@@ -166,7 +166,8 @@ struct OfflineManagerTests {
     /// `persistent`: an on-disk store under the base, as the live container opens (stage 9 I-C10.1: the in-memory store
     /// is what `makeModelContainer` falls back to, and the thumbnail sweep must tell the two apart).
     private func makeRig(_ outcome: RecordingResolver.Outcome = .hls, relaunching previous: Rig? = nil, persistent: Bool = false,
-                         thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil }) -> Rig {
+                         thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
+                         askIsShort: @escaping @Sendable (String) async -> Void = { _ in }) -> Rig {
         // Round 1 / M1: a SPACE in the base, as production's `Library/Application Support` has —
         // every path lookup a fix-up missed shows here, not only on a device.
         let base = previous?.base ?? FileManager.default.temporaryDirectory
@@ -215,7 +216,7 @@ struct OfflineManagerTests {
             },
             downloadsEnabled: { await flags.downloadsEnabled() },
             refusesOwner: { flags.refusedOwners.contains($0) },
-            thumbnail: thumbnail)
+            thumbnail: thumbnail, askIsShort: askIsShort)
         return Rig(manager: manager, store: store, container: container, engine: engine,
                    resolver: resolver, flags: flags, base: base)
     }
@@ -250,6 +251,16 @@ struct OfflineManagerTests {
     /// iOS pipeline stage 5 F1: the offline player's favourite needs the duration and channel name
     /// the streaming player had (the backend refuses a blank channel), so the save carries both
     /// from the player's args onto the row.
+    /// Owner 2026-12-13: a save (online by definition) asks once whether the video is a Short, so the saved copy opens
+    /// in the Shorts screen offline, as on Android.
+    @Test(.timeLimit(.minutes(1))) func aSaveAsksWhetherTheVideoIsAShort() async throws {
+        let (asked, ask) = AsyncStream.makeStream(of: String.self)
+        let rig = makeRig(.hls, askIsShort: { ask.yield($0) }); defer { rig.cleanUp() }
+        _ = await save(rig)
+        var iterator = asked.makeAsyncIterator()
+        #expect(await iterator.next() == Self.lectureVideoId)
+    }
+
     @Test func theSaveStampsThePlayersDurationAndChannelNameOnTheRow() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
         let args = PlayerArgs(videoId: Self.lectureVideoId, title: "Lecture", channelName: "Channel",

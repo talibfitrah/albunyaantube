@@ -33,6 +33,9 @@ class ChannelVideosTabFragment : BaseChannelListTabFragment<ChannelVideo>() {
     @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
 
+    @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
     private var prefetchController: PredictivePrefetchController? = null
 
     override val tab: ChannelTab = ChannelTab.VIDEOS
@@ -58,8 +61,8 @@ class ChannelVideosTabFragment : BaseChannelListTabFragment<ChannelVideo>() {
             prefetchService.triggerPrefetch(video.id, lifecycleScope)
             // Navigate to video player. Pass channelId so the player kebab's
             // Report action can scope the report to this channel as parent.
-            findNavController().navigate(
-                R.id.action_global_playerFragment,
+            videoOpener.open(
+                this@ChannelVideosTabFragment,
                 android.os.Bundle().apply {
                     putString("videoId", video.id)
                     putString("title", video.title)

@@ -146,6 +146,21 @@ nonisolated struct PlayerArgs: Hashable, Sendable {
     /// name opens it). An unapproved or not-yet-checked channel is mentioned nowhere -- name line, lock screen, Cast.
     /// `channelName` itself stays for favourites (`PutFavoriteRequest` @NotBlank).
     var shownChannelName: String? { approvedChannelId == nil ? nil : channelName }
+
+    /// A Short opened from anywhere but the Shorts surfaces (`Router.openVideo`): that Short alone, no queue (neither
+    /// `queueChannelId` nor `queueItems`), as a deep link opens one. Its channel rides along only from that channel's
+    /// own list, the context the Shorts tab names it in; any other (a playlist row's uploader) is not known to be
+    /// approved (owner ruling 2026-12-12), so the overlay names none. `channelName` stays for a favourite.
+    var loneShort: PlayerArgs {
+        var short = PlayerArgs(videoId: videoId, title: title, channelName: channelName, thumbnailURL: thumbnailURL,
+                               description: description, durationSeconds: durationSeconds, viewCount: viewCount)
+        if queueChannelId != nil, queueChannelId == channelId {
+            short.channelId = channelId
+            short.channelAvatarURL = channelAvatarURL
+        }
+        short.offlineItemId = offlineItemId
+        return short
+    }
 }
 
 extension PlayerArgs {

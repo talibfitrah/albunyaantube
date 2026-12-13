@@ -240,6 +240,27 @@ class DownloadRepositoryTest {
             assertEquals("UClecturer", request.channelId)
         }
 
+    @Test
+    fun `a download asks whether it is a Short while online`() =
+        runTest {
+            // So a saved Short opens in the Shorts player offline too.
+            val detector: com.albunyaan.tube.data.shorts.ShortsDetector = org.mockito.kotlin.mock()
+            val scope = TestScope(StandardTestDispatcher(testScheduler))
+            DefaultDownloadRepository(
+                workManager = workManager,
+                scheduler = DownloadScheduler(workManager),
+                storage = storage,
+                metrics = NoopMetricsReporter,
+                expiryPolicy = DownloadExpiryPolicy(Clock.systemUTC()),
+                scope = scope,
+                shortsDetector = detector,
+            ).enqueue(DownloadRequest(id = "VBa1gUirtjg_1700000000000", title = "Short", videoId = "VBa1gUirtjg"))
+            scope.testScheduler.runCurrent()
+
+            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg") }
+            workManager.cancelAllWork().result.get()
+        }
+
     private fun repository(scope: CoroutineScope): DefaultDownloadRepository =
         DefaultDownloadRepository(
             workManager = workManager,
@@ -247,7 +268,8 @@ class DownloadRepositoryTest {
             storage = storage,
             metrics = NoopMetricsReporter,
             expiryPolicy = DownloadExpiryPolicy(Clock.systemUTC()),
-            scope = scope
+            scope = scope,
+            shortsDetector = org.mockito.kotlin.mock(),
         )
 
     private fun enqueueDelayedDownloadWork(downloadId: String) {

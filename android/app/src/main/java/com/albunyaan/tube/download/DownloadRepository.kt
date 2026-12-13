@@ -116,7 +116,9 @@ class DefaultDownloadRepository(
     private val storage: DownloadStorage,
     private val metrics: ExtractorMetricsReporter,
     private val expiryPolicy: DownloadExpiryPolicy,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** Asked at enqueue (online by definition), so a saved Short opens in the Shorts player offline too. */
+    private val shortsDetector: com.albunyaan.tube.data.shorts.ShortsDetector,
 ) : DownloadRepository {
 
     private val entries = MutableStateFlow<List<DownloadEntry>>(emptyList())
@@ -424,6 +426,7 @@ class DefaultDownloadRepository(
         }
         metrics.onDownloadStarted(request.id, request.videoId)
         observeWork(workId, request)
+        scope.launch { shortsDetector.isShort(request.videoId) }
     }
 
     private fun metadataFrom(info: WorkInfo): DownloadFileMetadata? {

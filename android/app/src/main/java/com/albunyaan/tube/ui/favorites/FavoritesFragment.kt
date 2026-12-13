@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class FavoritesFragment : Fragment(R.layout.fragment_favorites) {
 
+    @javax.inject.Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
     private var binding: FragmentFavoritesBinding? = null
     private val viewModel: FavoritesViewModel by viewModels()
     private val adapter = FavoritesAdapter(
@@ -95,7 +98,7 @@ class FavoritesFragment : Fragment(R.layout.fragment_favorites) {
             "thumbnailUrl" to favorite.thumbnailUrl,
             "durationSeconds" to favorite.durationSeconds
         )
-        findNavController().navigate(R.id.action_global_playerFragment, bundle)
+        videoOpener.open(this, bundle)
     }
 
     private fun onRemoveClicked(favorite: FavoriteVideo) {

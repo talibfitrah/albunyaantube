@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
 
     // Track pending navigation listener to prevent memory leaks
     private var pendingNavigationListener: NavController.OnDestinationChangedListener? = null
+    /** A link taken by [handleDeepLink] and not opened yet: kept across a recreation (theme, locale) before the shell. */
+    private var pendingDeepLink: Intent? = null
 
     /**
      * ANDROID-PLAY-02: single POST_NOTIFICATIONS launcher for every download
@@ -119,13 +121,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Handle intent only on fresh launch (not recreation)
+        // Handle intent only on fresh launch (not recreation); a recreation re-takes only a link not opened yet.
         if (savedInstanceState == null) {
             intent?.let { pendingIntent ->
                 binding.root.post {
                     handleIntent(pendingIntent)
                 }
             }
+        } else {
+            androidx.core.os.BundleCompat.getParcelable(savedInstanceState, KEY_PENDING_DEEP_LINK, Intent::class.java)
+                ?.let { link -> binding.root.post { handleDeepLink(link) } }
         }
 
         observeAccountStatusEvents()
@@ -357,42 +362,63 @@ class MainActivity : AppCompatActivity() {
      * Handle ACTION_VIEW deep links (albunyaantube:// scheme).
      * Deep links are defined in main_tabs_nav.xml which is hosted in MainShellFragment.
      */
-    private fun handleDeepLink(intent: Intent) {
-        val uri = intent.data ?: return
+    private fun handleDeepLink(activityIntent: Intent) {
+        val uri = activityIntent.data ?: return
+        // This handler is the link's one owner. The tabs graph's NavController also opens the activity's link by itself
+        // when it is first set, which opened a cold-start video link twice (and a Short in both players): it gets none.
+        val intent = Intent(activityIntent)
+        activityIntent.data = null
+        pendingDeepLink = intent
         if (BuildConfig.DEBUG) {
             // Log scheme and host only, not the path which may contain user-specific IDs
             android.util.Log.d("MainActivity", "Handling deep link: ${uri.scheme}://${uri.host}/...")
         }
+        // A video link (albunyaantube://video/{id}, .../watch/{id}) to a Short opens the Shorts player, as every tap does.
+        val segments = uri.pathSegments
+        val videoId = when {
+            uri.scheme == "albunyaantube" && uri.host == "video" -> segments.firstOrNull()
+            segments.size >= 2 && segments[segments.size - 2] == "watch" -> segments.last()
+            else -> null
+        }
+        if (videoId.isNullOrBlank()) return openDeepLink(uri) { it.handleDeepLink(intent) }
+        lifecycleScope.launch {
+            val isShort = shortsDetector.isShort(videoId) == true
+            openDeepLink(uri) { nav ->
+                if (isShort) {
+                    nav.navigate(
+                        R.id.action_global_shortsPlayerFragment,
+                        com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(videoId),
+                    )
+                } else {
+                    nav.handleDeepLink(intent)
+                }
+            }
+        }
+    }
 
+    private fun openDeepLink(uri: android.net.Uri, openLink: (NavController) -> Unit) {
+        val open = { nav: NavController -> pendingDeepLink = null; openLink(nav) }
         try {
             val currentDest = navController.currentDestination?.id
             if (currentDest == R.id.mainShellFragment) {
                 // We're already in the app, route to nested nav controller
                 val nestedNav = getNestedNavController()
                 if (nestedNav != null) {
-                    nestedNav.handleDeepLink(intent)
+                    open(nestedNav)
                 } else {
                     // Nested nav not ready yet, wait for it
                     if (BuildConfig.DEBUG) {
                         android.util.Log.d("MainActivity", "Nested nav not ready for deep link, waiting")
                     }
                     waitForNestedNavControllerThenExecute(
-                        action = { controller -> controller.handleDeepLink(intent) }
+                        action = { controller -> open(controller) }
                     )
                 }
-            } else if (currentDest == R.id.splashFragment || currentDest == R.id.onboardingFragment) {
-                // We're on splash/onboarding, wait for mainShell then handle deep link
-                waitForMainShellThenNavigate { nestedNavController ->
-                    nestedNavController.handleDeepLink(intent)
-                }
             } else {
-                // Fallback: wait for nested controller to be ready then handle
-                if (BuildConfig.DEBUG) {
-                    android.util.Log.d("MainActivity", "Deep link in transition state, waiting for nested nav")
+                // Splash, onboarding, sign-in or a transition: wait for the shell, however long (a sign-in included).
+                waitForMainShellThenNavigate { nestedNavController ->
+                    open(nestedNavController)
                 }
-                waitForNestedNavControllerThenExecute(
-                    action = { nestedNavController -> nestedNavController.handleDeepLink(intent) }
-                )
             }
         } catch (e: Exception) {
             if (BuildConfig.DEBUG) {
@@ -506,6 +532,12 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var syncManager: SyncManager
     @Inject @Named("applicationScope") lateinit var appScope: CoroutineScope
     @Inject lateinit var minVersionGate: MinVersionGate
+    @Inject lateinit var shortsDetector: com.albunyaan.tube.data.shorts.ShortsDetector
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingDeepLink?.let { outState.putParcelable(KEY_PENDING_DEEP_LINK, it) }
+    }
 
     override fun onDestroy() {
         // Clean up any pending navigation listener to prevent leaks
@@ -678,3 +710,5 @@ class MainActivity : AppCompatActivity() {
         mainShellFragment?.setBottomNavVisibility(visible)
     }
 }
+
+private const val KEY_PENDING_DEEP_LINK = "pendingDeepLink"

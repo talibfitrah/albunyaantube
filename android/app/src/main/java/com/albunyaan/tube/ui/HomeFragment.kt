@@ -39,6 +39,9 @@ class HomeFragment : Fragment(R.layout.fragment_home_new) {
     lateinit var prefetchService: StreamPrefetchService
 
     @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
+    @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
 
     @Inject
@@ -150,7 +153,7 @@ class HomeFragment : Fragment(R.layout.fragment_home_new) {
 
     private fun navigateToPlayer(video: ContentItem.Video) {
         prefetchService.triggerTapPrefetch(video, viewLifecycleOwner.lifecycleScope)
-        findNavController().navigate(R.id.action_global_playerFragment, PlayerFragment.argsFor(video))
+        videoOpener.open(this, PlayerFragment.argsFor(video))
     }
 
     private fun setupRecyclerView(binding: FragmentHomeNewBinding) {

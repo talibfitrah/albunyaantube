@@ -45,6 +45,9 @@ class VideosFragmentNew : Fragment(R.layout.fragment_simple_list) {
     lateinit var prefetchService: StreamPrefetchService
 
     @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
+    @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
 
     @Inject
@@ -146,7 +149,7 @@ class VideosFragmentNew : Fragment(R.layout.fragment_simple_list) {
     private fun navigateToPlayer(video: ContentItem.Video) {
         prefetchService.triggerTapPrefetch(video, viewLifecycleOwner.lifecycleScope)
         // Navigate using global action since player is now in main_tabs_nav
-        findNavController().navigate(R.id.action_global_playerFragment, PlayerFragment.argsFor(video))
+        videoOpener.open(this, PlayerFragment.argsFor(video))
     }
 
     private fun observeViewModel() {

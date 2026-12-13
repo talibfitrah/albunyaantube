@@ -127,10 +127,25 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var playbackListener: Player.Listener? = null
     private var trackSelector: QualityTrackSelector? = null
     private val viewModel: PlayerViewModel by viewModels()
+    @Inject lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
     private val upNextAdapter = UpNextAdapter { item ->
-        viewModel.playItem(item)
-        // Remote: the picked video plays in the collapsed header; focusing it expands the header (followDpadFocus).
-        binding?.playerView?.let { if (!it.isInTouchMode) it.requestFocus() }
+        // A Short replaces this player with the Shorts player (as openDownload replaces it); auto-advance stays here.
+        val shortArgs = com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(
+            item.streamId,
+            androidx.core.os.bundleOf(
+                "title" to item.title,
+                "thumbnailUrl" to item.thumbnailUrl,
+                "durationSeconds" to item.durationSeconds,
+                "channelName" to item.channelName,
+                "channelId" to item.sourceChannelId,
+            ),
+        )
+        val replaceThis = androidx.navigation.NavOptions.Builder().setPopUpTo(R.id.playerFragment, true).build()
+        videoOpener.open(this@PlayerFragment, item.streamId, shortArgs, replaceThis) {
+            viewModel.playItem(item)
+            // Remote: the picked video plays in the collapsed header; focusing it expands the header (followDpadFocus).
+            binding?.playerView?.let { if (!it.isInTouchMode) it.requestFocus() }
+        }
     }
     /** Up next's last row while a page failed: Retry, then the loading row while the retry is in flight. */
     private val upNextFooter = ListFooterAdapter(

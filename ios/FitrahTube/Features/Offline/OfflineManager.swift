@@ -164,6 +164,8 @@ actor OfflineManager: OfflineSaving {
     /// whose cache usually already holds the player's). Nil = keep none; the default, so a test
     /// rig never reaches the network.
     private let thumbnail: @Sendable (URL) async -> Data?
+    /// Asks once, online (a save is), whether the video is a Short, so its saved copy opens in the Shorts screen offline.
+    private let askIsShort: @Sendable (String) async -> Void
 
     /// Test hook: which ids currently wait on a retry timer.
     var pendingRetryIds: Set<String> { Set(retries.keys) }
@@ -180,7 +182,8 @@ actor OfflineManager: OfflineSaving {
          now: @escaping @Sendable () -> Date,
          downloadsEnabled: @escaping @Sendable () async -> Bool = { true },
          refusesOwner: @escaping @MainActor @Sendable (String) -> Bool = { _ in false },
-         thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil }) {
+         thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
+         askIsShort: @escaping @Sendable (String) async -> Void = { _ in }) {
         self.store = store
         self.engine = engine
         self.resolver = resolver
@@ -192,6 +195,7 @@ actor OfflineManager: OfflineSaving {
         self.downloadsEnabled = downloadsEnabled
         self.refusesOwner = refusesOwner
         self.thumbnail = thumbnail
+        self.askIsShort = askIsShort
         self.baseDirectory = baseDirectory
         directory = OfflineStorage.directoryURL(base: baseDirectory)
         Task { [engine] in
@@ -202,6 +206,7 @@ actor OfflineManager: OfflineSaving {
     // MARK: - OfflineSaving
 
     func save(videoId: String, quality: String, audioOnly: Bool, metadata: OfflineMetadata) async {
+        Task { [askIsShort] in await askIsShort(videoId) }
         let owner = metadata.userId
         let item = OfflineItem(videoId: videoId, title: metadata.title, channelName: metadata.channelName,
                                thumbnailUrl: metadata.thumbnailUrl, qualityLabel: quality, audioOnly: audioOnly,

@@ -67,7 +67,48 @@ nonisolated enum ReselectAction: Equatable {
         let token: Int
     }
 
-    func push(_ route: Route) {
+    /// Owner 2026-12-13: every Short opens in the Shorts screen, wherever it is tapped. Set by `FitrahTubeApp.init`;
+    /// nil (tests, previews) pushes every route as given.
+    var shorts: ShortsDetector?
+    /// A video open waiting on `shorts`' answer (at most ~2 s). A second tap meanwhile is dropped: one open per tap.
+    private(set) var pendingOpen: Task<Void, Never>?
+
+    /// `playback`: Play all / shuffle, which play a list in the regular player whatever its first video is.
+    func push(_ route: Route, playback: Bool = false) {
+        switch route {
+        case .player(let args) where !playback:
+            let tab = selectedTab
+            openVideo(args) { [weak self] in self?.show(route, on: tab) }
+        case .shorts(let args):
+            // The channel Shorts tab's and Me's Shorts rows are Shorts by their source; a bare deep link may not be.
+            if args.queueChannelId != nil || args.queueItems != nil {
+                shorts?.rememberShorts([args.videoId] + (args.queueItems ?? []).map(\.id))
+            }
+            show(route)
+        default:
+            show(route)
+        }
+    }
+
+    /// The ONE place that decides where a tapped video opens: a Short in the Shorts screen, alone; anything else (and a
+    /// video YouTube did not answer for) through `otherwise` -- the player push, or an Up next tap's queue jump.
+    func openVideo(_ args: PlayerArgs, otherwise: @escaping @MainActor () -> Void) {
+        guard pendingOpen == nil else { return }
+        guard let shorts, !args.shuffled, !args.isLive, args.liveChannelId == nil else { return otherwise() }
+        if let known = shorts.cached(args.videoId) { return known ? show(.shorts(args.loneShort)) : otherwise() }
+        let tab = selectedTab
+        let depth = paths[tab]?.count ?? 0
+        pendingOpen = Task { [weak self] in
+            let isShort = await shorts.isShort(args.videoId)
+            guard let self else { return }
+            pendingOpen = nil
+            // The user left (Back, another tab) while YouTube answered: the tap's screen is gone, so nothing opens.
+            guard selectedTab == tab, (paths[tab]?.count ?? 0) == depth else { return }
+            if isShort == true { show(.shorts(args.loneShort), on: tab) } else { otherwise() }
+        }
+    }
+
+    private func show(_ route: Route, on tab: Tab? = nil) {
         // A player or Shorts push is always a tap or a deep link: the user's Play (round 3 m2). Here,
         // not where the screen mounts (round 5, N2): an iPad resize across 600 pt re-runs the mount.
         // One video plays at a time (2026-11-03 double audio): every open of a new one -- tap, deep
@@ -82,7 +123,7 @@ nonisolated enum ReselectAction: Equatable {
             PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true }
         default: break
         }
-        paths[selectedTab, default: []].append(route)
+        paths[tab ?? selectedTab, default: []].append(route)
     }
 
     /// See `submissionsToken`.

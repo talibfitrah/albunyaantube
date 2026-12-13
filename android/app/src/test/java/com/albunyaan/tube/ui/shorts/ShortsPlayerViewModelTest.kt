@@ -58,6 +58,7 @@ class ShortsPlayerViewModelTest {
     private val feed: ShortsFeedRepository = mock()
     private val favorites: FavoritesRepository = mock()
     private val channelDetailRepo: ChannelDetailRepository = mock()
+    private val contentService: com.albunyaan.tube.data.source.ContentService = mock()
     private val bufferPolicy: AdaptiveBufferPolicy = mock()
     private val featureFlags: PlaybackFeatureFlags = mock()
     private val neverFreezeFactory: NeverFreezeTrackSelectionFactory = mock()
@@ -140,7 +141,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -166,7 +167,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -207,7 +208,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -238,7 +239,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -264,7 +265,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -314,7 +315,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -345,7 +346,7 @@ class ShortsPlayerViewModelTest {
     fun noChannelAndNoShort_loadsNothing() = runTest(dispatcher) {
         // No route opens the player this way; it used to fall back to a global feed of short videos, now gone.
         val vm = ShortsPlayerViewModel(
-            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser, initialShortId = null, channelId = null,
         )
@@ -367,7 +368,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -397,7 +398,7 @@ class ShortsPlayerViewModelTest {
         context = context,
         feed = feed,
         favorites = favorites,
-        channelDetailRepo = channelDetailRepo,
+        channelDetailRepo = channelDetailRepo, contentService = contentService,
         bufferPolicy = bufferPolicy,
         featureFlags = featureFlags,
         neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -606,8 +607,45 @@ class ShortsPlayerViewModelTest {
         verify(favorites, never()).toggleFavorite(any(), any(), any(), anyOrNull(), any())
     }
 
-    private fun noHeaderChannelVm() = ShortsPlayerViewModel(
+    @Test
+    fun aShortOpenedWithNoChannelNamesItsUploaderOnceTheRegistryApprovedIt() = runTest(dispatcher) {
+        // Owner ruling 2026-12-12, as the regular player: the channel from the Short's own resolve, only if approved.
+        whenever(contentService.isInApprovedRegistry(com.albunyaan.tube.data.source.AvailabilityCheckType.CHANNEL, "UCapproved"))
+            .thenReturn(true)
+        val vm = aloneVm("s1")
+        advanceUntilIdle()
+
+        vm.onStreamResolved("s1", ResolvedStreams("s1", emptyList(), emptyList(), durationSeconds = 30,
+            uploaderChannelId = "UCapproved", uploaderName = "Lecturer"))
+        advanceUntilIdle()
+
+        assertEquals("UCapproved", vm.items.value.single().channelId)
+        assertEquals("Lecturer", vm.items.value.single().channelName)
+    }
+
+    @Test
+    fun aShortOpenedWithNoChannelNamesNoUnapprovedUploader() = runTest(dispatcher) {
+        whenever(contentService.isInApprovedRegistry(any(), any())).thenReturn(false)
+        val vm = aloneVm("s1")
+        advanceUntilIdle()
+
+        vm.onStreamResolved("s1", ResolvedStreams("s1", emptyList(), emptyList(), durationSeconds = 30,
+            uploaderChannelId = "UCother", uploaderName = "Someone"))
+        advanceUntilIdle()
+
+        assertEquals("no channel row: it needs a channel id", "", vm.items.value.single().channelId)
+    }
+
+    /** A Short opened from any list (VideoOpener): no queue, no channel passed. */
+    private fun aloneVm(initialShortId: String) = ShortsPlayerViewModel(
         context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+        contentService = contentService, bufferPolicy = bufferPolicy, featureFlags = featureFlags,
+        neverFreezeTrackSelectionFactory = neverFreezeFactory, coldStartQualityChooser = coldStartQualityChooser,
+        initialShortId = initialShortId, channelId = null, initialShortTitle = "title-$initialShortId",
+    )
+
+    private fun noHeaderChannelVm() = ShortsPlayerViewModel(
+        context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo, contentService = contentService,
         bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
         coldStartQualityChooser = coldStartQualityChooser, initialShortId = null, channelId = "UC1",
     )
@@ -618,7 +656,7 @@ class ShortsPlayerViewModelTest {
         // global feed (since deleted) and play that feed's first Short.
 
         val vm = ShortsPlayerViewModel(
-            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+            context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
             coldStartQualityChooser = coldStartQualityChooser, initialShortId = "v3", channelId = null,
             initialShortTitle = "title-v3", meQueue = emptyList(),
@@ -630,7 +668,7 @@ class ShortsPlayerViewModelTest {
     }
 
     private fun meVm(initialShortId: String, meQueue: List<ShortsItem>) = ShortsPlayerViewModel(
-        context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo,
+        context = context, feed = feed, favorites = favorites, channelDetailRepo = channelDetailRepo, contentService = contentService,
         bufferPolicy = bufferPolicy, featureFlags = featureFlags, neverFreezeTrackSelectionFactory = neverFreezeFactory,
         coldStartQualityChooser = coldStartQualityChooser, initialShortId = initialShortId, channelId = "UC2",
         initialShortTitle = "title-$initialShortId", meQueue = meQueue,
@@ -693,7 +731,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -728,7 +766,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,
@@ -751,7 +789,7 @@ class ShortsPlayerViewModelTest {
             feed = feed,
             favorites = favorites,
 
-            channelDetailRepo = channelDetailRepo,
+            channelDetailRepo = channelDetailRepo, contentService = contentService,
             bufferPolicy = bufferPolicy,
             featureFlags = featureFlags,
             neverFreezeTrackSelectionFactory = neverFreezeFactory,

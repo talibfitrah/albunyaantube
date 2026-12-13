@@ -89,7 +89,10 @@ class PlayerBinder private constructor(
      */
     private val dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider,
     private val mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
-    private val featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null
+    private val featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
+    private val isOnline: () -> Boolean = { true },
+    /** A completed saved copy's file URI for a video id, or null. Played offline only, as the regular player does. */
+    private val savedCopyUri: (String) -> String? = { null },
 ) {
 
     /** Production constructor — wires the real ExoPlayer-backed ops. */
@@ -99,7 +102,9 @@ class PlayerBinder private constructor(
         dashSourceBuilder: com.albunyaan.tube.player.DashSourceBuilder,
         dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider,
         mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
-        featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null
+        featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
+        isOnline: () -> Boolean = { true },
+        savedCopyUri: (String) -> String? = { null },
     ) : this(
         player = player,
         playerRepository = playerRepository,
@@ -110,7 +115,9 @@ class PlayerBinder private constructor(
         },
         dataSourceFactoryProvider = dataSourceFactoryProvider,
         mpdRegistry = mpdRegistry,
-        featureFlags = featureFlags
+        featureFlags = featureFlags,
+        isOnline = isOnline,
+        savedCopyUri = savedCopyUri,
     )
 
     /** Test-only constructor — fully decoupled from ExoPlayer / PlayerView. */
@@ -119,7 +126,12 @@ class PlayerBinder private constructor(
         ops: PlayerOps,
         attach: PlayerViewAttach,
         dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider,
-    ) : this(null, playerRepository, null, ops, attach, dataSourceFactoryProvider)
+        isOnline: () -> Boolean = { true },
+        savedCopyUri: (String) -> String? = { null },
+    ) : this(
+        null, playerRepository, null, ops, attach, dataSourceFactoryProvider,
+        isOnline = isOnline, savedCopyUri = savedCopyUri,
+    )
 
     /**
      * Minimal surface of player mutations needed for testing the rapid-swipe
@@ -400,6 +412,19 @@ class PlayerBinder private constructor(
         sourceChannelId: String?,
         forceRefresh: Boolean
     ) {
+        // Offline, a saved Short plays its file (the regular player's resolveDownload: no gate offline, one
+        // progressive source; DefaultDataSource reads file:). Online it streams, through the server's gates.
+        if (!isOnline()) savedCopyUri(videoId)?.let { uri ->
+            if (myGen != generation.get()) return
+            val factory = dataSourceFactoryProvider.forStreams(
+                ResolvedStreams(videoId, emptyList(), emptyList(), durationSeconds = null)
+            )
+            playerOps.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
+            playerOps.setRepeatModeOne()
+            playerOps.prepare()
+            playerOps.setPlayWhenReady(true)
+            return
+        }
         val initial: ResolvedStreams? = runCatching {
             playerRepository.resolveStreams(videoId, forceRefresh = forceRefresh, sourceChannelId = sourceChannelId)
         }.onFailure { error ->

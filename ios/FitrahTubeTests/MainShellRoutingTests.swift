@@ -69,6 +69,33 @@ struct MainShellRoutingTests {
         #expect(args?.offlineItemId == item.id, "the player route opened a saved video streaming")
     }
 
+    /// Owner 2026-12-13: a Short opened from any list arrives as a lone `.shorts` route (`Router.openVideo`); saved in
+    /// full, it plays its file there as it did in the player (offline too). A channel Shorts tab's keeps streaming: its
+    /// swipe queue is the channel's, which the offline path has none of.
+    @Test func aLoneShortsRouteOpensASavedShortLocally() throws {
+        let container = AppContainer.fake(offlineAllowedVideoId: "route-test")
+        let item = OfflineItem(videoId: "short-\(UUID().uuidString.prefix(8))", title: "T", channelName: "C",
+                               thumbnailUrl: nil, qualityLabel: "360p", audioOnly: false,
+                               status: OfflineStatus.completed.rawValue, completedAt: Date())
+        item.localPath = "\(item.id).mp4"
+        let file = OfflineStorage.fileURL(relativePath: "\(item.id).mp4", base: container.offlineBase)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: file)
+        try container.offlineStore.insert(item)
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            try? container.offlineStore.delete(item)
+        }
+        func opened(_ args: PlayerArgs) -> PlayerArgs? {
+            let leaf = leafValue(of: MainShellView().destination(for: .shorts(args), container: container))
+            return Mirror(reflecting: leaf).children.first { $0.label == "args" }?.value as? PlayerArgs
+        }
+        #expect(opened(PlayerArgs(videoId: item.videoId))?.offlineItemId == item.id, "a lone saved Short streamed")
+        var tab = PlayerArgs(videoId: item.videoId, channelId: "UCc")
+        tab.queueChannelId = "UCc"
+        #expect(opened(tab)?.offlineItemId == nil, "the Shorts tab's swipe queue was dropped for the saved copy")
+    }
+
     /// Phase 4 Task 17: the ONE new `Route` case this task adds — it lands WITH its screen, and
     /// with the Me kebab row that pushes it (`MeKebabItem.landed`).
     @Test func theProfileRouteRendersTheRealScreen() {

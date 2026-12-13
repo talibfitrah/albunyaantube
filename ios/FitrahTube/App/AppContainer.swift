@@ -124,6 +124,14 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
     /// Live-channel mode's channel-page read: ONE transport (`URLSession`) for every player, not one per player model.
     private(set) lazy var liveChannelPage = LiveChannelPage()
     private(set) lazy var network = NetworkMonitor()
+    /// Owner 2026-12-13: which videos are Shorts (`Router.openVideo`). Redirects not followed, 2 s; a fixture asks nowhere
+    /// (a canned 503: unknown, the regular player), the `gateTransport` precedent.
+    private(set) lazy var shortsDetector: ShortsDetector = {
+        #if DEBUG
+        if isFixture { return ShortsDetector(transport: FixedStatusTransport(status: 503), defaults: userDefaults) }
+        #endif
+        return ShortsDetector(transport: URLSessionTransport(followsRedirects: false, timeout: 2), defaults: userDefaults)
+    }()
     /// Phase 3 Task 5: the per-video `offlineAllowed` gate — ONE client shared by the player's
     /// Save button (via `PlayerScreen`) and the manager's revalidation sweep.
     private(set) lazy var offlineGate: OfflineGateClient = {
@@ -647,7 +655,8 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
             // CF-A-59: no save lands for an account whose deletion has started.
             refusesOwner: { [weak self] in self?.session.isDeparted($0) ?? false },
             // 1.0.4 I9: the one image fetch in the app, whose cache usually holds the player's copy.
-            thumbnail: { @MainActor url in await RemoteImage.cachedImage(for: url)?.jpegData(compressionQuality: 0.8) })
+            thumbnail: { @MainActor url in await RemoteImage.cachedImage(for: url)?.jpegData(compressionQuality: 0.8) },
+            askIsShort: { @MainActor [shortsDetector] id in _ = await shortsDetector.isShort(id) })
         observeOfflineGate(manager)
         return manager
     }

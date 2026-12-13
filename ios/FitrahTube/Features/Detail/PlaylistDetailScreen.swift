@@ -147,7 +147,7 @@ struct PlaylistDetailScreen: View {
     /// CF-B5-1: emission does not wait for the list; the player resolves the playlist itself.
     private func launch(shuffled: Bool) {
         guard let args = viewModel?.playAllArgs(shuffled: shuffled) else { return }
-        router.push(.player(args))
+        router.push(.player(args), playback: true)
     }
 
     private func toggleSaved() {

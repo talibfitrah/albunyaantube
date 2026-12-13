@@ -13,6 +13,8 @@ stable release.
 - Channel tabs (Android, iOS): a tab whose videos fit on the screen keeps loading by itself to the channel's first upload, instead of stopping after one or two pages behind a "Load more" button. Pull to refresh re-reads the channel, so new uploads and a new Live tab show. Android: a Videos tab whose first page is empty no longer stops at the latest ~100 uploads, and Retry after a failed first load loads the tab again. iOS: the About tab shows the channel's description; a list cut off by YouTube's bot check shows Retry instead of ending early.
 - Theme (Android): with Light chosen, the app no longer turns dark on a phone in dark mode after a video with dubbed audio is opened.
 - Unavailable live recordings (backend): a live stream whose recording YouTube no longer has (it says "This live stream recording is not available") is archived by validation instead of staying in search, where it could not be opened.
+- Shorts everywhere (Android, iOS): a Short opens in the Shorts player wherever it is tapped (search, Home, lists, Favorites, a playlist row, a channel's videos, Me, Downloads, Up next, a link); other videos open in the regular player as before. A saved Short plays its file in the Shorts player offline too. Its channel is named only when approved. Play all and shuffle stay in the regular player.
+- Excluded videos (iOS): a channel list no longer ends after 20 pages in a row of hidden videos; it pages on to the next video it may show, as on Android.
 
 - Android 1.0.10 (downloadable APK only) ships the TV remote and Shorts changes above. Google Play and the App Store get them with their next release.
 

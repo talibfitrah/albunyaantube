@@ -35,6 +35,7 @@ struct FitrahTubeApp: App {
         #endif
         // Cubic P1: the background-events relaunch seam — see `AppContainer.current`.
         AppContainer.current = container
+        Router.shared.shorts = container.shortsDetector
         // Phase 4 Task 2: an eager warm-up ONLY. `container` above is a stored property, and Swift
         // evaluates stored-property initializers before this body runs — so `AppContainer.live()`
         // has already gone by, and the auth builder inside it calls `configureIfPossible()` itself.

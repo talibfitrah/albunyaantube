@@ -10,13 +10,15 @@ import Foundation
 public struct URLSessionTransport: HTTPTransport, BoundedHTTPTransport {
     private let session: URLSession
 
-    public init() {
+    /// `followsRedirects: false` answers a 3xx as it came (its `Location` in the headers), for a caller asking where a
+    /// URL points rather than what is there (the app's Shorts check).
+    public init(followsRedirects: Bool = true, timeout: TimeInterval = 15) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
-        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForRequest = timeout
         configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: followsRedirects ? nil : RefusingRedirects(), delegateQueue: nil)
     }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -70,4 +72,10 @@ public struct URLSessionTransport: HTTPTransport, BoundedHTTPTransport {
         }
         return headers
     }
+}
+
+/// Returning nil from the redirect callback completes the task with the 3xx response itself.
+private final class RefusingRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
 }

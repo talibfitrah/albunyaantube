@@ -214,7 +214,12 @@ struct MainShellView: View {
             PlayerScreen(args: args.preferringSavedCopy(store: source.offlineStore, base: source.offlineBase,
                                                         isOnline: source.network.isOnline))
         case .shorts(let args):
-            ShortsScreen(args: args)
+            // Owner 2026-12-13: a lone Short (opened from a list, `Router.openVideo`) is local-first like `.player`; a
+            // Shorts tab's or Me's keeps streaming, for its swipe queue (the offline path has none).
+            let source = injected ?? container
+            ShortsScreen(args: args.queueChannelId != nil || args.queueItems != nil ? args
+                         : args.preferringSavedCopy(store: source.offlineStore, base: source.offlineBase,
+                                                    isOnline: source.network.isOnline))
         case .featured(let categoryId, let categoryName):
             FeaturedView(categoryId: categoryId, categoryName: categoryName)
         case .search:

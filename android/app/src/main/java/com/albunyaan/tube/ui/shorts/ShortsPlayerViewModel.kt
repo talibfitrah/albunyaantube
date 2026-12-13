@@ -46,6 +46,7 @@ class ShortsPlayerViewModel @AssistedInject constructor(
     private val feed: ShortsFeedRepository,
     private val favorites: FavoritesRepository,
     private val channelDetailRepo: ChannelDetailRepository,
+    @javax.inject.Named("real") private val contentService: com.albunyaan.tube.data.source.ContentService,
     private val bufferPolicy: com.albunyaan.tube.player.AdaptiveBufferPolicy,
     private val featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags,
     private val neverFreezeTrackSelectionFactory: com.albunyaan.tube.player.NeverFreezeTrackSelectionFactory,
@@ -230,6 +231,24 @@ class ShortsPlayerViewModel @AssistedInject constructor(
                 durationSeconds = it.durationSeconds.takeIf { d -> d > 0 } ?: resolved.durationSeconds ?: 0,
                 channelName = it.channelName.ifBlank { resolved.uploaderName.orEmpty() },
             )
+        }
+        nameApprovedUploader(videoId, resolved)
+    }
+
+    /**
+     * A Short opened with no channel (from any list, a deep link) names its uploader only once the registry approved
+     * it, as the regular player does (owner ruling 2026-12-12; isInApprovedRegistry fails closed). The channel row
+     * needs the channel id, so an unapproved uploader stays unnamed.
+     */
+    private fun nameApprovedUploader(videoId: String, resolved: com.albunyaan.tube.data.extractor.ResolvedStreams) {
+        val uploader = resolved.uploaderChannelId ?: return
+        if (_items.value.none { it.id == videoId && it.channelId.isBlank() }) return
+        viewModelScope.launch {
+            if (!contentService.isInApprovedRegistry(com.albunyaan.tube.data.source.AvailabilityCheckType.CHANNEL, uploader)) return@launch
+            _items.value = _items.value.map {
+                if (it.id != videoId || it.channelId.isNotBlank()) it
+                else it.copy(channelId = uploader, channelName = resolved.uploaderName ?: it.channelName)
+            }
         }
     }
 

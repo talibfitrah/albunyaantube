@@ -80,6 +80,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
     @Inject lateinit var dubAudioEnumerator: DubAudioEnumerator
     @Inject lateinit var dubAudioResolver: DubAudioResolver
     @Inject lateinit var shortsQueueHandover: com.albunyaan.tube.data.shorts.ShortsQueueHandover
+    @Inject lateinit var shortsDetector: com.albunyaan.tube.data.shorts.ShortsDetector
+    @Inject lateinit var networkMonitor: com.albunyaan.tube.util.NetworkMonitor
 
     private val viewModel: ShortsPlayerViewModel by viewModels {
         object : ViewModelProvider.Factory {
@@ -284,7 +286,9 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             dashSourceBuilder = dashSourceBuilder,
             dataSourceFactoryProvider = dataSourceFactoryProvider,
             mpdRegistry = mpdRegistry,
-            featureFlags = playbackFeatureFlags
+            featureFlags = playbackFeatureFlags,
+            isOnline = networkMonitor::isCurrentlyOnline,
+            savedCopyUri = { id -> downloadRepository.savedCopyOf(id)?.filePath?.let { java.io.File(it).toURI().toString() } },
         )
 
         // Stall watchdog: if BUFFERING persists past STALL_RECOVERY_MS, force
@@ -583,6 +587,9 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
      * cancels its own prior in-flight resolve on each new bind.
      */
     private fun bindPageWhenReady(position: Int, videoId: String, channelId: String? = null) {
+        // A channel Shorts tab's rows are Shorts by YouTube's own list: they open straight here next time, wherever
+        // tapped. Not Me's (some are Shorts by duration only) nor a shorts link's (any id).
+        if (arguments?.getBoolean(ARG_CHANNEL_QUEUE, false) == true) shortsDetector.remember(videoId)
         val b = binding ?: return
         val b2 = binder ?: return
         pushCachedAudioLanguagesForVideo(videoId)

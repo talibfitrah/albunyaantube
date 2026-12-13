@@ -103,7 +103,7 @@ struct ShortsOverlay: View {
                 HStack(alignment: .bottom, spacing: Spacing.md(widthClass)) {
                     // Task 4 live check 2: the id-only deep link has neither, and an empty scrim
                     // is a grey bar over the video.
-                    if Self.showsChannelRow(channelName: args.channelName, channelId: args.channelId) || args.title != nil {
+                    if Self.showsChannelRow(channelName: args.channelName, channelId: Self.rowChannelId(args)) || args.title != nil {
                         channelAndTitle
                     }
                     Spacer(minLength: 0)
@@ -161,7 +161,7 @@ struct ShortsOverlay: View {
     @ViewBuilder
     private var channelAndTitle: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if Self.showsChannelRow(channelName: args.channelName, channelId: args.channelId), let channelName = args.channelName {
+            if Self.showsChannelRow(channelName: args.channelName, channelId: Self.rowChannelId(args)), let channelName = args.channelName {
                 Button(action: openChannel) {
                     HStack(spacing: Spacing.sm) {
                         RemoteImage(url: args.channelAvatarURL)
@@ -200,9 +200,13 @@ struct ShortsOverlay: View {
         )
     }
 
+    /// The channel the row names: the queue's own, else the uploader once the registry approved it (a lone Short from
+    /// any list; owner ruling 2026-12-12, as Android's `nameApprovedUploader`).
+    static func rowChannelId(_ args: PlayerArgs) -> String? { args.channelId ?? args.approvedChannelId }
+
     /// Android `:631-642`: a tap goes to the channel only when the short carries an id.
     private func openChannel() {
-        guard let channelId = args.channelId, !channelId.isEmpty else { return }
+        guard let channelId = Self.rowChannelId(args), !channelId.isEmpty else { return }
         router.push(.channel(id: channelId, name: args.channelName, avatarURL: args.channelAvatarURL))
     }
 

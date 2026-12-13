@@ -45,6 +45,9 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
     lateinit var prefetchService: StreamPrefetchService
 
     @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
+    @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
 
     private var prefetchController: PredictivePrefetchController? = null
@@ -278,7 +281,7 @@ class SearchFragment : Fragment(R.layout.fragment_search) {
         when (item) {
             is ContentItem.Video -> {
                 prefetchService.triggerTapPrefetch(item, viewLifecycleOwner.lifecycleScope)
-                findNavController().navigate(R.id.action_global_playerFragment, PlayerFragment.argsFor(item))
+                videoOpener.open(this, PlayerFragment.argsFor(item))
             }
             is ContentItem.Channel -> {
                 findNavController().navigate(

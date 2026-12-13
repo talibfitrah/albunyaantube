@@ -33,6 +33,9 @@ class FeaturedListFragment : Fragment(R.layout.fragment_featured_list) {
     @Inject
     lateinit var prefetchService: StreamPrefetchService
 
+    @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
     private var binding: FragmentFeaturedListBinding? = null
 
     private val viewModel: FeaturedListViewModel by viewModels()
@@ -67,7 +70,7 @@ class FeaturedListFragment : Fragment(R.layout.fragment_featured_list) {
         when (item) {
             is ContentItem.Video -> {
                 prefetchService.triggerTapPrefetch(item, lifecycleScope)
-                findNavController().navigate(R.id.action_global_playerFragment, PlayerFragment.argsFor(item))
+                videoOpener.open(this, PlayerFragment.argsFor(item))
             }
             is ContentItem.Playlist -> {
                 findNavController().navigate(

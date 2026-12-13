@@ -47,6 +47,9 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
     @Inject
     lateinit var favoritesRepository: FavoritesRepository
 
+    @Inject
+    lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val binding = FragmentDownloadsBinding.bind(view).also { binding = it }
@@ -168,9 +171,23 @@ class DownloadsFragment : Fragment(R.layout.fragment_downloads) {
 
     /** Plays the download in FitrahTube's own player, from its local file (1.0.3). */
     private fun onOpenClicked(entry: DownloadEntry) {
-        findNavController().navigate(
-            R.id.action_global_playerFragment,
-            Bundle().apply { putString(PlayerFragment.ARG_DOWNLOAD_ID, entry.request.id) },
+        val openFile = {
+            findNavController().navigate(
+                R.id.action_global_playerFragment,
+                Bundle().apply { putString(PlayerFragment.ARG_DOWNLOAD_ID, entry.request.id) },
+            )
+        }
+        // A saved Short opens in the Shorts player (offline it plays this file there too); anything else here.
+        val request = entry.request
+        val shortArgs = com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(
+            request.videoId,
+            androidx.core.os.bundleOf(
+                "title" to (entry.metadata?.title ?: request.title),
+                "thumbnailUrl" to (entry.metadata?.thumbnailUrl ?: request.thumbnailUrl),
+                "channelName" to request.channelName,
+                "durationSeconds" to (request.durationSeconds ?: 0),
+            ),
         )
+        videoOpener.open(this, request.videoId, shortArgs, openRegular = openFile)
     }
 }
