@@ -568,4 +568,48 @@ class ProfileBootstrapViewModelTest {
         assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
         assertFalse(viewModel.ui.value.isLoading)
     }
+
+    private fun anotherSignedInUser(): FirebaseUser {
+        val google = mock<UserInfo> { on { providerId } doReturn "google.com" }
+        val other = mock<FirebaseUser> {
+            on { uid } doReturn "uid-2"
+            on { providerData } doReturn listOf(google)
+            on { updatePassword(any()) } doReturn Tasks.forResult(null)
+            on { reauthenticate(any()) } doReturn Tasks.forResult(null)
+        }
+        whenever(firebaseAuth.currentUser).thenReturn(other)
+        return other
+    }
+
+    @Test fun `a user change while the profile saves gets no password`() = runTest(dispatcher) {
+        val owner = googleUserSignedInLongAgo()
+        fillGoogleSignUpForm()
+        val other = anotherSignedInUser()
+        // Signed out and someone else signed in while the profile saved.
+        val profileSent = { mockingDetails(repository).invocations.any { it.method.name.startsWith("completeProfile") } }
+        whenever(firebaseAuth.currentUser).thenAnswer { if (profileSent()) other else owner }
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(other, never()).updatePassword(any())
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+    }
+
+    @Test fun `a profile saved for another user before process death is not trusted`() = runTest(dispatcher) {
+        googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle() // uid-1's profile saved; the chooser is up when the process dies
+
+        anotherSignedInUser()
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(repository, times(2)).completeProfile(any(), any(), anyOrNull()) // uid-2's own profile is sent
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
 }

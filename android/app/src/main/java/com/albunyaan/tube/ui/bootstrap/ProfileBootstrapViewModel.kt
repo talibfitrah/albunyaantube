@@ -95,8 +95,7 @@ class ProfileBootstrapViewModel @Inject constructor(
         val left: Set<BootstrapField> = emptySet(),
     )
 
-    // profileSaved outlives process death (Google's chooser can outlast the app): a re-sent profile that differs gets a 409.
-    private val _ui = MutableStateFlow(UiState(profileSaved = savedState[KEY_PROFILE_SAVED] ?: false))
+    private val _ui = MutableStateFlow(UiState(profileSaved = profileSavedFor(firebaseAuth.currentUser?.uid)))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val _nav = MutableStateFlow<BootstrapNav>(BootstrapNav.Idle)
@@ -237,15 +236,17 @@ class ProfileBootstrapViewModel @Inject constructor(
         val phoneE164 = if (s.phoneNumber.isBlank()) null
             else PhoneFormat.formatE164(appContext, s.phoneCountry!!, s.phoneNumber)!!
         _ui.update { it.copy(isLoading = true, error = null) }
+        // The form's owner, before anything suspends: every password write below must still be for this user.
+        val owner = firebaseAuth.currentUser?.uid
         viewModelScope.launch {
             // Skip completeProfile if a prior submit already saved it and
             // we're only retrying the password step (which can fail
             // independently — see PASSWORD_SET_FAILED branch below).
-            if (!s.profileSaved) {
+            if (!profileSavedFor(owner)) {
                 val profileResult = accountRepository.completeProfile(name, dob, phoneE164)
                 profileResult.fold(
                     onSuccess = {
-                        savedState[KEY_PROFILE_SAVED] = true
+                        savedState[KEY_PROFILE_SAVED_FOR] = owner
                         _ui.update { it.copy(profileSaved = true) }
                     },
                     onFailure = { e ->
@@ -262,14 +263,10 @@ class ProfileBootstrapViewModel @Inject constructor(
             }
 
             if (_ui.value.passwordRequired) {
-                val user = firebaseAuth.currentUser
-                if (user == null) {
-                    // Session expired between profile save and password
-                    // set. Profile is already committed backend-side; the
-                    // user has to sign in again to attach a password.
-                    return@launch passwordSetFailed()
-                }
-                passwordStep = user.uid to s.password  // the validated password, whatever is typed later
+                passwordStep = owner?.let { it to s.password }  // the validated password, whatever is typed later
+                // Signed out, or another user signed in, since submit: the profile is committed backend-side; the user
+                // has to sign in again to attach a password.
+                val user = stepUser() ?: return@launch passwordSetFailed()
                 try {
                     user.updatePassword(s.password).await()
                 } catch (e: FirebaseAuthRecentLoginRequiredException) {
@@ -306,6 +303,12 @@ class ProfileBootstrapViewModel @Inject constructor(
         viewModelScope.launch { if (reconfirm(idToken)) setPassword() else passwordSetFailed() }
     }
 
+    /**
+     * True when this screen already saved [uid]'s profile. Kept in saved state, since Google's chooser can outlast the
+     * process, and tied to the uid: a re-sent profile that differs gets a 409, another user's save means nothing.
+     */
+    private fun profileSavedFor(uid: String?) = uid != null && savedState.get<String>(KEY_PROFILE_SAVED_FOR) == uid
+
     /** The password step's user, while it is still the one signed in. */
     private fun stepUser(): FirebaseUser? = firebaseAuth.currentUser?.takeIf { it.uid == passwordStep?.first }
 
@@ -339,7 +342,7 @@ class ProfileBootstrapViewModel @Inject constructor(
 
     companion object {
         const val MIN_PASSWORD_LENGTH = 8
-        private const val KEY_PROFILE_SAVED = "profile_saved"
+        private const val KEY_PROFILE_SAVED_FOR = "profile_saved_for_uid"
 
         /** Typed fields whose own error stays off the field while the user is still in it. */
         private val LEAVE_FIRST = setOf(BootstrapField.PHONE, BootstrapField.PASSWORD, BootstrapField.CONFIRM)
