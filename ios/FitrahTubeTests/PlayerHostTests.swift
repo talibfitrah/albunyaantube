@@ -762,10 +762,11 @@ struct PlayerHostTests {
             offset += size
         }
         let ftyp = try #require(boxes["ftyp"]), moov = try #require(boxes["moov"]), mdat = try #require(boxes["mdat"])
+        let shift = ftyp.count + moov.count - mdat.lowerBound   // where the `mdat` lands, less where it was
         var head = Data(file[moov])   // the clip's one track has one `stco`: version and flags, count, offsets
-        let count = try #require(head.range(of: Data("stco".utf8))).upperBound + 4
-        for slot in stride(from: count + 4, to: count + 4 + 4 * head[count..<count + 4].reduce(0) { $0 << 8 | Int($1) }, by: 4) {
-            let shifted = UInt32(head[slot..<slot + 4].reduce(0) { $0 << 8 | Int($1) } + moov.count)
+        let count = try #require(head.range(of: Data("stco".utf8))).upperBound + 4, at = moov.lowerBound
+        for slot in stride(from: count + 4, to: count + 4 + 4 * int(at + count..<at + count + 4), by: 4) {
+            let shifted = UInt32(int(at + slot..<at + slot + 4) + shift)
             head.replaceSubrange(slot..<slot + 4, with: withUnsafeBytes(of: shifted.bigEndian) { Data($0) })
         }
         return (Data(file[ftyp]) + head + file[mdat], ftyp.count + moov.count)
@@ -1148,8 +1149,10 @@ struct PlayerHostTests {
     /// Played after a race: exactly one of these, the opened video's.
     private static func playingCount(_ players: [AVPlayer]) -> Int { players.filter { $0.rate > 0 }.count }
 
-    /// The opened screen's fresh player, as its host builds it, on a local server that accepts and never answers: it
-    /// wants to play for the whole test. The discard port refuses at once, and a failed item stops playing.
+    /// The opened screen's fresh player, as its host builds it, on a local server that accepts and never answers. On iOS 26
+    /// it wants to play for the whole test; on iOS 18.6 AVPlayer drops the rate to 0 by itself about 1 s in (no reason, no
+    /// item error; measured 2026-12-13), so a check of `rate` comes before that. The discard port refuses at once, and a
+    /// failed item stops playing.
     static func openedPlayer() async throws -> (player: AVPlayer, server: StallingServer) {
         let server = try StallingServer(body: Data(), withheldFrom: 0)
         await server.start()

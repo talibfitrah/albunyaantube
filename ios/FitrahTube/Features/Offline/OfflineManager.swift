@@ -167,6 +167,9 @@ actor OfflineManager: OfflineSaving {
     /// Asks, online (a save is; a launch usually is), whether the video is a Short, so its saved copy opens in the Shorts
     /// screen offline. Production's detector answers a known id from its cache, so only an unknown one reaches YouTube.
     private let askIsShort: @Sendable (String) async -> Void
+    /// The launch asks about the saved videos once per process: `reattach` re-runs (two launch callers, RootView's `.task`
+    /// again after iPad AVKit fullscreen), and an answer never stored (offline, a timeout) would be re-asked each time.
+    private var askedSavedKinds = false
 
     /// Test hook: which ids currently wait on a retry timer.
     var pendingRetryIds: Set<String> { Set(retries.keys) }
@@ -423,7 +426,10 @@ actor OfflineManager: OfflineSaving {
         let rows = await readAll()
         // A copy saved before `save` asked (35b6b8ee) has no Shorts answer and would open offline in the regular player:
         // the launch asks about each saved video, off the launch's path. The detector answers a known one from its cache.
-        Task { [askIsShort] in for videoId in rows.map(\.videoId) { await askIsShort(videoId) } }
+        if !askedSavedKinds {
+            askedSavedKinds = true
+            Task { [askIsShort] in for videoId in rows.map(\.videoId) { await askIsShort(videoId) } }
+        }
         // A row in `active` belongs to a live attempt of THIS session — two launch callers run
         // this (the AppDelegate background-events hook and RootView's `.task`), and re-queueing a
         // row whose resolve is still in flight would feed the engine start's `.progress` events to

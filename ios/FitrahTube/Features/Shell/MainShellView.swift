@@ -25,6 +25,9 @@ struct MainShellView: View {
     // gates the *first* mount). The bottom-bar branch needs no such gate: the modern `Tab(...)`
     // view-builder API `tabView` uses already defers a tab's content until first selected.
     @State private var mountedTabs: Set<Tab> = []
+    /// The offline banner's height, which every stack is inset by while it shows (`RailInset`): it lies over their bars.
+    @State private var bannerHeight: CGFloat = 0
+    private var bannerInset: CGFloat { container.network.isOnline ? 0 : bannerHeight }
 
     private var shellLayout: ShellLayout { ShellLayout(widthClass) }
 
@@ -120,8 +123,10 @@ struct MainShellView: View {
             // Every screen, not only the root: a stack can open straight onto a pushed screen (a deep link, a route),
             // and only a screen that appears can reach its navigation controller.
             rootView(for: tab)
-                .navigationDestination(for: Route.self) { destination(for: $0).background(RailInset(leading: railInset)) }
-                .background(RailInset(leading: railInset))
+                .navigationDestination(for: Route.self) {
+                    destination(for: $0).background(RailInset(leading: railInset, top: bannerInset))
+                }
+                .background(RailInset(leading: railInset, top: bannerInset))
         }
         // Task 8 (spec §10): the mini controller pinned above the tab bar while a session is
         // active. `safeAreaInset` INSIDE the tab's stack, not an overlay on the shell: the stack's
@@ -174,6 +179,7 @@ struct MainShellView: View {
     private var offlineBannerOverlay: some View {
         if !container.network.isOnline {
             OfflineBanner()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
@@ -280,21 +286,25 @@ extension EnvironmentValues {
 #endif
 
 /// The rail lies over the tab's navigation stack (`MainShellView.layoutBody`), so the stack's controller is inset by
-/// it: its bar and every screen pushed on it, the way UIKit insets them for a notch. SwiftUI's own safe-area modifiers
+/// it: its bar and every screen pushed on it, the way UIKit insets them for a notch. The offline banner lies over its
+/// top the same way (`top`; SwiftUI's top inset did not move the bar either, measured 2026-12-13). SwiftUI's own safe-area modifiers
 /// on the stack do not reach a UIKit-hosted navigation controller horizontally (measured 2026-11-15: content and the
 /// back button lay under the rail with both `.safeAreaPadding` and `.safeAreaInset`).
 private struct RailInset: UIViewControllerRepresentable {
     let leading: CGFloat
+    let top: CGFloat
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.leading = leading
+        controller.top = top
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var leading: CGFloat = 0
+        var top: CGFloat = 0
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
@@ -307,6 +317,7 @@ private struct RailInset: UIViewControllerRepresentable {
             let rtl = navigation.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
             navigation.additionalSafeAreaInsets.left = rtl ? 0 : leading
             navigation.additionalSafeAreaInsets.right = rtl ? leading : 0
+            navigation.additionalSafeAreaInsets.top = top
         }
     }
 }

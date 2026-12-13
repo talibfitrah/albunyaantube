@@ -261,7 +261,8 @@ struct OfflineManagerTests {
 
     /// A copy saved before saves asked has no answer, so it opened offline in the regular player even when a Short. The
     /// launch asks about every saved video, and never waits for the answers (an ask here never returns until released).
-    @Test func theLaunchAsksWhetherEverySavedVideoIsAShortWithoutWaiting() async throws {
+    /// Once per process: a later `reattach` asks nothing, so a save's ask, queued after it, is the next one seen.
+    @Test(.timeLimit(.minutes(1))) func theLaunchAsksWhetherEverySavedVideoIsAShortWithoutWaiting() async throws {
         let asked = Mutex<[String]>([])
         let released = Mutex(false)
         let rig = makeRig(.hls, askIsShort: { id in
@@ -274,6 +275,12 @@ struct OfflineManagerTests {
         await rig.manager.reattach()   // an ask it waited for would fail the hold's 10 s deadline
         released.withLock { $0 = true }
         await waitUntil { Set(asked.withLock { $0 }) == ["vidSavedOld", "vidSavedTwo"] }
+
+        try rig.store.insert(makeOfflineItem("vidSavedThree", status: .completed, completedAt: Date()))
+        await rig.manager.reattach()
+        _ = await save(rig)
+        await waitUntil { asked.withLock { $0 }.contains(Self.lectureVideoId) }
+        #expect(asked.withLock { $0 }.count == 3, "a second reattach asked again: \(asked.withLock { $0 })")
     }
 
     /// iOS pipeline stage 5 F1: the offline player's favourite needs the duration and channel name
