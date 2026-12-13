@@ -509,9 +509,11 @@ struct ProfileBootstrapViewModelTests {
         #expect(fixture.model.state.error == .passwordSetFailed)
         #expect(fixture.model.state.profileSaved, "the profile committed; only the password failed")
 
+        #expect(fixture.session.passwordPendingUid == "fake-uid")
         fixture.model.signOutFromStuckForm()
 
         #expect(await auth.currentUser() == nil, "the user is still stranded on the screen")
+        #expect(fixture.session.passwordPendingUid == nil, "a signed-out account still held the form")
         for _ in 0..<500 where fixture.status.pending == nil { await Task.yield() }
         #expect(fixture.status.consume()?.event == .signedOut)
     }
@@ -606,6 +608,33 @@ struct ProfileBootstrapViewModelTests {
         await racing.value
         #expect(other.passwordsSet.isEmpty, "the form's password landed on another account")
         #expect(second.model.state.error == .passwordSetFailed)
+    }
+
+    /// The committed profile already reads `active`, and a foreground (returning from the Google sheet is one)
+    /// re-reads `/me`: the form stays the destination for its account until the password is set.
+    @Test func theFormStaysUpUntilItsPasswordIsSet() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.pendingJSON),   // the session's /me
+                                                   .json(200, Self.meJSON),        // POST /profile
+                                                   .json(200, Self.meJSON),        // the foreground's /me
+                                                   .json(200, Self.meJSON)])       // the retry's /me
+        let running = Task { await fixture.session.start() }
+        defer { running.cancel() }
+        for _ in 0..<500 where fixture.session.state.me == nil { await Task.yield() }
+        #expect(fixture.session.state.me?.status == .pendingProfile)
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .weakPassword
+        await fixture.model.submit()
+        await fixture.session.refresh(maxAttempts: 1)
+        #expect(fixture.session.state.me?.status == .active)
+        #expect(RootView.outcome(onboardingCompleted: true, session: fixture.session).destination == .profileBootstrap,
+                "the form was routed away with its password unset")
+
+        await fixture.model.submit()
+        #expect(fixture.model.nav == .main)
+        #expect(RootView.outcome(onboardingCompleted: true, session: fixture.session).destination == .main)
     }
 
     /// Only the stale-session refusal asks Google: any other failure is reported as before, with no sheet.

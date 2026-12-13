@@ -187,6 +187,7 @@ import Observation
                     dateOfBirth: Self.wireDate(dob, calendar: calendar),
                     phoneNumber: e164)
                 state.profileSaved = true
+                if state.passwordRequired { session.passwordPendingUid = formOwner }
             } catch {
                 // Stage 3 / M4: both of these were decoded, thrown, tested — and then collapsed
                 // into "couldn't save your profile", which for the 409 is a dead end BY
@@ -247,6 +248,7 @@ import Observation
                 state.error = .passwordSetFailed
                 return
             }
+            session.passwordPendingUid = nil
         }
 
         // `RootView` routes off `AccountSession.state.me?.status` and NOTHING else re-reads `/me`, so
