@@ -52,6 +52,9 @@ struct ShortsOverlay: View {
     /// `ShortsScreen`'s, not this overlay's: the overlay is rebuilt per Short (`.id`), and a next from the lock screen
     /// or AirPods would otherwise dismiss a Save sheet the user has not confirmed (as `ShortsScreen.report`).
     @Binding var saveSheetArgs: SaveSheetArgs?
+    /// The Save slot, fetched by `ShortsScreen` once per Short: this overlay remounts on every trip through a status card.
+    let saveGate: GateAnswer?
+    let saveEnabled: Bool
 
     @Environment(\.container) private var container
     @Environment(\.router) private var router
@@ -69,10 +72,6 @@ struct ShortsOverlay: View {
     @State private var flashTask: Task<Void, Never>?
     @State private var isFavorite = false
     @State private var bannerMessage: BannerMessage?
-    /// The regular player's Save slot (`PlayerScreen`'s `saveGate`/`saveEnabled`, fail-closed until both land), per
-    /// Short: this overlay is one per Short (`ShortsScreen`'s `.id`), so its task is that Short's gate fetch.
-    @State private var saveGate: GateAnswer?
-    @State private var saveEnabled = false
 
     private enum Indicator { case play, pause }
 
@@ -123,14 +122,6 @@ struct ShortsOverlay: View {
         .transientBanner($bannerMessage)
         .task {
             isFavorite = container.favorites.isFavorite(args.videoId)
-            // `model.args` at the ask, as `PlayerScreen`'s gate: the resolve may have filled the channel since mount.
-            let slot = await PlayerScreen.saveSlot(
-                for: model.args,
-                downloadsEnabled: { await container.innerTube.remoteConfig.current().isDownloadsEnabled },
-                gate: { await PlayerScreen.offlineGateAnswer(container.offlineGate, for: model.args) })
-            guard let slot, !Task.isCancelled else { return }
-            saveEnabled = slot.enabled
-            saveGate = slot.gate
         }
         // The periodic observer is an OWNER: (re)start on every player hand-off, cancel on
         // disappear -- the same start/store/cancel discipline `CaptionOverlay` uses.

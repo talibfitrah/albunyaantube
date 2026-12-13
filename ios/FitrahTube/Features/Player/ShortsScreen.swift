@@ -25,6 +25,10 @@ struct ShortsScreen: View {
     @State private var report: ReportContext?
     /// The rail's Save sheet, held here for `report`'s reason (`ShortsOverlay.saveSheetArgs`).
     @State private var saveSheetArgs: SaveSheetArgs?
+    /// The rail's Save slot, one fetch per Short (`PlayerScreen`'s `.task(id:)`, fail-closed until both land). Here, not
+    /// in `ShortsOverlay`, which remounts on every trip through a status card and re-asked the backend each time.
+    @State private var saveGate: GateAnswer?
+    @State private var saveEnabled = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The slide (owner, round 5): `dragY` follows the finger and, on a commit, runs to a whole page; under Reduce
     /// Motion `fading` cross-fades the incoming page in instead. Both reset when the next Short is on the stage.
@@ -69,6 +73,18 @@ struct ShortsScreen: View {
             }
         }
         .sheet(item: $saveSheetArgs) { SaveOfflineSheet(args: $0.args) }
+        .task(id: model?.args.videoId ?? args.videoId) {
+            saveGate = nil
+            saveEnabled = false
+            // `model.args` at the ask, as `PlayerScreen`'s gate: the resolve may have filled the channel since mount.
+            let slot = await PlayerScreen.saveSlot(
+                for: model?.args ?? args,
+                downloadsEnabled: { await container.innerTube.remoteConfig.current().isDownloadsEnabled },
+                gate: { await PlayerScreen.offlineGateAnswer(container.offlineGate, for: model?.args ?? args) })
+            guard let slot, !Task.isCancelled else { return }
+            saveEnabled = slot.enabled
+            saveGate = slot.gate
+        }
         .statusBarHidden(true)                              // ruling 57
         .toolbar(.hidden, for: .navigationBar)              // fork D; Back is `backButton` below
         .onAppear { OrientationLock.lockPortrait(); model?.resumeUpgrades() }
@@ -127,7 +143,8 @@ struct ShortsScreen: View {
                 // favorite, the play/pause glyph, the scrub -- is that Short's. A swipe shows `.loading`, which remounts
                 // this branch anyway; the id is for the hops that do not: the lock screen's next (`skip(by:)`, no loading
                 // card) and a resolve that lands before the card's first frame.
-                .overlay { ShortsOverlay(model: model, args: model.args, saveSheetArgs: $saveSheetArgs).id(model.args.videoId) }
+                .overlay { ShortsOverlay(model: model, args: model.args, saveSheetArgs: $saveSheetArgs,
+                                             saveGate: saveGate, saveEnabled: saveEnabled).id(model.args.videoId) }
                 .frame(maxWidth: Size.playerMaxWidth(widthClass))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
