@@ -29,6 +29,9 @@ struct ShortsScreen: View {
     /// in `ShortsOverlay`, which remounts on every trip through a status card and re-asked the backend each time.
     @State private var saveGate: GateAnswer?
     @State private var saveEnabled = false
+    /// The Short the slot above was fetched for: a hop with no loading card (the lock screen's next) renders the new
+    /// overlay before the reset below runs, and it must not borrow the previous Short's answer for that frame.
+    @State private var slotVideoId: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The slide (owner, round 5): `dragY` follows the finger and, on a commit, runs to a whole page; under Reduce
     /// Motion `fading` cross-fades the incoming page in instead. Both reset when the next Short is on the stage.
@@ -76,7 +79,8 @@ struct ShortsScreen: View {
         .task(id: model?.args.videoId ?? args.videoId) {
             saveGate = nil
             saveEnabled = false
-            // `model.args` at the ask, as `PlayerScreen`'s gate: the resolve may have filled the channel since mount.
+            let videoId = model?.args.videoId ?? args.videoId
+            // `model.args` at the ask: a queue hop (`swapArgs`) writes the new Short's channel there.
             let slot = await PlayerScreen.saveSlot(
                 for: model?.args ?? args,
                 downloadsEnabled: { await container.innerTube.remoteConfig.current().isDownloadsEnabled },
@@ -84,6 +88,7 @@ struct ShortsScreen: View {
             guard let slot, !Task.isCancelled else { return }
             saveEnabled = slot.enabled
             saveGate = slot.gate
+            slotVideoId = videoId
         }
         .statusBarHidden(true)                              // ruling 57
         .toolbar(.hidden, for: .navigationBar)              // fork D; Back is `backButton` below
@@ -144,7 +149,8 @@ struct ShortsScreen: View {
                 // this branch anyway; the id is for the hops that do not: the lock screen's next (`skip(by:)`, no loading
                 // card) and a resolve that lands before the card's first frame.
                 .overlay { ShortsOverlay(model: model, args: model.args, saveSheetArgs: $saveSheetArgs,
-                                             saveGate: saveGate, saveEnabled: saveEnabled).id(model.args.videoId) }
+                                             saveGate: slotVideoId == model.args.videoId ? saveGate : nil,
+                                             saveEnabled: saveEnabled).id(model.args.videoId) }
                 .frame(maxWidth: Size.playerMaxWidth(widthClass))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

@@ -120,9 +120,7 @@ struct ShortsOverlay: View {
             .padding(Spacing.md(widthClass))
         }
         .transientBanner($bannerMessage)
-        .task {
-            isFavorite = container.favorites.isFavorite(args.videoId)
-        }
+        .task { isFavorite = container.favorites.isFavorite(args.videoId) }
         // The periodic observer is an OWNER: (re)start on every player hand-off, cancel on
         // disappear -- the same start/store/cancel discipline `CaptionOverlay` uses.
         .onChange(of: model.currentPlayer, initial: true) { _, player in
