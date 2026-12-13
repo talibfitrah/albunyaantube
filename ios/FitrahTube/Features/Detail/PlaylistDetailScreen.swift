@@ -198,7 +198,7 @@ struct PlaylistDetailScreen: View {
                             }
                     }
                 }
-                ListFooter(state: state, loadMore: triggerScrollLoadMore, retry: triggerScrollLoadMore)
+                ListFooter(state: state, retry: triggerScrollLoadMore)
             }
         }
     }

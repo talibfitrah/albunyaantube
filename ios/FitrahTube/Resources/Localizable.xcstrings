@@ -7780,28 +7780,6 @@
         }
       }
     },
-    "load_more": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تحميل المزيد"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Load more"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Meer laden"
-          }
-        }
-      }
-    },
     "load_more_error": {
       "localizations": {
         "ar": {

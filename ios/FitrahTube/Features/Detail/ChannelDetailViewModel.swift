@@ -191,30 +191,30 @@ nonisolated enum ChannelTabKind: CaseIterable, Sendable, Hashable {
         if tab == .playlists {
             guard let c = playlists.continuation, !playlists.isAppending else { return false }
             let current = playlists.items
-            playlists = .loaded(items: current, continuation: c, isAppending: true, showsLoadMore: false)
+            playlists = .loaded(items: current, continuation: c, isAppending: true)
             let g = bump(tab)
             do {
                 let page = try await browse.channelPlaylists(channelId, continuation: c)
                 guard g == generations[tab] else { return true }
-                playlists = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false, showsLoadMore: false)
+                playlists = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false)
             } catch {
                 guard g == generations[tab] else { return true }
-                playlists = .errorAppend(messageKey: "load_more_error", items: current, continuation: c, showsLoadMore: false)
+                playlists = .errorAppend(messageKey: "load_more_error", items: current, continuation: c)
             }
             isDegraded = await browse.isDegraded()   // Cubic #14: the latch can trip on a page fetch too
             return true
         }
         guard let c = self[tab].continuation, !self[tab].isAppending else { return false }
         let current = self[tab].items
-        self[tab] = .loaded(items: current, continuation: c, isAppending: true, showsLoadMore: false)
+        self[tab] = .loaded(items: current, continuation: c, isAppending: true)
         let g = bump(tab)
         do {
             let page = try await videoPage(tab, continuation: c)
             guard g == generations[tab] else { return true }
-            self[tab] = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false, showsLoadMore: false)
+            self[tab] = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false)
         } catch {
             guard g == generations[tab] else { return true }
-            self[tab] = .errorAppend(messageKey: "load_more_error", items: current, continuation: c, showsLoadMore: false)
+            self[tab] = .errorAppend(messageKey: "load_more_error", items: current, continuation: c)
         }
         isDegraded = await browse.isDegraded()   // Cubic #14
         return true
@@ -238,7 +238,7 @@ nonisolated enum ChannelTabKind: CaseIterable, Sendable, Hashable {
     /// CF-C-7: never `.loaded([])`.
     private static func initial<T>(_ page: BrowsePage<T>, emptyKey: String) -> TabState<T> {
         page.items.isEmpty ? .empty(messageKey: emptyKey)
-            : .loaded(items: page.items, continuation: page.nextContinuation, isAppending: false, showsLoadMore: false)
+            : .loaded(items: page.items, continuation: page.nextContinuation, isAppending: false)
     }
 
     /// Never `localizedDescription` -- catalog keys only.

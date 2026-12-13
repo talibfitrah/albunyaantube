@@ -86,7 +86,7 @@ nonisolated struct PlaylistHeader: Equatable, Sendable {
             if page.items.isEmpty {
                 items = .empty(messageKey: "playlist_empty_state")
             } else {
-                items = .loaded(items: page.items, continuation: page.nextContinuation, isAppending: false, showsLoadMore: false)
+                items = .loaded(items: page.items, continuation: page.nextContinuation, isAppending: false)
                 firstKnownItem = page.items.first
             }
             // Cubic #19: only a continuation-less first page IS the whole playlist; adopting a
@@ -109,16 +109,16 @@ nonisolated struct PlaylistHeader: Equatable, Sendable {
     func loadMore() async -> Bool {
         guard let continuation = items.continuation, !items.isAppending else { return false }
         let current = items.items
-        items = .loaded(items: current, continuation: continuation, isAppending: true, showsLoadMore: false)
+        items = .loaded(items: current, continuation: continuation, isAppending: true)
         generation += 1
         let g = generation
         do {
             let page = try await browse.playlistItems(playlistId, continuation: continuation)
             guard g == generation else { return true }
-            items = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false, showsLoadMore: false)
+            items = .loaded(items: current + page.items, continuation: page.nextContinuation, isAppending: false)
         } catch {
             guard g == generation else { return true }
-            items = .errorAppend(messageKey: "load_more_error", items: current, continuation: continuation, showsLoadMore: false)
+            items = .errorAppend(messageKey: "load_more_error", items: current, continuation: continuation)
         }
         return true
     }

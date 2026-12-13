@@ -183,13 +183,13 @@ struct LiveBrowseSource: BrowseSource {
 extension BrowsePage {
     /// A page the exclusions emptied is skipped, never returned: an empty page with a cursor reads as the end on a
     /// first load (`.empty`) and stalls an append, whose near-end trigger has no new row to fire on. `BrowseClient`
-    /// already follows the pages YouTube itself sends empty. A list that stays empty ends: no cursor, no retry loop.
-    // ponytail: 20 skipped pages (~600 excluded in a row) then the list ends; raise it if an admin ever excludes more.
+    /// already follows the pages YouTube itself sends empty. No page cap (owner 2026-12-13: however many excluded
+    /// videos run in a row, the list goes on to the first upload, as on Android): it stops at a page with items, or
+    /// when YouTube sends no cursor or one it already sent. A list that stays empty ends: no cursor, no retry loop.
     static func skippingEmpty(from continuation: String?, _ fetch: (String?) async throws -> BrowsePage) async throws -> BrowsePage {
         var seen = Set([continuation].compactMap { $0 })
         var page = try await fetch(continuation)
-        for _ in 0..<20 {
-            guard page.items.isEmpty, let next = page.nextContinuation, seen.insert(next).inserted else { break }
+        while page.items.isEmpty, let next = page.nextContinuation, seen.insert(next).inserted {
             try Task.checkCancellation()
             page = try await fetch(next)
         }

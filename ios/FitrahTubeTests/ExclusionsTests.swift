@@ -201,9 +201,18 @@ struct ExclusionsTests {
         #expect(repeated.page.nextContinuation == nil)   // an empty page with a cursor would have the list ask again forever
         let cycle = try await Self.walkEmpty(from: nil) { cursor, _ in cursor == "A" ? "B" : "A" }
         #expect(cycle.asked == [nil, "A", "B"])
-        let endless = try await Self.walkEmpty(from: nil) { _, n in "c\(n)" }
-        #expect(endless.asked.count == 21)   // the first page plus at most 20 skipped
-        #expect(endless.page.nextContinuation == nil)
+    }
+
+    /// Owner 2026-12-13: no page cap -- a run of excluded pages longer than the old 20-page limit still reaches the
+    /// next visible video, as on Android.
+    @Test func aLongRunOfExcludedPagesStillReachesTheNextVisibleVideo() async throws {
+        let page = try await BrowsePage<VideoItem>.skippingEmpty(from: nil) { @Sendable cursor in
+            let n = cursor.flatMap { Int($0.dropFirst()) } ?? 0
+            return n < 30 ? BrowsePage(items: [], nextContinuation: "c\(n + 1)")
+                          : BrowsePage(items: [VideoItem(id: "lesson00001", title: "L")], nextContinuation: "c31")
+        }
+        #expect(page.items.map(\.id) == ["lesson00001"])
+        #expect(page.nextContinuation == "c31")
     }
 
     /// `skippingEmpty` over pages that are all empty; `next` names each page's cursor from the cursor asked and

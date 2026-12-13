@@ -1829,23 +1829,13 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(app.buttons["channel.subscribe"].label, "Subscribe", "c6 subscribe cap: the 31st must not flip")
         try write(named: "detail-c6-iphone-en-light-channel-subscribe-cap", into: directory)
 
-        // -- E. Pagination (ruling 10, compact): two-row pages -> one autofill, then Load more; tap renews.
-        // One row per page: the pinned header leaves ~320 pt for the tab body on an iPhone 17, so
-        // only a 1-row page still fits after its autofill (2 rows); a 2-row page would not, and the
-        // near-end scroll trigger would then legitimately keep paging.
+        // -- E. Pagination (owner 2026-12-13, no cap): a list that fits keeps loading by itself to its last page.
         app = launch(channelScreen(["-fitrah-fake-browse-pages", "4", "1"]), locale: en, extraArguments: [])
-        let loadMore = app.buttons["listFooter.loadMore"]
-        XCTAssertTrue(loadMore.waitForExistence(timeout: 20), "c6 pagination: Load more never appeared after the single autofill")
-        var rows = ids(app, prefix: "channel.videos.row.")
-        notes.append("iphone-en pagination before tap rows=\(rows.count) \(rows.map { $0.identifier })")
-        XCTAssertEqual(rows.count, 2, "c6 pagination: one page + one autofill = 2 rows on compact")
-        measure(loadMore, "iphone-en loadMore", into: notes)
-        try write(named: "detail-c6-iphone-en-light-channel-loadmore", into: directory)
-        loadMore.tap()
-        XCTAssertTrue(any(app, "channel.videos.row.video-2-0").waitForExistence(timeout: 10), "c6 pagination: the tap must fetch page 3")
-        rows = ids(app, prefix: "channel.videos.row.")
-        notes.append("iphone-en pagination after tap rows=\(rows.count)")
-        XCTAssertGreaterThanOrEqual(rows.count, 3)
+        XCTAssertTrue(any(app, "channel.videos.row.video-3-0").waitForExistence(timeout: 20), "c6 pagination: autofill must reach the last page")
+        let rows = ids(app, prefix: "channel.videos.row.")
+        notes.append("iphone-en pagination rows=\(rows.count) \(rows.map { $0.identifier })")
+        XCTAssertEqual(rows.count, 4, "c6 pagination: every page, no Load more")
+        try write(named: "detail-c6-iphone-en-light-channel-pagination", into: directory)
 
         // Footer error: the append fails -> message + Retry, rows kept.
         app = launch(channelScreen(["-fitrah-fake-browse-pages", "4", "1", "-fitrah-fake-browse-fail-append"]), locale: en, extraArguments: [])
@@ -1872,7 +1862,6 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["channel.degradedNotice"].label, "Showing recent uploads only")
         XCTAssertEqual(app.staticTexts["channel.subscribers"].label, "–", "c6 degraded: no subscriber text -> the placeholder")
         XCTAssertTrue(any(app, "channel.videos.row.video-0-0").waitForExistence(timeout: 10), "c6 degraded: Videos must still list")
-        XCTAssertFalse(app.buttons["listFooter.loadMore"].exists, "c6 degraded: no footer on the feed")
         try write(named: "detail-c6-iphone-en-light-channel-degraded-videos", into: directory)
         for tab in ["live", "shorts", "playlists"] {
             app.buttons["channel.tab.\(tab)"].tap()
@@ -2057,25 +2046,18 @@ final class ScreenshotTests: XCTestCase {
         try write(named: "detail-c6-iphone-en-light-report-429", into: directory)
     }
 
-    /// C T6 fix I1: a list that fits, whose Load-more tap appends past the fold. The new rows'
-    /// `onAppear` fires before `onContentFits` reports the overflow, so a near-end check that reads
-    /// `contentFits` on its own schedule skips them and the list stops with no button and no way to
-    /// page. Six 1-row pages: 1 + autofill = 2 (fit, Load more), tap -> 3, renewed autofill -> 4
-    /// (overflows), and the near-end trigger must carry the rest: every page appears.
+    /// C T6 fix I1: a list that fits autofills until it overflows; the near-end trigger must carry the rest past the
+    /// fold (new rows' `onAppear` fires before `onContentFits` reports the overflow). Six 1-row pages: every page appears.
     func testDetailCTask6PaginationPastTheFold() throws {
         let directory = try shotsDirectory()
         let notes = Notes(file: directory.appendingPathComponent("c-task6-iphone-measurements.txt"), append: true)
         XCUIDevice.shared.orientation = .portrait
         let app = launch(channelScreen(["-fitrah-fake-browse-pages", "6", "1"]), locale: Self.locales[0], extraArguments: [])
-        let loadMore = app.buttons["listFooter.loadMore"]
-        XCTAssertTrue(loadMore.waitForExistence(timeout: 20), "c6 fold: Load more never appeared after the single autofill")
-        XCTAssertEqual(ids(app, prefix: "channel.videos.row.").count, 2, "c6 fold: one page + one autofill = 2 rows")
-        loadMore.tap()
-        // Scrolls (rows below the fold materialise on the way) and taps Load more if it ever shows.
+        XCTAssertTrue(any(app, "channel.videos.row.video-0-0").waitForExistence(timeout: 20), "c6 fold: never loaded")
         let rows = scrollCollecting(app, prefix: "channel.videos.row.", target: 6)
-        notes.append("iphone-en fold after tap rows=\(rows.count) \(rows) loadMore=\(loadMore.exists)")
+        notes.append("iphone-en fold rows=\(rows.count) \(rows)")
         try write(named: "detail-c6-iphone-en-light-channel-fold", into: directory)
-        XCTAssertEqual(rows.count, 6, "c6 fold: the list stopped at \(rows.count) rows past the fold with no Load more (near-end trigger lost)")
+        XCTAssertEqual(rows.count, 6, "c6 fold: the list stopped at \(rows.count) rows past the fold (near-end trigger lost)")
     }
 
     /// iPhone leg, the other matrix cells: ar-dark, en-dark, ar-light and `.accessibility3` for
@@ -2160,9 +2142,8 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(avatar.exists && avatar.frame.minX >= window.minX - 1, "\(tag) (C1): the avatar is off-screen or missing")
     }
 
-    /// Scrolls a lazily-materialised list, accumulating every distinct row id seen, tapping Load
-    /// more when it shows; stops at `target` ids, or after `idle` swipes with nothing new and no
-    /// footer in sight. Returns the ids in first-seen order.
+    /// Scrolls a lazily-materialised list, accumulating every distinct row id seen; stops at
+    /// `target` ids, or after `idle` swipes with nothing new and no footer in sight. Returns the ids in first-seen order.
     private func scrollCollecting(_ app: XCUIApplication, prefix: String, target: Int, idle: Int = 6, maxSwipes: Int = 150) -> [String] {
         var seen: [String] = []
         var quiet = 0
@@ -2170,7 +2151,6 @@ final class ScreenshotTests: XCTestCase {
             var grew = false
             for id in ids(app, prefix: prefix).map({ $0.identifier }) where !seen.contains(id) { seen.append(id); grew = true }
             if seen.count >= target { break }
-            if app.buttons["listFooter.loadMore"].exists { app.buttons["listFooter.loadMore"].tap(); quiet = 0; continue }
             let footer = app.otherElements["listFooter.loading"].exists || app.buttons["listFooter.retry"].exists
                 || app.activityIndicators["listFooter.loading"].exists
             quiet = grew || footer ? 0 : quiet + 1
@@ -2321,7 +2301,7 @@ final class ScreenshotTests: XCTestCase {
         let t2 = Date()
         let videoIds = scrollCollecting(app, prefix: "channel.videos.row.", target: 250)
         let pushed = logLines(log, prefix: "IndexClient: CHANNEL").map { Int($0.split(separator: " ").last { $0.hasPrefix("items=") }?.dropFirst(6) ?? "") ?? 0 }
-        notes.append("live-2 deep pagination: distinct rows seen=\(videoIds.count) in \(Int(Date().timeIntervalSince(t2)))s; index pushes (items per batch, all opens)=\(pushed); footer loadMore=\(app.buttons["listFooter.loadMore"].exists) loading=\(app.otherElements["listFooter.loading"].exists || app.activityIndicators["listFooter.loading"].exists) retry=\(app.buttons["listFooter.retry"].exists)")
+        notes.append("live-2 deep pagination: distinct rows seen=\(videoIds.count) in \(Int(Date().timeIntervalSince(t2)))s; index pushes (items per batch, all opens)=\(pushed); loading=\(app.otherElements["listFooter.loading"].exists || app.activityIndicators["listFooter.loading"].exists) retry=\(app.buttons["listFooter.retry"].exists)")
         XCTAssertGreaterThan(videoIds.count, 200, "live 2: the Videos tab stopped at the old VLUU cap (\(videoIds.count) rows)")
         try write(named: "detail-c6-live-channel-videos-end", into: directory)
 
@@ -2438,22 +2418,13 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         settle(app, landscape: false)
 
-        // Ruling 10 on regular width: first page fits -> second automatically -> stop at two with Load
-        // more. Two-row pages: 6 rows (~480 pt) still fit the ~800 pt tab body; 9 rows of 79 pt plus
-        // the footer did not, and the near-end scroll trigger then legitimately paged on.
+        // No cap on regular width either (owner 2026-12-13): autofill while it fits, then the near-end trigger.
         app = launch(channelScreen(["-fitrah-fake-browse-pages", "6", "2"]), locale: en, extraArguments: [])
-        let loadMore = app.buttons["listFooter.loadMore"]
-        XCTAssertTrue(loadMore.waitForExistence(timeout: 20), "c6 ipad pagination: Load more never appeared after two autofills")
-        var rows = ids(app, prefix: "channel.videos.row.")
-        notes.append("ipad-en pagination rows=\(rows.count) \(rows.map { $0.identifier })")
-        XCTAssertEqual(rows.count, 6, "c6 ipad pagination: one page + two autofills = 6 rows")
-        measure(loadMore, "ipad-en loadMore", into: notes)
-        try write(named: "detail-c6-ipad-en-light-channel-loadmore", into: directory)
-        loadMore.tap()
-        XCTAssertTrue(any(app, "channel.videos.row.video-3-0").waitForExistence(timeout: 10), "c6 ipad pagination: the tap renews the budget")
-        rows = ids(app, prefix: "channel.videos.row.")
-        notes.append("ipad-en pagination after tap rows=\(rows.count)")
-        XCTAssertGreaterThanOrEqual(rows.count, 8)
+        XCTAssertTrue(any(app, "channel.videos.row.video-0-0").waitForExistence(timeout: 20), "c6 ipad pagination: never loaded")
+        let rows = scrollCollecting(app, prefix: "channel.videos.row.", target: 12)
+        notes.append("ipad-en pagination rows=\(rows.count)")
+        try write(named: "detail-c6-ipad-en-light-channel-pagination", into: directory)
+        XCTAssertEqual(rows.count, 12, "c6 ipad pagination: every page, no Load more")
 
         app = launch(playlistScreen(), locale: en, extraArguments: [])
         XCTAssertTrue(any(app, "playlist.row.1").waitForExistence(timeout: 20), "c6 ipad playlist: never loaded")

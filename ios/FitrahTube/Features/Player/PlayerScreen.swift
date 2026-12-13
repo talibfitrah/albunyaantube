@@ -491,7 +491,7 @@ struct PlayerScreen: View {
             .padding(.horizontal, Spacing.md(widthClass))
         }
         if let footer = Self.upNextFooter(model.queue, retrying: retryingUpNext) {
-            ListFooter(state: footer, loadMore: {}) {
+            ListFooter(state: footer) {
                 retryingUpNext = true
                 Task {
                     await model.loadMoreUpNext()
@@ -702,9 +702,9 @@ struct PlayerScreen: View {
     /// own (`UpNextEnd`); this is for a user whose last row is already on screen.
     static func upNextFooter(_ queue: PlayerQueue, retrying: Bool) -> TabState<ContentItem>? {
         guard queue.cursor != nil, !queue.items.isEmpty else { return nil }
-        if retrying { return .loaded(items: queue.items, continuation: queue.cursor, isAppending: true, showsLoadMore: false) }
+        if retrying { return .loaded(items: queue.items, continuation: queue.cursor, isAppending: true) }
         guard queue.pagingFailed else { return nil }
-        return .errorAppend(messageKey: "load_more_error", items: queue.items, continuation: queue.cursor, showsLoadMore: false)
+        return .errorAppend(messageKey: "load_more_error", items: queue.items, continuation: queue.cursor)
     }
 
     /// Up next shows, its header included, for rows or a footer: on the last loaded video a failed page leaves nothing

@@ -10,43 +10,36 @@ nonisolated enum TabState<Item: Sendable & Equatable>: Sendable, Equatable {
     case loadingInitial
     /// Contract (CF-C-7): never construct with empty `items` -- an empty tab is `.empty(messageKey:)`
     /// with its own copy; a `.loaded([])` renders nothing at all.
-    case loaded(items: [Item], continuation: String?, isAppending: Bool, showsLoadMore: Bool)
+    case loaded(items: [Item], continuation: String?, isAppending: Bool)
     /// `messageKey` is the tab's own empty copy (`channel_videos_empty`, `channel_live_empty`, …).
     case empty(messageKey: String)
     case errorInitial(messageKey: String)
-    case errorAppend(messageKey: String, items: [Item], continuation: String?, showsLoadMore: Bool)
+    case errorAppend(messageKey: String, items: [Item], continuation: String?)
 
     var items: [Item] {
         switch self {
-        case .loaded(let items, _, _, _), .errorAppend(_, let items, _, _): items
+        case .loaded(let items, _, _), .errorAppend(_, let items, _): items
         default: []
         }
     }
 
     var continuation: String? {
         switch self {
-        case .loaded(_, let continuation, _, _), .errorAppend(_, _, let continuation, _): continuation
+        case .loaded(_, let continuation, _), .errorAppend(_, _, let continuation): continuation
         default: nil
         }
     }
 
     var isAppending: Bool {
-        if case .loaded(_, _, true, _) = self { return true }
+        if case .loaded(_, _, true) = self { return true }
         return false
-    }
-
-    var showsLoadMore: Bool {
-        switch self {
-        case .loaded(_, let c, _, let shows), .errorAppend(_, _, let c, let shows): shows && c != nil
-        default: false
-        }
     }
 
     /// `ChannelDetailViewModel.kt:951-979`: keep the items and the cursor, surface the message.
     func appendFailed(messageKey: String) -> TabState {
         switch self {
-        case .loaded(let items, let c, _, let shows), .errorAppend(_, let items, let c, let shows):
-            .errorAppend(messageKey: messageKey, items: items, continuation: c, showsLoadMore: shows)
+        case .loaded(let items, let c, _), .errorAppend(_, let items, let c):
+            .errorAppend(messageKey: messageKey, items: items, continuation: c)
         default:
             .errorInitial(messageKey: messageKey)
         }

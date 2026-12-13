@@ -139,7 +139,7 @@ private struct ChannelListTab<Item: Sendable & Equatable, Skeleton: View, Rows: 
         case .loaded, .errorAppend:
             let items = state.items
             rows(items) { offset in nearEnd(offset, of: items.count) }
-            ListFooter(state: state, loadMore: triggerScrollLoadMore, retry: triggerScrollLoadMore)
+            ListFooter(state: state, retry: triggerScrollLoadMore)
         }
     }
 

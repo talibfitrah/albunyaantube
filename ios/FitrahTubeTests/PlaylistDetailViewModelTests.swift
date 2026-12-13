@@ -214,7 +214,7 @@ struct PlaylistDetailViewModelTests {
         await vm.load()
         source.failWith = URLError(.timedOut)
         #expect(await vm.loadMore())
-        #expect(vm.items == .errorAppend(messageKey: "load_more_error", items: vm.items.items, continuation: "1", showsLoadMore: false))
+        #expect(vm.items == .errorAppend(messageKey: "load_more_error", items: vm.items.items, continuation: "1"))
         #expect(await vm.loadMore())
         #expect(vm.items.items.count == 10)
     }
@@ -472,7 +472,7 @@ struct PlaylistDetailViewModelTests {
         #expect(PlaylistDetailScreen.heroMissingSymbol(.idle) == nil)
         #expect(PlaylistDetailScreen.heroMissingSymbol(.loadingInitial) == nil)
         #expect(PlaylistDetailScreen.heroMissingSymbol(.loaded(items: [VideoItem(id: "lesson00001", title: "L")], continuation: nil,
-                                                               isAppending: false, showsLoadMore: false)) == symbol)
+                                                               isAppending: false)) == symbol)
         #expect(PlaylistDetailScreen.heroMissingSymbol(.empty(messageKey: "playlist_empty_state")) == symbol)
         #expect(PlaylistDetailScreen.heroMissingSymbol(.errorInitial(messageKey: "x")) == symbol)
     }

@@ -1061,7 +1061,7 @@ struct PlayerViewModelQueueTests {
         let (vm, _) = makeModel(args: channelArgs("a", rows: ["a", "b", "c"], continuation: "P2"), source: source)
         await vm.open()                                              // its page fails
         #expect(source.pageCalls == 1)
-        guard case .errorAppend(let key, _, _, _)? = PlayerScreen.upNextFooter(vm.queue, retrying: false) else {
+        guard case .errorAppend(let key, _, _)? = PlayerScreen.upNextFooter(vm.queue, retrying: false) else {
             Issue.record("no Retry footer after a failed page"); return
         }
         #expect(key == "load_more_error")

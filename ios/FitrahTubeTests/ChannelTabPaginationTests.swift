@@ -78,9 +78,9 @@ struct ChannelTabPaginationTests {
     @Test func appendFailureKeepsTheItemsAndTheCursor() {
         // ChannelDetailViewModel.kt:951-979 -- an append error must never blank a populated list.
         let items = Self.videos(5)
-        let state = TabState.loaded(items: items, continuation: "TOKEN", isAppending: true, showsLoadMore: false)
+        let state = TabState.loaded(items: items, continuation: "TOKEN", isAppending: true)
             .appendFailed(messageKey: "load_more_error")
-        #expect(state == .errorAppend(messageKey: "load_more_error", items: items, continuation: "TOKEN", showsLoadMore: false))
+        #expect(state == .errorAppend(messageKey: "load_more_error", items: items, continuation: "TOKEN"))
         #expect(state.items == items)
         #expect(state.continuation == "TOKEN")
     }
