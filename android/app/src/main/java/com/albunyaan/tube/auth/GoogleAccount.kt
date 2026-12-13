@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,6 +29,12 @@ class GoogleAccount @Inject constructor(@ApplicationContext private val context:
     /** A fresh id token for the Google account this device signed in with, without UI; null when that needs the user. */
     suspend fun silentIdToken(): String? {
         val options = options() ?: return null
-        return runCatching { GoogleSignIn.getClient(context, options).silentSignIn().await().idToken }.getOrNull()
+        return try {
+            GoogleSignIn.getClient(context, options).silentSignIn().await().idToken
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 }

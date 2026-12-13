@@ -2,6 +2,8 @@ package com.albunyaan.tube.ui.bootstrap
 
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.albunyaan.tube.auth.AccountRepository
@@ -614,5 +616,23 @@ class ProfileBootstrapViewModelTest {
 
         verify(repository, times(2)).completeProfile(any(), any(), anyOrNull()) // uid-2's own profile is sent
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a cancelled re-confirmation ends quietly, not as a password failure`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        whenever(user.reauthenticate(any())).thenReturn(TaskCompletionSource<Void>().task) // never completes
+
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed("google-id-token")
+        advanceUntilIdle()
+        viewModel.viewModelScope.cancel() // the screen is gone
+        advanceUntilIdle()
+
+        assertNull(viewModel.ui.value.error)
+        verify(user, times(1)).updatePassword(any()) // only the first, refused attempt
     }
 }

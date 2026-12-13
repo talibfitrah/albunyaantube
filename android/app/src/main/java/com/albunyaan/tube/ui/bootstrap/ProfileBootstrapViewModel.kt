@@ -15,6 +15,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -273,6 +274,8 @@ class ProfileBootstrapViewModel @Inject constructor(
                     val idToken = googleAccount.silentIdToken()
                     if (idToken == null || !reconfirm(idToken)) return@launch run { _nav.value = BootstrapNav.ConfirmGoogle }  // still loading meanwhile
                     return@launch setPassword()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // Profile is saved, password attach failed. Stay on
                     // screen so the user can retry password without
@@ -309,6 +312,8 @@ class ProfileBootstrapViewModel @Inject constructor(
     private suspend fun reconfirm(idToken: String): Boolean = try {
         val user = stepUser()
         user != null && run { user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await(); true }
+    } catch (e: CancellationException) {
+        throw e  // the screen is gone: no failure to show
     } catch (e: Exception) {
         false
     }
@@ -319,6 +324,8 @@ class ProfileBootstrapViewModel @Inject constructor(
         if (password == null || user == null) return passwordSetFailed()
         try {
             user.updatePassword(password).await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return passwordSetFailed()
         }
