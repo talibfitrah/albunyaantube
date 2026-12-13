@@ -1,0 +1,39 @@
+android/app/src/main/res/values/strings_onboarding.xml
+  s_38b4d722a47913::t_54b9cae97f379b 40
+android/app/src/main/java/com/albunyaan/tube/ui/auth/SignInFragment.kt
+  s_38b4d722a47913::t_c95c94032a22d9 26,219-220
+  s_38b4d722a47913::t_d6619f7bc48cf2 69
+android/app/src/main/res/values-ar/strings_onboarding.xml
+  s_38b4d722a47913::t_54b9cae97f379b 40
+android/app/src/test/java/com/albunyaan/tube/ui/bootstrap/ProfileBootstrapViewModelTest.kt
+  s_38b4d722a47913::t_1646883cc577c3 465
+  s_38b4d722a47913::t_d4d2fef795c1c1 429
+  s_38b4d722a47913::t_b5b4829fd32438 9-13,41,56-57,413-428,430-464,466-499
+android/app/src/main/java/com/albunyaan/tube/auth/GoogleAccount.kt
+  s_38b4d722a47913::t_3142eae428c36c 1-33
+android/app/src/main/java/com/albunyaan/tube/ui/bootstrap/ProfileBootstrapViewModel.kt
+  s_38b4d722a47913::t_54b9cae97f379b 12-14,264,268-274,280,289-313
+  s_38b4d722a47913::t_b5b4829fd32438 8,53-54,61
+  s_38b4d722a47913::t_4ee2741b17b113 314
+android/app/src/main/java/com/albunyaan/tube/ui/bootstrap/ProfileBootstrapFragment.kt
+  s_38b4d722a47913::t_d7bd52ca2e5ca6 16-19,56,59-66,157-161
+  s_38b4d722a47913::t_c0c8126be9d4bd 162
+android/app/src/main/res/values-nl/strings_onboarding.xml
+  s_38b4d722a47913::t_54b9cae97f379b 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "544cca417a43ae26588f76b5f16ac7b33d4258d4",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
