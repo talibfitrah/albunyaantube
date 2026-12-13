@@ -410,7 +410,8 @@ actor OfflineManager: OfflineSaving {
         // `schedule()`, which may pick an older row entirely. A Retry that proceeds therefore
         // spends two gate GETs; caching the answer would be per-id state neither path has, and one
         // extra conditional GET per tap is the cheaper side of that trade.
-        switch await gate(row.videoId, row.channelId) {
+        // Whole halves skip it: their Retry is a join from disk (`halvesWhole`), revocation stays the belted sweep's.
+        switch await (halvesWhole(row) ? .allowed : gate(row.videoId, row.channelId)) {
         case .allowed: break
         case .notAllowed, .gone: await delete(row.id); return
         // A refused Retry leaves the reason on the row, so the button never reads as broken: the
@@ -929,13 +930,9 @@ actor OfflineManager: OfflineSaving {
             release(row.id, attempt)
             return
         }
-        // A video save whose halves are both whole (a failed join's Retry, a kill mid-join) joins from disk, so neither
-        // gate below stands in its way: the join uses no network (offline, the per-video GET would park it "Waiting"),
-        // and its link may be hours dead, where a 403 would re-walk the whole file. The kill switch above still does:
-        // it darks saving altogether, and it reads the last-known config with no network. Revocation stays the sweep's.
-        let parked = ProgressiveEngine.fileSize(audioPart(row.id))
-        let joinsFromDisk = !row.audioOnly && row.resumeData != nil && parked > 0
-            && row.totalBytes == parked + ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp"))
+        // Whole halves join from disk past both gates below (`halvesWhole`). The kill switch above still applies: it darks
+        // saving altogether, and it reads the last-known config with no network.
+        let joinsFromDisk = halvesWhole(row)
         guard await (joinsFromDisk ? true : gateAllows()) else {
             // Stays queued/paused. A queued row is re-picked by the schedule() a gateDidChange
             // runs; a paused row waits for the user's Resume (schedule() picks only queued rows).
@@ -1479,6 +1476,16 @@ actor OfflineManager: OfflineSaving {
     }
 
     /// A video save's finished audio half, until the two are combined (`finishAudioHalf`).
+    /// A video save with both halves whole on disk (a failed join's Retry, a kill mid-join): the join uses no network, so
+    /// neither the cellular gate nor the per-video GET stands in its way (offline, that GET parks or refuses it), and its
+    /// link may be hours dead, where a 403 would re-walk the whole file. A revoked or excluded video may then complete and
+    /// show Saved until the belted sweep removes it on that launch or foreground (it used to fail as notSaveable).
+    private func halvesWhole(_ row: Row) -> Bool {
+        let parked = ProgressiveEngine.fileSize(audioPart(row.id))
+        return !row.audioOnly && row.resumeData != nil && parked > 0
+            && row.totalBytes == parked + ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp"))
+    }
+
     private func audioPart(_ id: String) -> URL {
         directory.appending(path: OfflineStorage.fileName(itemId: id, kind: .m4a))
     }

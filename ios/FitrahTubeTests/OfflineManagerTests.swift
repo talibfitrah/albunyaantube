@@ -654,6 +654,49 @@ struct OfflineManagerTests {
         #expect(try await AVURLAsset(url: relaunched.directory.appending(path: "\(id).mp4")).load(.isPlayable))
     }
 
+    /// A video half one byte short is a walk to finish, not a join: offline (gate unreachable) or on cellular with Wi-Fi
+    /// only, the relaunch parks it "Waiting" with nothing resumed.
+    @Test func aShortVideoHalfStillWaitsForTheGates() async throws {
+        for onCellular in [false, true] {
+            let first = makeRig(.hls); defer { first.cleanUp() }
+            let id = await save(first, audioOnly: false)
+            try Data(count: 500).write(to: first.directory.appending(path: "\(id).m4a"))
+            try Data(count: 3_999).write(to: first.directory.appending(path: "\(id).tmp"))
+
+            let relaunched = makeRig(.hls, relaunching: first)
+            if onCellular {
+                relaunched.flags.wifiOnly = true
+                relaunched.flags.cellular = true
+            } else {
+                relaunched.flags.gate = .unreachable
+            }
+            await relaunched.manager.reattach()
+            #expect(relaunched.persisted(id: id)?.status == OfflineStatus.queued.rawValue, "on cellular: \(onCellular)")
+            #expect(relaunched.engine.resumes.isEmpty, "on cellular: \(onCellular)")
+        }
+    }
+
+    /// An offline Retry of a failed join whose halves are whole joins from disk: the per-video GET it cannot make does
+    /// not refuse it.
+    @Test func anOfflineRetryWithBothHalvesWholeJoins() async throws {
+        let fixture = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
+        let calls = Counter()
+        let rig = makeRig(.hls, join: { _, _, output in
+            if calls.next() == 1 { throw CocoaError(.fileWriteOutOfSpace) }
+            try FileManager.default.copyItem(at: fixture, to: output)
+        }); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue)
+
+        rig.flags.gate = .unreachable
+        await rig.manager.retry(id)
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        #expect(try await AVURLAsset(url: rig.directory.appending(path: "\(id).mp4")).load(.isPlayable))
+    }
+
     /// Out of background time (or suspended), the export stops: the row waits, running with both halves and no error,
     /// and the join runs again by itself.
     @Test func anInterruptedJoinWaitsAndJoinsAgain() async throws {
