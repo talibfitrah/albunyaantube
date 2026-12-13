@@ -13,42 +13,24 @@ struct ChannelTabPaginationTests {
 
     // MARK: - ChannelTabAutofill
 
-    @Test func compactAutofillsExactlyOnePageThenOffersTheButton() {
-        // ruling 10 / BaseChannelListTabFragment.kt:231-234,399-404 -- the channel tabs' cap is 1 on a
-        // phone and 2 at >=600pt, and what follows the cap is a BUTTON, not silence. This is the whole
-        // reason PaginationGuard (which refuses to autofill on compact at all) is not reused here.
+    @Test func aListThatFitsKeepsLoadingWithNoCap() {
+        // Owner 2026-12-13 + CLAUDE.md: a list whose rows fit loads its next page itself, every time, down to the
+        // channel's first upload. The old cap (1 page on a phone, 2 wider, then a Load-more button) is gone.
         var a = ChannelTabAutofill()
-        let r1 = a.shouldAutoLoad(widthClass: .compact, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r1)
-        a.recordAppend(accepted: true, at: .now)
-        let r2 = a.shouldAutoLoad(widthClass: .compact, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r2 == false)
-        #expect(a.showsLoadMore)
+        let t0 = Date(timeIntervalSince1970: 0)
+        for page in 0..<10 {
+            #expect(ChannelTabAutofill.shouldAutoLoad(hasMore: true, isAppending: false, appendFailed: false, contentFits: true))
+            #expect(a.accepts(at: t0.addingTimeInterval(Double(page))))
+            a.recordAppend(accepted: true, at: t0.addingTimeInterval(Double(page)))
+        }
     }
 
-    @Test func regularAutofillsTwice() {
-        var a = ChannelTabAutofill()
-        let r3 = a.shouldAutoLoad(widthClass: .regular, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r3)
-        a.recordAppend(accepted: true, at: .now)
-        #expect(a.showsLoadMore == false)
-        let r4 = a.shouldAutoLoad(widthClass: .regular, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r4)
-        a.recordAppend(accepted: true, at: .now)
-        let r5 = a.shouldAutoLoad(widthClass: .regular, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r5 == false)
-        #expect(a.showsLoadMore)
-    }
-
-    @Test func noMoreOrInFlightOrNotFittingNeverAutofills() {
-        var a = ChannelTabAutofill()
-        let r6 = a.shouldAutoLoad(widthClass: .regular, hasMore: false, isAppending: false, contentFits: true)
-        #expect(r6 == false)
-        #expect(a.showsLoadMore == false) // an exhausted list has no button to offer
-        let r7 = a.shouldAutoLoad(widthClass: .regular, hasMore: true, isAppending: true, contentFits: true)
-        #expect(r7 == false)
-        let r8 = a.shouldAutoLoad(widthClass: .regular, hasMore: true, isAppending: false, contentFits: false)
-        #expect(r8 == false)
+    @Test func noMoreOrInFlightOrFailedOrNotFittingNeverAutofills() {
+        #expect(ChannelTabAutofill.shouldAutoLoad(hasMore: false, isAppending: false, appendFailed: false, contentFits: true) == false)
+        #expect(ChannelTabAutofill.shouldAutoLoad(hasMore: true, isAppending: true, appendFailed: false, contentFits: true) == false)
+        #expect(ChannelTabAutofill.shouldAutoLoad(hasMore: true, isAppending: false, appendFailed: false, contentFits: false) == false)
+        // Review P1: a failed append that still fits waits for Retry instead of re-firing every second.
+        #expect(ChannelTabAutofill.shouldAutoLoad(hasMore: true, isAppending: false, appendFailed: true, contentFits: true) == false)
     }
 
     @Test func appendsAreRateLimitedToOnePerSecond() {
@@ -89,21 +71,6 @@ struct ChannelTabPaginationTests {
         a.recheckFired()
         let r13 = a.recordAppend(accepted: false, at: t0.addingTimeInterval(1.6))
         #expect(r13 == 1.1)
-    }
-
-    @Test func loadMoreTapResetsTheAutofillBudget() {
-        // BaseChannelListTabFragment.kt:216-225,240-243 -- an explicit tap renews the counter, so a
-        // second screenful can autofill again. Without this the button appears once and then the list
-        // is manual forever.
-        var a = ChannelTabAutofill()
-        _ = a.shouldAutoLoad(widthClass: .compact, hasMore: true, isAppending: false, contentFits: true)
-        a.recordAppend(accepted: true, at: .now)
-        _ = a.shouldAutoLoad(widthClass: .compact, hasMore: true, isAppending: false, contentFits: true)
-        #expect(a.showsLoadMore)
-        a.loadMoreTapped()
-        #expect(a.showsLoadMore == false)
-        let r12 = a.shouldAutoLoad(widthClass: .compact, hasMore: true, isAppending: false, contentFits: true)
-        #expect(r12)
     }
 
     // MARK: - TabState

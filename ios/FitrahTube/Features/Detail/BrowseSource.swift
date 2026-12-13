@@ -89,8 +89,9 @@ struct LiveBrowseSource: BrowseSource {
         try await attempt({
             try await channelPage(id, from: continuation) { try await client.channelVideos(id, continuation: $0) }
         }, degraded: {
-            // The feed is one page; a continuation request in degraded mode has nothing to add.
-            guard continuation == nil else { return BrowsePage(items: [], nextContinuation: nil) }
+            // The feed is one page and cannot continue a live list: fail the append (Retry footer) rather than end
+            // the list as if the channel had no older videos.
+            guard continuation == nil else { throw BrowseError.botCheck }
             guard let hidden = await gate.exclusions(channelId: id, fresh: true)?.videoIds else { return try Self.pulled(first: true) }
             return BrowsePage(items: try await atom.latest(id).filter { !hidden.contains($0.id) }, nextContinuation: nil)
         })

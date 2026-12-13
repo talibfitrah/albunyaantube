@@ -49,9 +49,6 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
     private var binding: FragmentChannelShortsTabBinding? = null
 
-    // Track autofill attempts to prevent excessive fetches on large screens
-    private var autofillAttempts = 0
-
     private var delayedRecheckRetries = 0
     private var delayedAppendRecheckJob: Job? = null
     private var delayedAutofillRecheckJob: Job? = null
@@ -197,7 +194,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
     /**
      * Called when user taps "Load More" button in the footer.
-     * Resets autofill counter and triggers next page load.
+     * Clears pending re-checks and loads the next page.
      */
     private fun onLoadMoreClicked() {
         resetAutofillCounter()
@@ -213,10 +210,9 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
     }
 
     /**
-     * Reset autofill counter when doing a fresh load (pull-to-refresh or initial load).
+     * Clear pending autofill re-checks and the Load-more flag on a fresh load (pull-to-refresh, Load more).
      */
     private fun resetAutofillCounter() {
-        autofillAttempts = 0
         delayedRecheckRetries = 0
         delayedAppendRecheckJob?.cancel()
         delayedAppendRecheckJob = null
@@ -224,15 +220,6 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
         delayedAutofillRecheckJob = null
         // Clear the load more footer flag when resetting
         viewModel.setShowLoadMoreFooter(ChannelTab.SHORTS, false)
-    }
-
-    /**
-     * Get the maximum autofill attempts based on screen size.
-     * Tablets/TVs get a higher limit since they have larger viewports.
-     */
-    private fun getMaxAutofillAttempts(): Int {
-        val isLargeScreen = resources.configuration.smallestScreenWidthDp >= 600
-        return if (isLargeScreen) MAX_AUTOFILL_ATTEMPTS_TABLET else MAX_AUTOFILL_ATTEMPTS_PHONE
     }
 
     private fun setupErrorRetry() {
@@ -323,22 +310,12 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
         val recyclerView = binding?.shortsRecycler ?: return
 
         // Only autofill if we have more pages available and not already loading
-        if (nextPage == null) {
-            autofillAttempts = 0 // Reset counter when no more pages
-            return
-        }
+        if (nextPage == null) return
         if (isAppending) return // Already loading
 
-        // Cap autofill attempts to prevent excessive fetches on large screens (tablets/TVs)
-        if (autofillAttempts >= getMaxAutofillAttempts()) {
-            if (BuildConfig.DEBUG) {
-                Log.d(TAG, "SHORTS: autofill capped at ${getMaxAutofillAttempts()} attempts, $itemCount items")
-            }
-            // Signal UI to show "Load More" button since autofill is capped but more pages exist
-            viewModel.setShowLoadMoreFooter(ChannelTab.SHORTS, true)
-            return
-        }
-
+        // No cap (CLAUDE.md: a list whose items fit must load the next page itself; owner 2026-12-13: every video
+        // down to the first upload). It stops when the list can scroll or the channel has no next page; the
+        // ViewModel's 1 s minimum between appends bounds the rate.
         // Post to ensure layout is complete before checking scroll capability
         recyclerView.post {
             // Lifecycle safety: check if view is still attached
@@ -351,12 +328,11 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
             // If can't scroll down, but there are more pages, load them
             if (!recyclerView.canScrollVertically(1)) {
-                // Only increment attempts if request is accepted (not rate-limited or already loading)
                 val accepted = viewModel.loadNextPage(ChannelTab.SHORTS)
                 if (accepted) {
-                    autofillAttempts++
+                    delayedRecheckRetries = 0  // a later rate-limited request gets its re-check again
                     if (BuildConfig.DEBUG) {
-                        Log.d(TAG, "SHORTS: autofill triggered (attempt $autofillAttempts), $itemCount items, canScroll=false")
+                        Log.d(TAG, "SHORTS: autofill triggered, $itemCount items, canScroll=false")
                     }
                 } else {
                     // Request was rate-limited or already loading; schedule delayed re-check
@@ -365,9 +341,6 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
                     }
                     scheduleDelayedAutofillRecheck()
                 }
-            } else {
-                // List is now scrollable, reset counter
-                autofillAttempts = 0
             }
         }
     }
@@ -427,17 +400,6 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
     companion object {
         private const val TAG = "ChannelShortsTab"
-        /**
-         * Maximum number of automatic pagination attempts for phones before
-         * the existing footer asks the user to opt into deeper paging.
-         */
-        private const val MAX_AUTOFILL_ATTEMPTS_PHONE = 1
-
-        /**
-         * Tablets/TVs get one extra automatic page because the viewport is taller.
-         */
-        private const val MAX_AUTOFILL_ATTEMPTS_TABLET = 2
-
         /**
          * Delay before re-checking autofill pagination after rate-limiting.
          * Set slightly above the rate limit interval (1000ms) to ensure the next request is accepted.

@@ -54,27 +54,21 @@ nonisolated enum TabState<Item: Sendable & Equatable>: Sendable, Equatable {
 }
 
 /// The channel tabs' pagination machine (ruling 10; reconciliation note 2) -- deliberately NOT
-/// `PaginationGuard`, whose guard 1 refuses to autofill on compact at all. Here a phone autofills
-/// once and a regular width twice (`BaseChannelListTabFragment.kt:231-234,399-404`); past the cap a
-/// "Load more" button takes over, and an explicit tap renews the budget (`:216-225,240-243`).
+/// `PaginationGuard`, whose guard 1 refuses to autofill on compact at all. A list that fits loads its next page
+/// itself, with no cap (owner 2026-12-13: every video down to the first upload; the old 1/2-page cap and its
+/// Load-more button went on both platforms).
 /// Appends are rate-limited to one per second with a single 1 100 ms re-check after a rejection
 /// (`ChannelDetailViewModel.kt:283-289`, `BaseChannelListTabFragment.kt:76-112,410-415`).
 nonisolated struct ChannelTabAutofill: Sendable, Equatable {
     static let minAppendInterval: TimeInterval = 1.0
     static let recheckDelay: TimeInterval = 1.1
 
-    private(set) var autofilledPages = 0
     private(set) var lastAcceptedAt: Date?
     private(set) var recheckPending = false
-    private(set) var showsLoadMore = false
 
-    static func cap(_ widthClass: WidthClass) -> Int { widthClass == .compact ? 1 : 2 }
-
-    mutating func shouldAutoLoad(widthClass: WidthClass, hasMore: Bool, isAppending: Bool, contentFits: Bool) -> Bool {
-        guard hasMore else { showsLoadMore = false; return false }
-        guard !isAppending, contentFits else { return false }
-        guard autofilledPages < Self.cap(widthClass) else { showsLoadMore = true; return false }
-        return true
+    /// A failed append waits for Retry (Android autofills only from `Loaded`): uncapped, it would retry every second.
+    static func shouldAutoLoad(hasMore: Bool, isAppending: Bool, appendFailed: Bool, contentFits: Bool) -> Bool {
+        hasMore && !isAppending && !appendFailed && contentFits
     }
 
     /// The 1 s minimum between accepted appends.
@@ -82,14 +76,13 @@ nonisolated struct ChannelTabAutofill: Sendable, Equatable {
         lastAcceptedAt.map { now.timeIntervalSince($0) >= Self.minAppendInterval } ?? true
     }
 
-    /// An accepted append spends one autofill page and clears any pending re-check. A rejected one
+    /// An accepted append starts the 1 s interval and clears any pending re-check. A rejected one
     /// returns the delay for the single re-check it schedules, or nil if one is already pending.
     /// Caller contract: the timer calls `recheckFired()` BEFORE re-evaluating, so a rejection of the
     /// re-check itself can schedule another (Android nulls the job in `finally`).
     @discardableResult
     mutating func recordAppend(accepted: Bool, at now: Date) -> TimeInterval? {
         if accepted {
-            autofilledPages += 1
             lastAcceptedAt = now
             recheckPending = false
             return nil
@@ -102,11 +95,5 @@ nonisolated struct ChannelTabAutofill: Sendable, Equatable {
     /// The scheduled re-check has fired: release the slot whatever the re-evaluation decides.
     mutating func recheckFired() {
         recheckPending = false
-    }
-
-    /// Renews the autofill budget (an in-flight append still commits).
-    mutating func loadMoreTapped() {
-        autofilledPages = 0
-        showsLoadMore = false
     }
 }

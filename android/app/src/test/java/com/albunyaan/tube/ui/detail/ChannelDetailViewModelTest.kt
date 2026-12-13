@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -448,6 +449,132 @@ class ChannelDetailViewModelTest {
         advanceUntilIdle()
 
         assertFalse(handover.get("UCtest123")!!.viaTab)
+    }
+
+    @Test
+    fun `an empty first videos page with a next page keeps the channel tab and pages on`() = runTest {
+        // Every row of page 1 excluded (or YouTube's own empty first page): the uploads playlist, which cannot page
+        // past ~100 uploads, must not take over; the footer shows and the next page comes from the channel tab.
+        val next = Page("http://channel-tab-next", null, null, null)
+        fakeRepository.headerResponse = createTestHeader("UCtest123", "Test Channel")
+        fakeRepository.channelTabPagedResponses = listOf(
+            ChannelPage(emptyList(), next),
+            ChannelPage(listOf(createTestVideo("v1", "Video 1")), null),
+        )
+
+        val viewModel = createViewModel("UCtest123")
+        advanceUntilIdle()
+
+        val first = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.Loaded
+        assertTrue(first.items.isEmpty())
+        assertEquals(next, first.nextPage)
+        assertTrue(first.showLoadMoreFooter)
+
+        advanceTimeBy(1100L)
+        viewModel.loadNextPage(ChannelTab.VIDEOS)
+        advanceUntilIdle()
+
+        val second = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.Loaded
+        assertEquals(listOf("v1"), second.items.map { it.id })
+        assertFalse("rows arrived: no Load-more button left under them", second.showLoadMoreFooter)
+        assertEquals(0, fakeRepository.videosCallCount)
+    }
+
+    @Test
+    fun `pull to refresh during an append keeps the fresh first page`() = runTest {
+        val next = Page("http://channel-tab-next", null, null, null)
+        fakeRepository.headerResponse = createTestHeader("UCtest123", "Test Channel")
+        fakeRepository.channelTabPagedResponses = listOf(
+            ChannelPage(listOf(createTestVideo("v1", "Video 1")), next),
+            ChannelPage(listOf(createTestVideo("v2", "Stale page 2")), next),
+            ChannelPage(listOf(createTestVideo("v9", "Fresh upload")), null),
+        )
+        val viewModel = createViewModel("UCtest123")
+        advanceUntilIdle()
+
+        fakeRepository.channelTabAppendDelayMs = 5_000L
+        advanceTimeBy(1100L)
+        assertTrue(viewModel.loadNextPage(ChannelTab.VIDEOS))
+        runCurrent()
+        viewModel.loadInitial(ChannelTab.VIDEOS, forceRefresh = true)
+        advanceUntilIdle()
+
+        val state = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.Loaded
+        assertEquals(listOf("v9"), state.items.map { it.id })
+        assertNull(state.nextPage)
+    }
+
+    @Test
+    fun `retry after a failed first load over cached rows loads the tab again`() = runTest {
+        fakeCacheDao.rowsForChannel = mapOf(
+            "UCtest123" to listOf(
+                ChannelVideoCache(
+                    videoId = "cached-v1", channelId = "UCtest123", channelName = "Test Channel",
+                    title = "Cached Video", thumbnailUrl = null, durationSeconds = null, viewCount = null,
+                    uploadedAt = null, isShort = false, fetchedAt = 0L,
+                )
+            )
+        )
+        fakeRepository.headerResponse = createTestHeader("UCtest123", "Test Channel")
+        fakeRepository.videosError = RuntimeException("Network down")
+        val viewModel = createViewModel("UCtest123")
+        advanceUntilIdle()
+        val failed = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.ErrorAppend<*>
+        assertNull(failed.nextPage)
+
+        fakeRepository.videosError = null
+        fakeRepository.channelTabResponse = ChannelPage(listOf(createTestVideo("v1", "Video 1")), null)
+        advanceTimeBy(1100L)
+        viewModel.retryAppend(ChannelTab.VIDEOS)
+        advanceUntilIdle()
+
+        val state = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.Loaded
+        assertEquals(listOf("v1"), state.items.map { it.id })
+    }
+
+    @Test
+    fun `pull to refresh re-reads the channel page before the tab`() = runTest {
+        fakeRepository.headerResponse = createTestHeader("UCtest123", "Test Channel")
+        val viewModel = createViewModel("UCtest123")
+        advanceUntilIdle()
+        assertEquals(0, fakeRepository.headerForceRefreshCount)
+
+        viewModel.loadInitial(ChannelTab.LIVE, forceRefresh = true)
+        advanceUntilIdle()
+
+        assertEquals(1, fakeRepository.headerForceRefreshCount)
+    }
+
+    @Test
+    fun `an append that fails after a pull to refresh leaves the fresh page and its paging alone`() = runTest {
+        val next = Page("http://channel-tab-next", null, null, null)
+        val freshNext = Page("http://fresh-next", null, null, null)
+        fakeRepository.headerResponse = createTestHeader("UCtest123", "Test Channel")
+        fakeRepository.channelTabPagedResponses = listOf(
+            ChannelPage(listOf(createTestVideo("v1", "Video 1")), next),
+            ChannelPage(emptyList(), null), // the blocked append: throws instead
+            ChannelPage(listOf(createTestVideo("v9", "Fresh upload")), freshNext),
+            ChannelPage(listOf(createTestVideo("v8", "Older")), null),
+        )
+        val viewModel = createViewModel("UCtest123")
+        advanceUntilIdle()
+
+        fakeRepository.channelTabBlockedAppendFailure = java.io.IOException("socket timeout")
+        advanceTimeBy(1100L)
+        assertTrue(viewModel.loadNextPage(ChannelTab.VIDEOS))
+        runCurrent()
+        viewModel.loadInitial(ChannelTab.VIDEOS, forceRefresh = true)
+        advanceUntilIdle()
+
+        val fresh = viewModel.videosState.value as ChannelDetailViewModel.PaginatedState.Loaded
+        assertEquals(listOf("v9"), fresh.items.map { it.id })
+        // Autofill on the fresh page is not refused by the stale append's flag.
+        advanceTimeBy(1100L)
+        assertTrue(viewModel.loadNextPage(ChannelTab.VIDEOS))
+        advanceUntilIdle()
+        assertEquals(listOf("v9", "v8"), viewModel.videosState.value.let {
+            (it as ChannelDetailViewModel.PaginatedState.Loaded).items.map { v -> v.id }
+        })
     }
 
     @Test
@@ -1242,8 +1369,10 @@ class ChannelDetailViewModelTest {
         var playlistsCallCount = 0
         var playlistsPagedResponses: List<ChannelPage<ChannelPlaylist>>? = null
 
+        var headerForceRefreshCount = 0
         override suspend fun getChannelHeader(channelId: String, forceRefresh: Boolean): ChannelHeader {
             headerCallCount++
+            if (forceRefresh) headerForceRefreshCount++
             headerError?.let { throw it }
             return headerResponse ?: throw RuntimeException("No header response configured")
         }
@@ -1269,9 +1398,20 @@ class ChannelDetailViewModelTest {
         // Paged channel-tab responses, indexed by channelTabCallCount, for asserting
         // that Videos append continues on the channel-tab path after a UU fallback.
         var channelTabPagedResponses: List<ChannelPage<ChannelVideo>>? = null
+        /** Virtual-time delay on a channel-tab append (page != null), to hold one in flight. */
+        var channelTabAppendDelayMs = 0L
+        var channelTabBlockedAppendFailure: Exception? = null
         override suspend fun getVideosViaChannelTab(channelId: String, page: Page?): ChannelPage<ChannelVideo> {
             val callIndex = channelTabCallCount
             channelTabCallCount++
+            if (page != null && channelTabAppendDelayMs > 0) kotlinx.coroutines.delay(channelTabAppendDelayMs)
+            channelTabBlockedAppendFailure?.takeIf { page != null }?.let { failure ->
+                channelTabBlockedAppendFailure = null
+                // A blocked socket: deaf to cancellation, then fails (a cancelled withContext rethrows this, not a
+                // CancellationException).
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.delay(5_000L) }
+                throw failure
+            }
             (channelTabError ?: videosError)?.let { throw it }
             return channelTabPagedResponses?.getOrNull(callIndex)
                 ?: videosPagedResponses?.getOrNull(callIndex)

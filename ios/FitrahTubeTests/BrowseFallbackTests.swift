@@ -49,6 +49,8 @@ struct BrowseFallbackTests {
             degradedHeader: nil)
         await #expect(throws: BrowseError.botCheck) { try await source.channelTab("UC1", tab: .live, continuation: nil) }
         await #expect(throws: BrowseError.botCheck) { try await source.channelPlaylists("UC1", continuation: nil) }
+        // A live Videos list caught mid-scroll by the latch: a Retry footer, never a silent end of the list.
+        await #expect(throws: BrowseError.botCheck) { try await source.channelVideos("UC1", continuation: "older") }
         #expect(transport.callCount == 0)
     }
 

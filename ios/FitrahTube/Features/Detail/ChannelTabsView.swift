@@ -139,23 +139,17 @@ private struct ChannelListTab<Item: Sendable & Equatable, Skeleton: View, Rows: 
         case .loaded, .errorAppend:
             let items = state.items
             rows(items) { offset in nearEnd(offset, of: items.count) }
-            ListFooter(state: footerState(state), loadMore: loadMoreTapped, retry: triggerScrollLoadMore)
+            ListFooter(state: state, loadMore: triggerScrollLoadMore, retry: triggerScrollLoadMore)
         }
     }
 
     // MARK: Pagination (ChannelTabAutofill, ruling 10)
 
-    private func footerState(_ state: TabState<Item>) -> TabState<Item> {
-        guard autofill.showsLoadMore, case .loaded(let items, let c, let appending, _) = state else { return state }
-        return .loaded(items: items, continuation: c, isAppending: appending, showsLoadMore: true)
-    }
-
     private func nearEnd(_ offset: Int, of count: Int) {
         // `>=`, not `==` (gate B1-I2): a failed load-more must stay recoverable.
         guard offset >= max(0, count - 5) else { return }
-        // C T6 finding: while the whole list fits, every row's `onAppear` is "near the end", so this
-        // trigger paged through the entire channel and the ruling-10 cap / Load-more button never
-        // showed. A scroll trigger needs something to scroll; autofill owns the fitting case. While
+        // C T6 finding: while the whole list fits, every row's `onAppear` is "near the end"; a scroll
+        // trigger needs something to scroll, so autofill (rate-limited) owns the fitting case. While
         // the layout fits, `contentFits` is still the previous page's answer -- hold the signal for
         // `onContentFits` to settle instead of guessing (fix I1).
         if contentFits { nearEndPending = true } else { triggerScrollLoadMore() }
@@ -167,20 +161,13 @@ private struct ChannelListTab<Item: Sendable & Equatable, Skeleton: View, Rows: 
         Task { await runLoadMore() }
     }
 
-    private func loadMoreTapped() {
-        autofill.loadMoreTapped()
-        triggerScrollLoadMore()
-    }
-
     private func triggerAutoFill() {
         guard !isLoadingMore else { return }
         let state = state()
+        var appendFailed: Bool { if case .errorAppend = state { true } else { false } }
+        guard ChannelTabAutofill.shouldAutoLoad(hasMore: state.continuation != nil, isAppending: state.isAppending,
+                                                appendFailed: appendFailed, contentFits: contentFits) else { return }
         var attempt = autofill
-        guard attempt.shouldAutoLoad(widthClass: widthClass, hasMore: state.continuation != nil,
-                                     isAppending: state.isAppending, contentFits: contentFits) else {
-            autofill = attempt
-            return
-        }
         let now = Date()
         if attempt.accepts(at: now) {
             attempt.recordAppend(accepted: true, at: now)
@@ -329,9 +316,10 @@ private struct ChannelAboutTab: View {
                 }
                 Text(String(localized: "channel_about_description")).font(TypeScale.subtitle).fontWeight(.bold)
                     .foregroundStyle(Color.textPrimary)
-                // `ChannelHeader` carries no description (and no links -- owner directive: a YouTube
-                // link would be hidden anyway), so this is the honest state today.
-                Text(String(localized: "channel_about_no_description")).font(TypeScale.itemMeta)
+                // Plain text, as Android shows it: no links are made of it (owner directive: a YouTube link
+                // would be hidden anyway). `verbatim` keeps Markdown in a description from rendering as links.
+                Text(verbatim: viewModel.header.description ?? String(localized: "channel_about_no_description"))
+                    .font(TypeScale.itemMeta)
                     .foregroundStyle(Color.textSecondary)
                     .accessibilityIdentifier("channel.about.description")
             }

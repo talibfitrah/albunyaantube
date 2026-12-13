@@ -95,13 +95,17 @@ public struct ChannelHeader: Sendable, Equatable {
     public var subscriberText: String?
     public var avatarURL: URL?
     public var bannerURL: URL?
+    /// The channel's own About text, plain (no links are made of it).
+    public var description: String?
 
-    public init(id: String, name: String, subscriberText: String? = nil, avatarURL: URL? = nil, bannerURL: URL? = nil) {
+    public init(id: String, name: String, subscriberText: String? = nil, avatarURL: URL? = nil, bannerURL: URL? = nil,
+                description: String? = nil) {
         self.id = id
         self.name = name
         self.subscriberText = subscriberText
         self.avatarURL = avatarURL
         self.bannerURL = bannerURL
+        self.description = description
     }
 }
 
@@ -389,7 +393,11 @@ public actor BrowseClient {
             dig(headerVM, "image", "decoratedAvatarViewModel", "avatar", "avatarViewModel", "image", "sources") as? [[String: Any]])
         let bannerURL = largestImageURL(dig(headerVM, "banner", "imageBannerViewModel", "image", "sources") as? [[String: Any]])
 
-        return ChannelHeader(id: id, name: name, subscriberText: subscriberText, avatarURL: avatarURL, bannerURL: bannerURL)
+        let description = (dig(json, "metadata", "channelMetadataRenderer", "description") as? String)
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+
+        return ChannelHeader(id: id, name: name, subscriberText: subscriberText, avatarURL: avatarURL, bannerURL: bannerURL,
+                             description: description)
     }
 
     /// Finds the flat array of content items in a browse response, whichever of the shapes it

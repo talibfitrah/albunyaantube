@@ -359,6 +359,7 @@ import Testing
         #expect(header.subscriberText?.contains("subscriber") == true)
         #expect(header.avatarURL != nil)
         #expect(header.bannerURL != nil)
+        #expect(header.description?.hasPrefix("Shaikh Mishary Bin Rashid AlAfasy\n\nNationality: Kuwait") == true)
     }
 
     /// Browse is read in English (`BrowseClient.send`), so the subscriber part is the one that says

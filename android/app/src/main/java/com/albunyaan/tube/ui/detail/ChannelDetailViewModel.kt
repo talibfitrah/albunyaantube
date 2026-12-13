@@ -24,6 +24,8 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Named
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,12 +166,10 @@ class ChannelDetailViewModel @AssistedInject constructor(
      * Use for initial load or pull-to-refresh.
      *
      * @param tab The channel tab to load content for
-     * @param forceRefresh Reserved for future use. When repository-level caching is
-     *        implemented, this will bypass cache and fetch fresh data from NewPipe.
-     *        Currently has no effect as tab content always fetches from NewPipe.
-     *        TODO: Propagate to repository methods when per-tab caching is added.
+     * @param forceRefresh Pull-to-refresh and Retry: re-read the channel page first. Every tab's first page comes from
+     *        it, cached for 30 minutes, so without this a refresh shows the same page: no new uploads, no Live tab
+     *        the channel has added since.
      */
-    @Suppress("UNUSED_PARAMETER")
     fun loadInitial(tab: ChannelTab, forceRefresh: Boolean = false) {
         // Do not start tab loads when the channel is confirmed unavailable.
         if (_headerState.value == HeaderState.ContentUnavailable) return
@@ -185,6 +185,9 @@ class ChannelDetailViewModel @AssistedInject constructor(
             return
         }
         controller.isInitialLoading = true
+        controller.appendJob?.cancel()
+        controller.appendGeneration++
+        controller.isAppending = false
         controller.hasReachedEnd = false
         controller.nextPage = null
         // Reset the Videos cursor-family flag with the cursor it gates: loadVideosInitial
@@ -217,6 +220,16 @@ class ChannelDetailViewModel @AssistedInject constructor(
                 Log.d(TAG, "Loading initial content for tab: $tab")
                 updateTabState(tab, PaginatedState.LoadingInitial)
 
+                if (forceRefresh) {
+                    try {
+                        repository.getChannelHeader(channelId, forceRefresh = true)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Refresh of channel $channelId failed; the tab loads from what it has", e)
+                    }
+                }
+
                 when (tab) {
                     ChannelTab.VIDEOS -> loadVideosInitial(controller)
                     ChannelTab.LIVE -> loadLiveInitial(controller)
@@ -245,8 +258,8 @@ class ChannelDetailViewModel @AssistedInject constructor(
     fun loadNextPage(tab: ChannelTab): Boolean {
         val controller = paginationControllers[tab] ?: return false
 
-        // Guard: already loading
-        if (controller.isAppending) {
+        // Guard: already loading (a reload's first page comes first)
+        if (controller.isAppending || controller.isInitialLoading) {
             Log.d(TAG, "Skipping loadNextPage for $tab - already appending")
             return false
         }
@@ -282,7 +295,8 @@ class ChannelDetailViewModel @AssistedInject constructor(
         // Update timestamp immediately to prevent race condition
         controller.lastAppendRequestMs = now
 
-        viewModelScope.launch {
+        val generation = controller.appendGeneration
+        controller.appendJob = viewModelScope.launch {
             try {
                 Log.d(TAG, "Loading next page for tab: $tab")
                 controller.isAppending = true
@@ -294,11 +308,14 @@ class ChannelDetailViewModel @AssistedInject constructor(
                     ChannelTab.PLAYLISTS -> loadPlaylistsNextPage(controller)
                     ChannelTab.ABOUT -> { /* No pagination for About */ }
                 }
+            } catch (e: CancellationException) {
+                throw e // a reload cancelled it: no error footer over the fresh page
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load next page for $tab", e)
-                handleAppendError(tab, e.message ?: "Unknown error")
+                // A cancelled withContext rethrows the block's own failure, not a CancellationException.
+                if (generation == controller.appendGeneration) handleAppendError(tab, e.message ?: "Unknown error")
             } finally {
-                controller.isAppending = false
+                if (generation == controller.appendGeneration) controller.isAppending = false
             }
         }
         return true // Request accepted and queued
@@ -315,12 +332,19 @@ class ChannelDetailViewModel @AssistedInject constructor(
      * Retry append after error.
      */
     fun retryAppend(tab: ChannelTab) {
+        // A failed first load over cached rows left no next page to retry: load the tab again.
+        val state = stateFor(tab)
+        if (state is PaginatedState.ErrorAppend && state.nextPage == null &&
+            paginationControllers[tab]?.nextPage == null
+        ) {
+            loadInitial(tab, forceRefresh = true)
+            return
+        }
         loadNextPage(tab)
     }
 
     /**
-     * Set whether to show the "Load More" footer for a tab.
-     * Called by fragments when autofill is capped but more pages exist.
+     * Set whether to show the "Load More" footer for a tab (fragments clear it on a fresh load).
      */
     fun setShowLoadMoreFooter(tab: ChannelTab, show: Boolean) {
         when (tab) {
@@ -413,12 +437,14 @@ class ChannelDetailViewModel @AssistedInject constructor(
 
             // The channel tab is the Videos tab's paged source (09675e2a: a JVM probe paged a
             // 5000+ upload channel to the end with no early cap). The UU uploads playlist is
-            // loaded only when the tab's first page gives nothing (content beats a blank
-            // screen); its tokens then stay on getVideos.
+            // loaded only when the tab gives nothing at all (content beats a blank screen); its
+            // tokens then stay on getVideos, which could not page past ~100 uploads. A first page
+            // that is empty (YouTube's, or every row excluded) but has a next page keeps the
+            // tab, as the other tabs do: the footer shows and autofill walks on.
             pageFetches = 1
             val tabResult = runCatching { repository.getVideosViaChannelTab(channelId) }
             val tab = tabResult.getOrNull()
-            if (tab != null && tab.items.isNotEmpty()) {
+            if (tab != null && (tab.items.isNotEmpty() || tab.nextPage != null)) {
                 accumulatedItems = tab.items
                 controller.nextPage = tab.nextPage
                 controller.hasReachedEnd = tab.nextPage == null
@@ -426,7 +452,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
                 _videosState.value = PaginatedState.Loaded(
                     tab.items,
                     tab.nextPage,
-                    showLoadMoreFooter = false,
+                    showLoadMoreFooter = tab.items.isEmpty(),
                 )
                 handOverVideos(tab.items, controller)
                 Log.d(TAG, "Videos initial: ${tab.items.size} items via channel-tab, hasMore=${tab.nextPage != null}")
@@ -552,7 +578,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
                 _videosState.value = PaginatedState.Loaded(
                     newItems,
                     controller.nextPage,
-                    showLoadMoreFooter = currentShowLoadMore || (accumulatedNewItems.isEmpty() && controller.nextPage != null),
+                    showLoadMoreFooter = accumulatedNewItems.isEmpty() && controller.nextPage != null,
                 )
                 handOverVideos(newItems, controller)
             }
@@ -682,7 +708,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
             _liveState.value = PaginatedState.Loaded(
                 newItems,
                 controller.nextPage,
-                showLoadMoreFooter = currentShowLoadMore || (accumulatedNewItems.isEmpty() && controller.nextPage != null),
+                showLoadMoreFooter = accumulatedNewItems.isEmpty() && controller.nextPage != null,
             )
         }
         Log.d(TAG, "Live append: +${accumulatedNewItems.size} items after $fetchCount fetches, total=${newItems.size}")
@@ -792,7 +818,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
             _shortsState.value = PaginatedState.Loaded(
                 newItems,
                 controller.nextPage,
-                showLoadMoreFooter = currentShowLoadMore || (accumulatedNewItems.isEmpty() && controller.nextPage != null),
+                showLoadMoreFooter = accumulatedNewItems.isEmpty() && controller.nextPage != null,
             )
         }
         Log.d(TAG, "Shorts append: +${accumulatedNewItems.size} items after $fetchCount fetches, total=${newItems.size}")
@@ -902,7 +928,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
             _playlistsState.value = PaginatedState.Loaded(
                 newItems,
                 controller.nextPage,
-                showLoadMoreFooter = currentShowLoadMore || (accumulatedNewItems.isEmpty() && controller.nextPage != null),
+                showLoadMoreFooter = accumulatedNewItems.isEmpty() && controller.nextPage != null,
             )
         }
         Log.d(TAG, "Playlists append: +${accumulatedNewItems.size} items after $fetchCount fetches, total=${newItems.size}")
@@ -1096,7 +1122,7 @@ class ChannelDetailViewModel @AssistedInject constructor(
             val isAppending: Boolean = false,
             /**
              * When true, UI should show a "Load More" button at the bottom.
-             * Set by fragments when autofill pagination is capped but more pages exist.
+             * Set when a page came back empty but more pages exist.
              */
             val showLoadMoreFooter: Boolean = false
         ) : PaginatedState<T>()
@@ -1125,7 +1151,11 @@ class ChannelDetailViewModel @AssistedInject constructor(
          * [ChannelDetailRepository.getVideosViaChannelTab]. False after the uploads-playlist fallback, whose
          * token is valid only in [ChannelDetailRepository.getVideos].
          */
-        var videosUseChannelTab: Boolean = false
+        var videosUseChannelTab: Boolean = false,
+        /** The append in flight: a reload cancels it, or its rows and cursor would land over the fresh first page. */
+        var appendJob: Job? = null,
+        /** Bumped by a reload: an older append that still ends (late failure, blocked socket) writes and clears nothing. */
+        var appendGeneration: Int = 0,
     )
 
     @AssistedFactory
