@@ -171,7 +171,8 @@ struct OfflineManagerTests {
                          askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
                          join: @escaping @Sendable (URL, URL, URL) async throws -> Void
                             = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) },
-                         rejoinDelay: Duration = .seconds(5)) -> Rig {
+                         rejoinDelay: Duration = .seconds(5),
+                         isActive: @escaping @MainActor @Sendable () -> Bool = { true }) -> Rig {
         // Round 1 / M1: a SPACE in the base, as production's `Library/Application Support` has —
         // every path lookup a fix-up missed shows here, not only on a device.
         let base = previous?.base ?? FileManager.default.temporaryDirectory
@@ -220,7 +221,8 @@ struct OfflineManagerTests {
             },
             downloadsEnabled: { await flags.downloadsEnabled() },
             refusesOwner: { flags.refusedOwners.contains($0) },
-            thumbnail: thumbnail, askIsShort: askIsShort, join: join, rejoinDelay: rejoinDelay)
+            thumbnail: thumbnail, askIsShort: askIsShort, join: join, rejoinDelay: rejoinDelay,
+            isActive: isActive)
         return Rig(manager: manager, store: store, container: container, engine: engine,
                    resolver: resolver, flags: flags, base: base)
     }
@@ -622,7 +624,7 @@ struct OfflineManagerTests {
         let row = try #require(rig.persisted(id: id))
         #expect(row.status == OfflineStatus.running.rawValue)
         #expect(row.errorCode == nil)
-        var names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
         #expect(names.filter { $0.hasPrefix(id) }.sorted() == ["\(id).m4a", "\(id).tmp"])
 
         // The halves go just after the completion lands: wait for both.
@@ -631,7 +633,52 @@ struct OfflineManagerTests {
             rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue
                 && (try? FileManager.default.contentsOfDirectory(atPath: directory))?.filter { $0.hasPrefix(id) } == ["\(id).mp4"]
         }
-        _ = names
+    }
+
+    /// In the background but alive (a lecture playing), interrupted joins neither count toward the cap nor run again:
+    /// the join waits for the foreground, then completes.
+    @Test func aBackgroundInterruptedJoinWaitsForTheForegroundAndDoesNotCount() async throws {
+        let active = Flag(false), interrupting = Flag(true)
+        let calls = Counter()
+        let fixture = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
+        let rig = makeRig(.hls, join: { _, _, output in
+            _ = calls.next()
+            if interrupting.value { throw AVError(.operationInterrupted) }
+            try FileManager.default.copyItem(at: fixture, to: output)
+        }, rejoinDelay: .milliseconds(20), isActive: { active.value }); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        for _ in 0..<3 { await rig.manager.handle(.finished(id: id)) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue, "background interruptions counted")
+        #expect(calls.next() == 4, "a join ran again in the background")
+
+        interrupting.value = false
+        active.value = true
+        await waitUntil { rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue }
+    }
+
+    /// Paused inside the wait: the re-run does nothing, and the Resume joins from disk.
+    @Test func aPauseInsideTheRejoinWaitLeavesTheJoinToTheResume() async throws {
+        let calls = Counter()
+        let fixture = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
+        let rig = makeRig(.hls, join: { _, _, output in
+            if calls.next() == 1 { throw AVError(.operationInterrupted) }
+            try FileManager.default.copyItem(at: fixture, to: output)
+        }, rejoinDelay: .milliseconds(50)); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        await rig.manager.pause(id)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.paused.rawValue)
+
+        await rig.manager.resume(id)
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        #expect(calls.next() == 3, "not exactly two joins")
+        #expect(rig.engine.resumes.isEmpty, "the Resume went to the network")
     }
 
     /// The re-run belongs to the attempt that was interrupted. A Cancel and Retry inside the wait starts a new audio
@@ -3971,4 +4018,14 @@ nonisolated private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     func next() -> Int { lock.withLock { count += 1; return count } }
+}
+
+nonisolated private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: Bool
+    init(_ value: Bool) { _value = value }
+    var value: Bool {
+        get { lock.withLock { _value } }
+        set { lock.withLock { _value = newValue } }
+    }
 }

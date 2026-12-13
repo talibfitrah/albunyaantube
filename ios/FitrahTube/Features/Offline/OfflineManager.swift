@@ -186,8 +186,11 @@ actor OfflineManager: OfflineSaving {
     private let join: @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
     /// How long an interrupted join waits before it runs again (a test seam too).
     private let rejoinDelay: Duration
-    /// Joins interrupted in a row, per save: an export that is always interrupted must end somewhere.
+    /// Joins interrupted in a row, per save: an export that is always interrupted must end somewhere. Only a join that
+    /// began in the foreground counts; one in the background (a lecture playing) is expected to be interrupted.
     private var interruptions: [String: Int] = [:]
+    /// Whether the app is in the foreground (a test seam too).
+    private let isActive: @MainActor @Sendable () -> Bool
     /// The saved videos are asked about once per process: `reattach` re-runs (two launch callers, RootView's `.task`
     /// again after iPad AVKit fullscreen). A pass that left any of them unknown (an offline launch) does not count, so
     /// the next one (`askSavedKinds`, also run when the device comes back online) asks again.
@@ -214,7 +217,8 @@ actor OfflineManager: OfflineSaving {
          askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
          join: @escaping @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
             = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) },
-         rejoinDelay: Duration = .seconds(5)) {
+         rejoinDelay: Duration = .seconds(5),
+         isActive: @escaping @MainActor @Sendable () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.store = store
         self.engine = engine
         self.resolver = resolver
@@ -229,6 +233,7 @@ actor OfflineManager: OfflineSaving {
         self.askIsShort = askIsShort
         self.join = join
         self.rejoinDelay = rejoinDelay
+        self.isActive = isActive
         self.baseDirectory = baseDirectory
         directory = OfflineStorage.directoryURL(base: baseDirectory)
         Task { [engine] in
@@ -324,7 +329,10 @@ actor OfflineManager: OfflineSaving {
         return true
     }
 
-    func resume(_ id: String) async { await resume(id, userInitiated: true) }
+    func resume(_ id: String) async {
+        interruptions[id] = nil   // the user's Resume starts the count over
+        await resume(id, userInitiated: true)
+    }
 
     /// `userInitiated: false` is the GATE's re-open (`resumeGateParked`), not a tap: a refusal it
     /// meets must stay silent, because "leave the reason on the row" exists for a button that
@@ -669,9 +677,10 @@ actor OfflineManager: OfflineSaving {
             // (on disk, or the 416) and joins again with no download: on a near-full phone it is the join's space that
             // is short, not the walks'. A half that cannot be read is the exception (`unreadable`, below).
             let keep = row.audioOnly ? nil : row.resumeData
+            let startedActive = await isActive()
             do {
-                try? FileManager.default.removeItem(at: destination)
                 if row.audioOnly {
+                    try? FileManager.default.removeItem(at: destination)
                     try FileManager.default.moveItem(at: tmp, to: destination)
                 } else {
                     let output = directory.appending(path: "\(id).join.mp4")
@@ -695,10 +704,10 @@ actor OfflineManager: OfflineSaving {
                 guard row.audioOnly || joining[id] == true else { return }
                 if !row.audioOnly, Self.interrupted(error) {
                     // Nothing is wrong with the halves: the app ran out of background time or was suspended. The
-                    // row stays running and claimed, and the finish comes again shortly (a wake, a foreground);
+                    // row stays running and claimed, and the join runs again once the app is in the foreground;
                     // killed first, the relaunch joins it from disk (`begin`). The wait counts suspended time too.
-                    // The third in a row fails the row, halves and token kept, for the user's Retry.
-                    interruptions[id, default: 0] += 1
+                    // The third foreground join in a row interrupted fails the row, halves and token kept, for Retry.
+                    if startedActive { interruptions[id, default: 0] += 1 }
                     guard interruptions[id, default: 0] < 3 else {
                         await fail(id, .unknown, resumeData: keep)
                         return
@@ -1278,8 +1287,10 @@ actor OfflineManager: OfflineSaving {
     /// Cancel and Retry the `.finished` would land on the new walk's audio half, and a paused row waits for its
     /// Resume, whose `begin` joins from disk.
     private func rejoin(_ id: String, _ attempt: Int?) async {
-        guard let attempt, stillCurrent(id, attempt), await read(id: id)?.status == .running,
-              stillCurrent(id, attempt) else { return }
+        // In the background but alive (a lecture playing), the export would only be interrupted again.
+        // ponytail: polls at the rejoin delay while backgrounded; observe didBecomeActive if that ever costs.
+        while !(await isActive()) { try? await Task.sleep(for: rejoinDelay) }
+        guard let attempt, await read(id: id)?.status == .running, stillCurrent(id, attempt) else { return }
         await handle(.finished(id: id))
     }
 
