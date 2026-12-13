@@ -87,12 +87,13 @@ actor OfflineManager: OfflineSaving {
         let completedAt: Date?
         let createdAt: Date
         let channelId: String?
+        let totalBytes: Int64?
 
         init?(_ item: OfflineItem) {
             guard let status = OfflineStatus(rawValue: item.status) else { return nil }
             id = item.id; videoId = item.videoId; self.status = status; audioOnly = item.audioOnly
             resumeData = item.resumeData; localPath = item.localPath; completedAt = item.completedAt
-            createdAt = item.createdAt; channelId = item.channelId
+            createdAt = item.createdAt; channelId = item.channelId; totalBytes = item.totalBytes
         }
     }
 
@@ -162,6 +163,12 @@ actor OfflineManager: OfflineSaving {
     /// rate limiter spaces a video's resolves 30 s apart, so the walk after the audio must not resolve again. Lost with
     /// a relaunch or a failure, and then it does (`restart`).
     private var nextPart: [String: (url: URL, userAgent: String)] = [:]
+    /// Video saves joining now, and whether each join is still wanted (`forget` says no: a cancel, delete or failure).
+    /// One join per row at a time: a `.finished` arriving during one is the same halves again (a pause and resume, a
+    /// relaunch's race) and is dropped, so the output name `<id>.join.mp4` is only ever this join's.
+    /// ponytail: a Cancel then Retry that walks both halves again inside one join would drop that walk's finish; a
+    /// join takes seconds and two walks minutes. Key the joins by attempt if that ever shows.
+    private var joining: [String: Bool] = [:]
     private var lastProgressPersist: [String: Date] = [:]
     /// CF-A-59: whether a save for this owner must be refused — an account being deleted
     /// (`AccountSession.isDeparted`). Asked on the main actor, in the same job as the insert.
@@ -629,34 +636,43 @@ actor OfflineManager: OfflineSaving {
                 await finishAudioHalf(row, tmp: tmp, part: part)
                 return
             }
+            if !row.audioOnly {
+                guard joining[id] == nil else { return }
+                joining[id] = true
+            }
+            defer { if !row.audioOnly { joining[id] = nil } }
+            // A background-events relaunch is suspended seconds after its last event; a video save's join and its
+            // completion run as background work so they can finish there.
+            let background = await (row.audioOnly ? nil : BackgroundTime("Offline join"))
+            defer { if let background { Task { @MainActor in background.end() } } }
             let name = OfflineStorage.fileName(itemId: id, kind: row.audioOnly ? .m4a : .mp4)
             let destination = directory.appending(path: name)
-            // The join suspends: a Cancel then Retry inside it hands the row, and the names of its files, to a newer
-            // attempt, which this one must then leave alone.
-            let attempt = attempts[id]
-            // A failed join or completion keeps both halves and the video walk's token, so a Retry resumes, the 416
-            // finishes the walk, and the join runs again with no download (on a near-full phone it is the join's
-            // space that is short, not the walks').
+            // A failed join or completion keeps both halves and the video walk's token, so a Retry finishes the walk
+            // (on disk, or the 416) and joins again with no download: on a near-full phone it is the join's space that
+            // is short, not the walks'. A join that fails for good (a broken half) fails on every Retry; Delete clears it.
             let keep = row.audioOnly ? nil : row.resumeData
             do {
                 try? FileManager.default.removeItem(at: destination)
                 if row.audioOnly {
                     try FileManager.default.moveItem(at: tmp, to: destination)
                 } else {
-                    // A background-events relaunch is suspended seconds after its last event; the join runs as
-                    // background work so it can finish there.
-                    let background = await Self.beginBackgroundTask()
-                    defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(background) } }
-                    try await Self.combine(video: tmp, audio: part, into: destination)
+                    let output = directory.appending(path: "\(id).join.mp4")
+                    try? FileManager.default.removeItem(at: output)
+                    do { try await Self.combine(video: tmp, audio: part, into: output) } catch {
+                        try? FileManager.default.removeItem(at: output)
+                        throw error
+                    }
+                    // Cancelled or deleted during the join: the output is this join's alone, and only it goes.
+                    guard joining[id] == true else {
+                        try? FileManager.default.removeItem(at: output)
+                        return
+                    }
+                    try? FileManager.default.removeItem(at: destination)
+                    try FileManager.default.moveItem(at: output, to: destination)
                 }
             } catch {
-                guard attempts[id] == attempt else { return }
-                if !row.audioOnly { try? FileManager.default.removeItem(at: destination) }   // a partial export
+                guard row.audioOnly || joining[id] == true else { return }
                 await fail(id, row.audioOnly ? .network : .unknown, resumeData: keep)
-                return
-            }
-            guard attempts[id] == attempt else {
-                try? FileManager.default.removeItem(at: destination)
                 return
             }
             // Task 7: zero the lying mvhd/mdhd durations of an audio-only save's fragmented file — see
@@ -701,9 +717,10 @@ actor OfflineManager: OfflineSaving {
                 await fail(id, .unknown, resumeData: keep)
                 return
             }
-            // The halves go only once the row names the mp4: killed before that, the persisted token re-joins them
-            // (resume, 416, finished). Deleted first, it would walk the video again into the audio half's place.
-            if !row.audioOnly, attempts[id] == attempt {
+            // The halves go only once the row names the mp4: killed before that, the persisted token re-joins them.
+            // Deleted first, it would walk the video again into the audio half's place. A row the write refused (a
+            // cancel inside it, perhaps then a Retry walking anew) keeps whatever is on disk now.
+            if !row.audioOnly, await read(id: id)?.localPath == name {
                 try? FileManager.default.removeItem(at: tmp)
                 try? FileManager.default.removeItem(at: part)
             }
@@ -778,18 +795,21 @@ actor OfflineManager: OfflineSaving {
     /// while the second walks the video file into `<id>.tmp`. That file on disk is the whole phase state, so a relaunch
     /// resolves into the right walk (`resolveAndStart`).
     private func finishAudioHalf(_ row: Row, tmp: URL, part: URL) async {
+        // The attempt this finish belongs to: a Cancel then Retry inside the write below owns the `.tmp` after it.
+        let attempt = attempts[row.id]
         // The audio walk's token goes BEFORE the move: resumed after it, it would walk the audio again into the video's place.
         await write { store in
             store.item(id: row.id)?.resumeData = nil
             try store.save()
         }
+        guard attempts[row.id] == attempt else { return }
         do { try FileManager.default.moveItem(at: tmp, to: part) } catch {
             await fail(row.id, .network)
             return
         }
         // A paused or relaunch-queued row walks the video when it is next begun: no token, so `begin` resolves.
         guard row.status == .running else { return }
-        if let next = nextPart.removeValue(forKey: row.id), let attempt = attempts[row.id], stillCurrent(row.id, attempt) {
+        if let next = nextPart.removeValue(forKey: row.id), let attempt, stillCurrent(row.id, attempt) {
             await startWalk(row.id, url: next.url, userAgent: next.userAgent, attempt: attempt, totalBytes: nil)
         } else {
             await restart(row.id)
@@ -941,6 +961,15 @@ actor OfflineManager: OfflineSaving {
         if let resumeData = row.resumeData {
             await transition(row.id, row.status == .paused ? .resume : .start)
             try? Self.prepareDirectory(directory)
+            // A video save whose video half is already whole (a failed join's Retry, a kill mid-join) joins from disk:
+            // its link may be hours dead, and a 403 would re-walk the whole file.
+            let parked = ProgressiveEngine.fileSize(audioPart(row.id))
+            if !row.audioOnly, parked > 0, let total = row.totalBytes,
+               ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp")) == total - parked {
+                guard stillCurrent(row.id, attempt) else { return }
+                await handle(.finished(id: row.id))
+                return
+            }
             // The cellular read is its own main-actor hop, so it goes ABOVE the guard: evaluated
             // inside the engine call's argument list it suspended AFTER the last check, and a
             // cancel completing in that window found nothing behind it.
@@ -1170,16 +1199,6 @@ actor OfflineManager: OfflineSaving {
         return (audio, video)
     }
 
-    /// Ended by its caller; at expiry the handler ends it, and a join cut short there re-runs at the next launch.
-    private static func beginBackgroundTask() async -> UIBackgroundTaskIdentifier {
-        await MainActor.run {
-            nonisolated(unsafe) var task = UIBackgroundTaskIdentifier.invalid
-            task = UIApplication.shared.beginBackgroundTask(withName: "Offline join") {
-                UIApplication.shared.endBackgroundTask(task)
-            }
-            return task
-        }
-    }
 
     /// One mp4 from a video save's two halves, on device and without re-encoding. Both halves are fMP4 whose headers
     /// declare twice their length (`FragmentedMP4Durations`), so they are normalized first.
@@ -1362,6 +1381,7 @@ actor OfflineManager: OfflineSaving {
         reResolvedAfter403.remove(id)
         pendingForceRefresh.remove(id)
         nextPart[id] = nil
+        if joining[id] != nil { joining[id] = false }
         lastProgressPersist[id] = nil
     }
 
@@ -1376,6 +1396,7 @@ actor OfflineManager: OfflineSaving {
     /// not stored, so asking for all three costs three `unlink`s that miss.
     private func removeFiles(_ row: Row) {
         try? FileManager.default.removeItem(at: directory.appending(path: "\(row.id).tmp"))
+        try? FileManager.default.removeItem(at: directory.appending(path: "\(row.id).join.mp4"))   // a join killed mid-way
         for kind in OfflineFileKind.allCases {
             try? FileManager.default.removeItem(
                 at: directory.appending(path: OfflineStorage.fileName(itemId: row.id, kind: kind)))
@@ -1433,5 +1454,20 @@ actor OfflineManager: OfflineSaving {
         await MainActor.run {
             do { try body(store); return nil } catch { return error }
         }
+    }
+}
+
+/// Background time, ended once: by its holder, or at expiry (a join cut short there re-runs at the next launch).
+@MainActor private final class BackgroundTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }

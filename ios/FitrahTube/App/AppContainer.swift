@@ -154,6 +154,7 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
     /// per-video gate closure is `offlineGate` (Task 5), whose `.unreachable`-on-error keeps the
     /// sweep fail-open.
     private(set) lazy var offlineManager: OfflineManager = makeOfflineManager()
+    private(set) var builtOfflineManager: OfflineManager?
 
     /// The download engine and the resolver `offlineManager` gets, as their own properties so
     /// `AppContainerTests` can name what a fixture container was actually handed.
@@ -503,8 +504,9 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
         // failed) gets the server's answer the moment it can; a confirmed one is not re-asked
         // (Android's rule). Unstructured, for `refresh`'s leader rule (the foreground hook's shape).
         if session.needsRecheck { Task { await session.refreshIfSignedIn(maxAttempts: 1) } }
-        // A launch made offline left the saved videos' kinds unknown (`OfflineManager.askSavedKinds`).
-        Task { [offlineManager] in await offlineManager.askSavedKinds() }
+        // A launch made offline left the saved videos' kinds unknown (`OfflineManager.askSavedKinds`). Only a manager
+        // something already built: building one here costs a background `URLSession` (see `makeWiper`).
+        if let manager = builtOfflineManager { Task { await manager.askSavedKinds() } }
         guard let uid = session.syncableUid else { return }
         pushDirtySoon(uid: uid)
     }
@@ -660,6 +662,7 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
             thumbnail: { @MainActor url in await RemoteImage.cachedImage(for: url)?.jpegData(compressionQuality: 0.8) },
             askIsShort: { @MainActor [shortsDetector] id in await shortsDetector.isShort(id) != nil })
         observeOfflineGate(manager)
+        builtOfflineManager = manager
         return manager
     }
 

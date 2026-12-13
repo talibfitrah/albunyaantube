@@ -4,8 +4,9 @@ import InnerTubeKit
 /// Owner 2026-12-13: every Short opens in the Shorts screen, wherever it is tapped. The backend has no Short flag, so
 /// YouTube answers: `HEAD youtube.com/shorts/{id}`, redirects not followed, is 200 for a Short and a redirect to
 /// `/watch` for any other video (probed live 2026-12-13). A browser User-Agent is required: an app's gets a 302 to
-/// m.youtube.com for both. A definite answer is kept for good (a video never changes kind); anything else (offline,
-/// the timeout, a consent wall) is unknown, never kept, and the caller opens the regular player.
+/// m.youtube.com for both. A definite answer is kept for good (a video never changes kind). A 404 (no such video) is
+/// "not a Short" but not kept; anything else (offline, the timeout, a consent wall) is unknown, never kept, and the
+/// caller opens the regular player.
 @MainActor final class ShortsDetector {
     private let transport: any HTTPTransport
     private let defaults: UserDefaults

@@ -622,6 +622,14 @@ struct OfflineLaunchTests {
         #expect(await auth.currentUser() == nil)
     }
 
+    /// A reconnect asks an offline manager something already built, and never builds one (its background session).
+    @Test func aReconnectDoesNotBuildTheOfflineManager() {
+        let container = AppContainer.fake(defaults: UserDefaults(suiteName: "OfflineLaunchTests.\(UUID().uuidString)")!,
+                                          auth: FakeAuthClient(state: .signedOut))
+        container.connectivityChanged(isOnline: true)
+        #expect(container.builtOfflineManager == nil)
+    }
+
     /// A reconnect with an account `/me` already confirmed sends nothing.
     @Test func aReconnectWithAConfirmedAccountSendsNoMe() async throws {
         let auth = FakeAuthClient(state: .signedOut)

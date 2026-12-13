@@ -544,6 +544,44 @@ struct OfflineManagerTests {
         #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
     }
 
+    /// Two finishes for one row at once (a relaunch's race; a pause and resume during the join): one join, and the
+    /// saved row keeps its mp4. Two joins into one name left a Saved row with no file.
+    @Test func twoFinishesDuringOneJoinLeaveOneSavedFile() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        async let first: Void = rig.manager.handle(.finished(id: id))
+        async let second: Void = rig.manager.handle(.finished(id: id))
+        _ = await (first, second)
+
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.completed.rawValue)
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"], "files: \(names)")
+        #expect(try await AVURLAsset(url: rig.directory.appending(path: "\(id).mp4")).load(.isPlayable))
+    }
+
+    /// A Retry whose video half is already whole joins from disk: no resume, so no 403 from a link hours dead and no
+    /// re-download. (These halves cannot join, so it fails again: what matters is that it joined, offline.)
+    @Test func aRetryWithBothHalvesWholeJoinsWithoutTheNetwork() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        #expect(rig.persisted(id: id)?.totalBytes == 4_000)
+        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 3_990).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue)
+
+        await rig.manager.retry(id)
+        #expect(rig.engine.resumes.isEmpty, "the Retry went to the network")
+        #expect(rig.engine.starts.count == 1)
+        #expect(rig.resolver.calls.count == 1)
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.status == OfflineStatus.failed.rawValue, "joined again: \(row.status)")
+        #expect(row.resumeData == Data("RD".utf8))
+    }
+
     /// The video walk's 403 sends the row back through a fresh resolve; the bar keeps the whole audio half meanwhile.
     @Test func aRestartAfterTheAudioHalfKeepsItsBytesOnTheBar() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
