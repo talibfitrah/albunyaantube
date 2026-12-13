@@ -113,6 +113,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
 
     private var binding: FragmentShortsPlayerBinding? = null
     private var binder: PlayerBinder? = null
+    private var waitedForSavedCopies = false
     private var adapter: ShortsPagerAdapter? = null
     private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
     private var hasBoundInitialPage = false
@@ -294,8 +295,9 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             mpdRegistry = mpdRegistry,
             featureFlags = playbackFeatureFlags,
             isOnline = networkMonitor::isCurrentlyOnline,
-            // As the regular player's first open, a cold start waits for the saved files to be listed.
-            savedCopy = { downloadRepository.awaitStartupLoad(); downloadRepository.savedCopyOf(it) },
+            // As the regular player's first open, a cold start waits (once) for the saved files to be listed.
+            savedCopy = { if (!waitedForSavedCopies) { downloadRepository.awaitStartupLoad(); waitedForSavedCopies = true }
+                downloadRepository.savedCopyOf(it) },
             savedCopyHidden = { savedCopyHidden(it, contentService, exclusions) },
         )
 
@@ -791,7 +793,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
 
     private fun downloadShort(idx: Int) {
         val item = viewModel.items.value.getOrNull(idx) ?: return
-        if (binder?.playsSavedCopy(item.id) == true) return showToast(R.string.library_saved)
+        if (binder?.playsSavedCopy(item.id) == true) return showToast(R.string.playlist_video_downloaded)
         val resolved = binder?.resolvedStreamsFor(item.id)
         // No title yet: a download is never saved without one (the resolve fills it in a moment).
         if (resolved == null || item.title.isBlank()) {
