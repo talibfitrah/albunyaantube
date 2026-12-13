@@ -160,6 +160,9 @@ struct PlayerHostTests {
     }
 
     // MARK: - Mid-play recovery keeps the position (playback hardening, spec §4.4)
+    // The clock waits below are negated (`!(x >= 1)`, `!(abs(...) <= tol)`): AVFoundation's clock can read an invalid
+    // time (NaN) around an item swap, and a NaN compares false, so `where x < 1` / `where abs(...) > tol` took it as
+    // "landed" and spun out the rest of the budget without sleeping. NaN now means "not yet"; the asserts are unchanged.
 
     /// A re-resolve after an expired URL (403/410) hands the host a fresh URL for the SAME video: the
     /// item is rebuilt on the same player and seeked to where the dead one was. Characterization pin --
@@ -170,7 +173,7 @@ struct PlayerHostTests {
         let fresh = try #require(URL(string: url.deletingLastPathComponent().absoluteString + "./" + url.lastPathComponent))
         let player = try #require(PlayerHostView.player(
             for: .rung2Progressive(Self.resolved(.progressive(url: url, label: "360p"))), replacing: nil))
-        for _ in 0..<300 where player.currentTime().seconds < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(player.currentTime().seconds >= 1) { try await Task.sleep(for: .milliseconds(10)) }
         player.pause()
         let position = player.currentTime().seconds
         #expect(position >= 1)
@@ -181,7 +184,7 @@ struct PlayerHostTests {
 
         #expect(rebuilt === player)
         #expect(rebuilt?.currentItem !== deadItem)
-        for _ in 0..<300 where abs(player.currentTime().seconds - position) > 0.1 {
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - position) <= 0.1) {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(abs(player.currentTime().seconds - position) <= 0.1)
@@ -194,7 +197,7 @@ struct PlayerHostTests {
         let url = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
         let state = StreamState.rung2Progressive(Self.resolved(.progressive(url: url, label: "360p")))
         let player = try #require(PlayerHostView.player(for: state, replacing: nil))
-        for _ in 0..<300 where player.currentTime().seconds < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(player.currentTime().seconds >= 1) { try await Task.sleep(for: .milliseconds(10)) }
         player.pause()
         let position = player.currentTime().seconds
         #expect(position >= 1)
@@ -206,7 +209,7 @@ struct PlayerHostTests {
         #expect(rebuilt?.currentItem !== oldItem)
         // Review of a2c737ba: the SAME asset, as `HDStager.handOver` does -- no new master, playlist or `sidx` request.
         #expect(rebuilt?.currentItem?.asset === oldItem?.asset)
-        for _ in 0..<300 where abs(player.currentTime().seconds - position) > 0.1 {
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - position) <= 0.1) {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(abs(player.currentTime().seconds - position) <= 0.1)
@@ -220,7 +223,7 @@ struct PlayerHostTests {
         let url = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
         let state = StreamState.rung2Progressive(Self.resolved(.progressive(url: url, label: "360p")))
         let player = try #require(PlayerHostView.player(for: state, replacing: nil))
-        for _ in 0..<300 where player.currentTime().seconds < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(player.currentTime().seconds >= 1) { try await Task.sleep(for: .milliseconds(10)) }
         player.pause()
         let position = player.currentTime().seconds
         #expect(position >= 1)
@@ -228,7 +231,7 @@ struct PlayerHostTests {
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
 
-        for _ in 0..<300 where abs(player.currentTime().seconds - position) > 0.1 {
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - position) <= 0.1) {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(abs(player.currentTime().seconds - position) <= 0.1)
@@ -252,12 +255,12 @@ struct PlayerHostTests {
         let url = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
         let state = StreamState.rung2Progressive(Self.resolved(.progressive(url: url, label: "360p")))
         let player = try #require(PlayerHostView.player(for: state, replacing: nil))
-        for _ in 0..<300 where player.currentTime().seconds < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(player.currentTime().seconds >= 1) { try await Task.sleep(for: .milliseconds(10)) }
         player.pause()
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
         #expect(PlayerHostView.position(of: player) >= 1, "the rebuild left a landing target")
         player.seek(to: CMTime(seconds: 0.3, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
-        for _ in 0..<300 where abs(player.currentTime().seconds - 0.3) > 0.05 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - 0.3) <= 0.05) { try await Task.sleep(for: .milliseconds(10)) }
         try await Task.sleep(for: .milliseconds(100))
         #expect(abs(PlayerHostView.position(of: player) - 0.3) <= 0.05)
     }
@@ -270,14 +273,14 @@ struct PlayerHostTests {
         let url = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
         let state = StreamState.rung2Progressive(Self.resolved(.progressive(url: url, label: "360p")))
         let player = try #require(PlayerHostView.player(for: state, replacing: nil))
-        for _ in 0..<300 where player.currentTime().seconds < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(player.currentTime().seconds >= 1) { try await Task.sleep(for: .milliseconds(10)) }
         player.pause()
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
         #expect(PlayerHostView.position(of: player) >= 1, "the pick left a landing target")
 
         player.seek(to: CMTime(seconds: 0.4, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
         var reads = [PlayerHostView.position(of: player)]
-        for _ in 0..<300 where abs(player.currentTime().seconds - 0.4) > 0.05 {
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - 0.4) <= 0.05) {
             try await Task.sleep(for: .milliseconds(1))
             reads.append(PlayerHostView.position(of: player))
         }
@@ -291,7 +294,7 @@ struct PlayerHostTests {
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
         player.seek(to: CMTime(seconds: 0.7, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
         _ = PlayerHostView.player(for: state, replacing: player, freshItem: true)
-        for _ in 0..<300 where abs(player.currentTime().seconds - 0.7) > 0.05 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<300 where !(abs(player.currentTime().seconds - 0.7) <= 0.05) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(abs(player.currentTime().seconds - 0.7) <= 0.05)
     }
 
@@ -832,7 +835,7 @@ struct PlayerHostTests {
         #expect(player.currentTime().seconds > 0.5)
         NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
         await Task.yield()   // the observer runs on `.main`; one turn is all it needs
-        for _ in 0..<200 where player.currentTime().seconds > 0.1 { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<200 where !(player.currentTime().seconds <= 0.1) { try await Task.sleep(for: .milliseconds(5)) }
         #expect(player.currentTime().seconds < 0.1)
 
         coordinator.stopObserving()
