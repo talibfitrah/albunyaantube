@@ -376,6 +376,23 @@ class AccountProfileServiceTest {
         assertNull(existing.getProfileCompletedAt());
     }
 
+    /** Password set, then the save fails: the doc stays pending, and the re-signed-in retry
+     *  (now with a password provider) skips the Firebase step — see the never-overwrite test. */
+    @Test
+    void saveFailureAfterThePasswordLeavesTheProfilePending() throws Exception {
+        pendingUser();
+        firebaseProviders("google.com");
+        when(userRepository.save(any(User.class))).thenThrow(new java.util.concurrent.ExecutionException("down", null));
+
+        // The save error reaches the caller (500); nothing in Firestore said ACTIVE.
+        assertThrows(java.util.concurrent.ExecutionException.class,
+            () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+
+        var order = inOrder(firebaseAuth, userRepository);
+        order.verify(firebaseAuth).updateUser(any(UserRecord.UpdateRequest.class));
+        order.verify(userRepository).save(any(User.class));
+    }
+
     @Test
     void completeProfileNeverOverwritesAnExistingPassword() throws Exception {
         pendingUser();

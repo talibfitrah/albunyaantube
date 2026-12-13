@@ -110,7 +110,8 @@ public class AccountProfileService {
         // A first password for a Google/Apple sign-up. The client's updatePassword needs a sign-in
         // under ~5 min old; Admin has no window. An existing password is never overwritten here.
         // Set before the ACTIVE save, so a Firebase failure commits nothing and a retry starts
-        // clean. Setting it revokes the caller's tokens (validSince moves).
+        // clean. Setting it revokes the caller's tokens (validSince moves); if the save below then
+        // fails, the user signs in with this password and the retry skips this step.
         if (password != null && Arrays.stream(firebaseAuth.getUser(uid).getProviderData())
                 .noneMatch(p -> "password".equals(p.getProviderId()))) {
             firebaseAuth.updateUser(new com.google.firebase.auth.UserRecord.UpdateRequest(uid)

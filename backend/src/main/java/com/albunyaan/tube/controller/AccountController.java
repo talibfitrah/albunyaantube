@@ -132,11 +132,12 @@ public class AccountController {
                     principal.getUid(), req.getDisplayName(), req.getDateOfBirth(), req.getPhoneNumber(), password);
         } catch (FirebaseAuthException e) {
             // Only the first-password step calls Firebase Auth here; nothing was committed.
-            logger.error("complete-profile password set failed uid={}: {}", principal.getUid(), e.getErrorCode());
             if (e.getErrorCode() == ErrorCode.INVALID_ARGUMENT) {
+                logger.warn("complete-profile password refused uid={}", principal.getUid());
                 return ResponseEntity.badRequest()
                         .body(Map.of("code", "invalid_password", "message", "That password was not accepted"));
             }
+            logger.error("complete-profile password set failed uid={}: {}", principal.getUid(), e.getErrorCode());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("code", "PASSWORD_SET_FAILED", "message", "Could not set the password. Please try again."));
         }
