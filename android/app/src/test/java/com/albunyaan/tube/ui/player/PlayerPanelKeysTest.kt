@@ -37,10 +37,12 @@ class PlayerPanelKeysTest {
         idle(1)
 
         playerView.pinControls(true)
-        idle(10)
         val up = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+        // Pressed at once, while the controls would still be animating in.
         assertFalse("Up must go on to focus search (Fullscreen), not be eaten", playerView.dispatchKeyEvent(up))
         assertTrue(playerView.isControllerFullyVisible)
+        idle(10)
+        assertFalse("and still after the controls' normal timeout", playerView.dispatchKeyEvent(up))
 
         playerView.pinControls(false) // the panel went away: the controls hide on their own again
         assertEquals(5000, playerView.controllerShowTimeoutMs)

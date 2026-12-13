@@ -4591,5 +4591,7 @@ internal fun PlayerView.pinControls(pinned: Boolean) {
     val timeout = if (pinned) 0 else CONTROLS_TIMEOUT_MS
     // Only on a change: Media3 re-shows visible controls on every set, which would restart their hide timer each update.
     if (controllerShowTimeoutMs != timeout) controllerShowTimeoutMs = timeout
+    // Media3 eats D-pad presses until the controls are fully shown: no slide-in, so an immediate Up is not lost.
+    setControllerAnimationEnabled(!pinned)
     if (pinned) showController()
 }
