@@ -153,8 +153,8 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
     /// (reconciliation note 4); the cellular gate reads `settings`/`network` live (note 6); the
     /// per-video gate closure is `offlineGate` (Task 5), whose `.unreachable`-on-error keeps the
     /// sweep fail-open.
-    private(set) lazy var offlineManager: OfflineManager = makeOfflineManager()
-    private(set) var builtOfflineManager: OfflineManager?
+    var offlineManager: OfflineManager { builtOfflineManager ?? makeOfflineManager() }
+    private(set) var builtOfflineManager: OfflineManager?   // nil until something needs the manager
 
     /// The download engine and the resolver `offlineManager` gets, as their own properties so
     /// `AppContainerTests` can name what a fixture container was actually handed.
@@ -505,7 +505,7 @@ private struct UserDefaultsKeyValueStore: KeyValueStore, @unchecked Sendable {
         // (Android's rule). Unstructured, for `refresh`'s leader rule (the foreground hook's shape).
         if session.needsRecheck { Task { await session.refreshIfSignedIn(maxAttempts: 1) } }
         // A launch made offline left the saved videos' kinds unknown (`OfflineManager.askSavedKinds`). Only a manager
-        // something already built: building one here costs a background `URLSession` (see `makeWiper`).
+        // already built is asked: building one here costs a background `URLSession` (see `makeWiper`).
         if let manager = builtOfflineManager { Task { await manager.askSavedKinds() } }
         guard let uid = session.syncableUid else { return }
         pushDirtySoon(uid: uid)

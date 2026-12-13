@@ -430,8 +430,8 @@ struct OfflineManagerTests {
         #expect(pick() == "426x240@2", "the nearest below")
         resolved.videoOnly = [file(640, 1138, 3), file(360, 640, 2)]            // a Short
         #expect(pick() == "360x640@2")
-        resolved.videoOnly = [file(1280, 720, 9)]
-        #expect(pick() == "1280x720@9", "nothing at or below: the smallest there is")
+        resolved.videoOnly = [file(1920, 1080, 12), file(1280, 720, 9), file(1280, 720, 7)]
+        #expect(pick() == "1280x720@7", "nothing at or below: the smallest size, its smaller file")
         let audio = try #require(OfflineManager.sources(resolved, audioOnly: true))
         #expect(audio.video == nil)
         resolved.videoOnly = []
@@ -496,6 +496,26 @@ struct OfflineManagerTests {
         #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
         #expect(try await asset.loadTracks(withMediaType: .audio).isEmpty == false)
         #expect(try await asset.load(.isPlayable))
+    }
+
+    /// The halves as the walks really land them: fragmented MP4 (empty moov, moof per keyframe), the video an
+    /// H.264-only file still named `.tmp`, the audio one AAC track (itag 140's shape).
+    @Test func fragmentedHalvesJoinIntoOneVideoAndOneAudioTrack() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Self.copyFixture("fragmented-video", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
+        try Self.copyFixture("fragmented-audio", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
+        await rig.manager.handle(.finished(id: id))
+
+        #expect(try #require(rig.persisted(id: id)).status == OfflineStatus.completed.rawValue)
+        let asset = AVURLAsset(url: rig.directory.appending(path: "\(id).mp4"))
+        #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
+        #expect(try await asset.loadTracks(withMediaType: .audio).count == 1)
+        // As long as the video half (2.1 s as AVFoundation reads it); the audio half is shorter.
+        let half = AVURLAsset(url: try #require(Bundle(for: RecordingResolver.self).url(forResource: "fragmented-video",
+                                                                                         withExtension: "mp4")))
+        let (seconds, expected) = (try await asset.load(.duration).seconds, try await half.load(.duration).seconds)
+        #expect(expected > 2 && abs(seconds - expected) < 0.01, "joined \(seconds) s, video half \(expected) s")
     }
 
     /// A join that cannot write its mp4 (a full phone; here a read-only directory) fails the row but keeps both halves
@@ -835,6 +855,19 @@ struct OfflineManagerTests {
         await rig.manager.handle(.failed(id: id, failure: .http(status: 403, resumeData: nil)))
         #expect(rig.resolver.calls.count == 2, "the 403 re-resolved")
         #expect(rig.persisted(id: id)?.bytesWritten == 10)
+        #expect(rig.persisted(id: id)?.totalBytes == 4_010, "the half on disk plus the video file, not the new answer's 500")
+    }
+
+    /// A pause drops the in-memory video link: resumed later, the audio walk's finish resolves afresh rather than walk
+    /// a link that may have expired meanwhile.
+    @Test func aPausedAudioWalkResolvesTheVideoFileAfresh() async throws {
+        let rig = makeRig(.hls); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        await rig.manager.pause(id)
+        await rig.manager.resume(id)
+        try Data(count: 10).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.resolver.calls.count == 2, "the video link came from before the pause")
     }
 
     /// Either walk failing reports on the row, never a saved copy. The audio half already whole stays for the Retry
@@ -3955,23 +3988,19 @@ struct OfflineManagerTests {
 
     // MARK: - Live smoke (plan Task 4 step 2; §15 "simulator download" evidence)
 
-    /// Saves the approved lecture through the REAL resolver + limiter + `ProgressiveEngine` over a
-    /// non-background session (the simulator test host cannot set up a background session —
-    /// `OfflineEngineSupport` records the 4097 XPC error). Audio-only when the ladder lands on
-    /// `.hls` (itag 140), else progressive 360p (itag 18).
+    /// Saves a video (`OFFLINE_LIVE_ID`, else the approved lecture) through the REAL resolver + limiter +
+    /// `ProgressiveEngine` over a non-background session (the simulator test host cannot set up a background session —
+    /// `OfflineEngineSupport` records the 4097 XPC error): both halves walked and joined into one mp4.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["OFFLINE_LIVE"] == "1"))
     func liveSaveLandsAPlayableFileAndTheRowReadsCompleted() async throws {
+        let videoId = ProcessInfo.processInfo.environment["OFFLINE_LIVE_ID"] ?? Self.lectureVideoId
         let innerTube = InnerTube(
             keyValueStore: MemoryKV(), availabilityGate: AlwaysAvailable(),
             locale: InnerTubeLocale(hl: "en", gl: "US"),
             remoteConfigURL: URL(string: "https://example.invalid/remote-config.json")!)
-        let probe = try await innerTube.resolver.resolve(Self.lectureVideoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
-        let audioOnly: Bool
-        switch probe.stream {
-        case .hls(_, _, let audioOnlyURL, _, _): audioOnly = audioOnlyURL != nil
-        case .progressive: audioOnly = false
-        }
-        print("[offline-live] probe client=\(probe.client) stream=\(probe.stream) → audioOnly=\(audioOnly)")
+        let probe = try await innerTube.resolver.resolve(videoId, purpose: .player, sourceChannelId: nil, forceRefresh: false)
+        let files = probe.videoOnly.map { "\($0.width ?? 0)x\($0.height ?? 0) \($0.codecs) \($0.contentLength)" }
+        print("[offline-live] \(videoId) client=\(probe.client) videoOnly=\(files)")
 
         let container = AppContainer.makeModelContainer(inMemory: true)
         let store = OfflineStore(modelContainer: container)
@@ -3989,9 +4018,9 @@ struct OfflineManagerTests {
             // (`aStartWhoseGateIsUnreachableParksTheRowInsteadOfWalking`), so it runs in every gate.
             gate: { _, _ in .allowed }, now: { Date() })
 
-        await manager.save(videoId: Self.lectureVideoId, quality: "360p", audioOnly: audioOnly, metadata: Self.metadata)
-        let id = try #require(store.item(videoId: Self.lectureVideoId)?.id)
-        let deadline = ContinuousClock.now + .seconds(50)
+        await manager.save(videoId: videoId, quality: "360p", audioOnly: false, metadata: Self.metadata)
+        let id = try #require(store.item(videoId: videoId)?.id)
+        let deadline = ContinuousClock.now + .seconds(120)
         while ContinuousClock.now < deadline {
             let status = store.item(id: id)?.status
             if status == OfflineStatus.completed.rawValue || status == OfflineStatus.failed.rawValue { break }
@@ -4010,6 +4039,9 @@ struct OfflineManagerTests {
         print("[offline-live] file=\(file.lastPathComponent) size=\(size) isPlayable=\(isPlayable) duration=\(duration.seconds)s")
         #expect(isPlayable)
         #expect(duration.seconds > 0)
+        let (video, audio) = (try await asset.loadTracks(withMediaType: .video), try await asset.loadTracks(withMediaType: .audio))
+        print("[offline-live] tracks video=\(video.count) audio=\(audio.count)")
+        #expect(video.count == 1 && audio.count == 1)
     }
 }
 

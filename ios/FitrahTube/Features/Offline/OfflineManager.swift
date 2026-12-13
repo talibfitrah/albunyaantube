@@ -308,6 +308,7 @@ actor OfflineManager: OfflineSaving {
         // turning the next gate re-open into an unrequested resume.
         gatePausedIds.remove(id)
         guard let row = await read(id: id), row.status == .running else { return false }
+        nextPart[id] = nil   // its URL may expire before the Resume, whose `begin` resolves afresh
         await transition(id, .pause)
         let resumeData = await engine.pause(id: id)
         active.remove(id)
@@ -1197,10 +1198,12 @@ actor OfflineManager: OfflineSaving {
         var url = source.audio
         var totalBytes: Int64?
         if let video = source.video {
-            totalBytes = Int64(video.contentLength + (resolved.audioOnly?.contentLength ?? 0))
+            // The parked audio half counts as the file it is: a re-resolve's itag 140 may measure differently.
             if FileManager.default.fileExists(atPath: audioPart(row.id).path(percentEncoded: false)) {
                 url = video.url
+                totalBytes = ProgressiveEngine.fileSize(audioPart(row.id)) + Int64(video.contentLength)
             } else {
+                totalBytes = Int64(video.contentLength + (resolved.audioOnly?.contentLength ?? 0))
                 nextPart[row.id] = (video.url, resolved.userAgent)
             }
         }
@@ -1248,7 +1251,8 @@ actor OfflineManager: OfflineSaving {
         if audioOnly { return (audio, nil) }
         let side = { (r: SyntheticHLS.Rendition) in min(r.width ?? 0, r.height ?? 0) }
         let ranked = resolved.videoOnly.sorted { (side($0), -$0.bandwidth) < (side($1), -$1.bandwidth) }
-        guard let video = ranked.last(where: { side($0) <= 360 }) ?? ranked.first else { return nil }
+        let cap = max(360, ranked.first.map(side) ?? 0)   // nothing at or below 360: the smallest size there is
+        guard let video = ranked.last(where: { side($0) <= cap }) else { return nil }
         return (audio, video)
     }
 
@@ -1290,7 +1294,8 @@ actor OfflineManager: OfflineSaving {
         // ponytail: polls at the rejoin delay while backgrounded; observe didBecomeActive if that ever costs.
         guard let attempt else { return }
         while !(await isActive()) {
-            guard stillCurrent(id, attempt), (try? await Task.sleep(for: rejoinDelay)) != nil else { return }
+            guard stillCurrent(id, attempt) else { return }
+            try? await Task.sleep(for: rejoinDelay)
         }
         guard await read(id: id)?.status == .running, stillCurrent(id, attempt) else { return }
         await handle(.finished(id: id))
