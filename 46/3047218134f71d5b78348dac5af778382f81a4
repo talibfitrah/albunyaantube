@@ -1,0 +1,26 @@
+android/app/src/main/java/com/albunyaan/tube/AlBunyaanApplication.kt
+  s_38b4d722a47913::t_13d34df59be9d6 8-9,130-136
+android/app/src/main/java/com/albunyaan/tube/ui/MainActivity.kt
+  s_38b4d722a47913::t_13d34df59be9d6 639
+android/app/src/main/java/com/albunyaan/tube/preferences/SettingsPreferences.kt
+  s_38b4d722a47913::t_13d34df59be9d6 12,53-57
+  s_38b4d722a47913::t_4045a278490617 58-59
+android/app/src/main/java/com/albunyaan/tube/ui/settings/SettingsFragment.kt
+  s_38b4d722a47913::t_13d34df59be9d6 240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "463047218134f71d5b78348dac5af778382f81a4",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
