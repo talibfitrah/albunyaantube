@@ -83,6 +83,12 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         bindViews(view)
+        // A rebuilt view (theme, locale) shows the password fields empty: they keep no saved state, so the typed
+        // password never reaches disk. The form forgets it too, so Continue can't set a password the user can't see.
+        if (savedInstanceState != null) {
+            viewModel.onPasswordChanged("")
+            viewModel.onPasswordConfirmChanged("")
+        }
 
         // Populate phone-country dropdown
         val countries = PhoneFormat.countryRows(requireContext())
