@@ -184,6 +184,10 @@ actor OfflineManager: OfflineSaving {
     private let askIsShort: @Sendable (String) async -> Bool
     /// A video save's two halves into one mp4 (`combine`); a seam for the tests' held and failing joins.
     private let join: @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
+    /// How long an interrupted join waits before it runs again (a test seam too).
+    private let rejoinDelay: Duration
+    /// Joins interrupted in a row, per save: an export that is always interrupted must end somewhere.
+    private var interruptions: [String: Int] = [:]
     /// The saved videos are asked about once per process: `reattach` re-runs (two launch callers, RootView's `.task`
     /// again after iPad AVKit fullscreen). A pass that left any of them unknown (an offline launch) does not count, so
     /// the next one (`askSavedKinds`, also run when the device comes back online) asks again.
@@ -209,7 +213,8 @@ actor OfflineManager: OfflineSaving {
          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
          askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
          join: @escaping @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
-            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) }) {
+            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) },
+         rejoinDelay: Duration = .seconds(5)) {
         self.store = store
         self.engine = engine
         self.resolver = resolver
@@ -223,6 +228,7 @@ actor OfflineManager: OfflineSaving {
         self.thumbnail = thumbnail
         self.askIsShort = askIsShort
         self.join = join
+        self.rejoinDelay = rejoinDelay
         self.baseDirectory = baseDirectory
         directory = OfflineStorage.directoryURL(base: baseDirectory)
         Task { [engine] in
@@ -690,10 +696,17 @@ actor OfflineManager: OfflineSaving {
                 if !row.audioOnly, Self.interrupted(error) {
                     // Nothing is wrong with the halves: the app ran out of background time or was suspended. The
                     // row stays running and claimed, and the finish comes again shortly (a wake, a foreground);
-                    // killed first, the relaunch joins it from disk (`begin`). Its 5 s are suspended time too.
-                    Task { [weak self] in
-                        try? await Task.sleep(for: .seconds(5))
-                        await self?.handle(.finished(id: id))
+                    // killed first, the relaunch joins it from disk (`begin`). The wait counts suspended time too.
+                    // The third in a row fails the row, halves and token kept, for the user's Retry.
+                    interruptions[id, default: 0] += 1
+                    guard interruptions[id, default: 0] < 3 else {
+                        await fail(id, .unknown, resumeData: keep)
+                        return
+                    }
+                    let attempt = attempts[id]
+                    Task { [weak self, rejoinDelay] in
+                        try? await Task.sleep(for: rejoinDelay)
+                        await self?.rejoin(id, attempt)
                     }
                     return
                 }
@@ -1241,9 +1254,11 @@ actor OfflineManager: OfflineSaving {
         for (url, type, mime) in [(video, AVMediaType.video, "video/mp4"), (audio, .audio, "audio/mp4")] {
             // The video half is still `<id>.tmp`: its type is named, since the extension cannot say it.
             let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: mime])
-            guard let track = try await asset.loadTracks(withMediaType: type).first,
-                  let into = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
-            else { throw CocoaError(.fileReadCorruptFile) }   // e.g. an audio file walked into the video's place
+            guard let track = try await asset.loadTracks(withMediaType: type).first else {
+                throw CocoaError(.fileReadCorruptFile)   // e.g. an audio file walked into the video's place
+            }
+            guard let into = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CocoaError(.fileWriteUnknown) }   // the composition's failure, not the half's
             try into.insertTimeRange(try await track.load(.timeRange), of: track, at: .zero)
         }
         guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
@@ -1256,7 +1271,16 @@ actor OfflineManager: OfflineSaving {
     nonisolated static func interrupted(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         guard let code = (error as? AVError)?.code else { return false }
-        return [.operationInterrupted, .sessionWasInterrupted, .operationCancelled].contains(code)
+        return [.operationInterrupted, .operationCancelled].contains(code)
+    }
+
+    /// An interrupted join's second try, only for the attempt it interrupted and only while that still runs: after a
+    /// Cancel and Retry the `.finished` would land on the new walk's audio half, and a paused row waits for its
+    /// Resume, whose `begin` joins from disk.
+    private func rejoin(_ id: String, _ attempt: Int?) async {
+        guard let attempt, stillCurrent(id, attempt), await read(id: id)?.status == .running,
+              stillCurrent(id, attempt) else { return }
+        await handle(.finished(id: id))
     }
 
     /// A join that read a half it cannot use (no track, or not a media file): running it again changes nothing.
@@ -1427,6 +1451,7 @@ actor OfflineManager: OfflineSaving {
         reResolvedAfter403.remove(id)
         pendingForceRefresh.remove(id)
         nextPart[id] = nil
+        interruptions[id] = nil
         if joining[id] != nil { joining[id] = false }
         lastProgressPersist[id] = nil
     }

@@ -170,7 +170,8 @@ struct OfflineManagerTests {
                          thumbnail: @escaping @Sendable (URL) async -> Data? = { _ in nil },
                          askIsShort: @escaping @Sendable (String) async -> Bool = { _ in true },
                          join: @escaping @Sendable (URL, URL, URL) async throws -> Void
-                            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) }) -> Rig {
+                            = { try await OfflineManager.combine(video: $0, audio: $1, into: $2) },
+                         rejoinDelay: Duration = .seconds(5)) -> Rig {
         // Round 1 / M1: a SPACE in the base, as production's `Library/Application Support` has —
         // every path lookup a fix-up missed shows here, not only on a device.
         let base = previous?.base ?? FileManager.default.temporaryDirectory
@@ -219,7 +220,7 @@ struct OfflineManagerTests {
             },
             downloadsEnabled: { await flags.downloadsEnabled() },
             refusesOwner: { flags.refusedOwners.contains($0) },
-            thumbnail: thumbnail, askIsShort: askIsShort, join: join)
+            thumbnail: thumbnail, askIsShort: askIsShort, join: join, rejoinDelay: rejoinDelay)
         return Rig(manager: manager, store: store, container: container, engine: engine,
                    resolver: resolver, flags: flags, base: base)
     }
@@ -607,13 +608,13 @@ struct OfflineManagerTests {
     }
 
     /// Out of background time (or suspended), the export stops: the row waits, running with both halves and no error,
-    /// and the next finish joins it.
+    /// and the join runs again by itself.
     @Test func anInterruptedJoinWaitsAndJoinsAgain() async throws {
         let calls = Counter()
         let rig = makeRig(.hls, join: { video, audio, output in
             if calls.next() == 1 { throw AVError(.operationInterrupted) }
             try await OfflineManager.combine(video: video, audio: audio, into: output)
-        }); defer { rig.cleanUp() }
+        }, rejoinDelay: .milliseconds(300)); defer { rig.cleanUp() }
         let id = await save(rig, audioOnly: false)
         try Self.copyFixture("player-fixture", "mp4", to: rig.directory.appending(path: "\(id).tmp"))
         try Self.copyFixture("two-audio-tracks", "m4a", to: rig.directory.appending(path: "\(id).m4a"))
@@ -624,10 +625,53 @@ struct OfflineManagerTests {
         var names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
         #expect(names.filter { $0.hasPrefix(id) }.sorted() == ["\(id).m4a", "\(id).tmp"])
 
+        // The halves go just after the completion lands: wait for both.
+        let directory = rig.directory.path(percentEncoded: false)
+        await waitUntil {
+            rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue
+                && (try? FileManager.default.contentsOfDirectory(atPath: directory))?.filter { $0.hasPrefix(id) } == ["\(id).mp4"]
+        }
+        _ = names
+    }
+
+    /// The re-run belongs to the attempt that was interrupted. A Cancel and Retry inside the wait starts a new audio
+    /// walk, and the old timer must not finish it: no move into the audio half, no token cleared, no video walk.
+    @Test func anInterruptedJoinsRerunLeavesARetrysNewWalkAlone() async throws {
+        let rig = makeRig(.hls, join: { _, _, _ in throw AVError(.operationInterrupted) },
+                          rejoinDelay: .milliseconds(100)); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
         await rig.manager.handle(.finished(id: id))
-        #expect(rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
-        names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
-        #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+        await rig.manager.cancel(id)
+        await rig.manager.retry(id)
+        #expect(rig.engine.starts.map(\.url.absoluteString) == ["https://r1/a140", "https://r1/a140"])
+        try Data(count: 50).write(to: rig.directory.appending(path: "\(id).tmp"))   // the new audio walk, part-way
+        try await Task.sleep(for: .milliseconds(400))
+
+        #expect(!FileManager.default.fileExists(atPath: rig.directory.appending(path: "\(id).m4a").path(percentEncoded: false)))
+        #expect(rig.persisted(id: id)?.resumeData == Data("RD".utf8), "the new walk's token went")
+        #expect(rig.engine.starts.count == 2, "a video walk started")
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
+    }
+
+    /// An export interrupted every time ends: the third interruption in a row fails the row, halves and token kept.
+    @Test func theThirdInterruptedJoinInARowFailsTheRowKeepingTheHalves() async throws {
+        let calls = Counter()
+        let rig = makeRig(.hls, join: { _, _, _ in _ = calls.next(); throw AVError(.operationInterrupted) },
+                          rejoinDelay: .milliseconds(1)); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        await rig.manager.handle(.finished(id: id))
+        await waitUntil { rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue }
+        let joins = calls.next() - 1
+        #expect(joins == 3)
+        let row = try #require(rig.persisted(id: id))
+        #expect(row.errorCode == "UNKNOWN")
+        #expect(row.resumeData == Data("RD".utf8))
+        let names = try FileManager.default.contentsOfDirectory(atPath: rig.directory.path(percentEncoded: false))
+        #expect(names.filter { $0.hasPrefix(id) }.sorted() == ["\(id).m4a", "\(id).tmp"])
     }
 
     /// A half the join cannot read fails it on every Retry: both halves and the token go, so the Retry walks anew.
