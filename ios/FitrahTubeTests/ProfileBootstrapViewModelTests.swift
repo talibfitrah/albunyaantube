@@ -637,6 +637,21 @@ struct ProfileBootstrapViewModelTests {
         #expect(RootView.outcome(onboardingCompleted: true, session: fixture.session).destination == .main)
     }
 
+    /// The sheet hands back another Google account: Firebase refuses the re-authentication (`userMismatch`), and the
+    /// password is not retried on anybody.
+    @Test func aReconfirmationWithAnotherAccountIsPasswordSetFailed() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser), scriptedErrors: [.requiresRecentLogin, .userMismatch])
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        await fixture.model.submit()
+
+        #expect(auth.operations == [.updatePassword, .reauthenticateCredential], "the password was retried after a refusal")
+        #expect(auth.passwordsSet.isEmpty)
+        #expect(fixture.model.state.error == .passwordSetFailed)
+    }
+
     /// Only the stale-session refusal asks Google: any other failure is reported as before, with no sheet.
     @Test func anotherPasswordFailureAsksNoReconfirmation() async {
         let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
