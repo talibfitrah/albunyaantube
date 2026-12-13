@@ -195,9 +195,20 @@ nonisolated final class FirebaseAuthClient: AuthClient {
     /// (1.0.1), whose reader is `DeleteAccountViewModel`'s Apple fallback.
     /// With no current user this throws `.unknown`, through `requireUser()` — the same answer
     /// `reauthenticate(password:)` gives for it.
+    ///
+    /// The completion-handler form, error first: on a different account's credential 12.19.1 calls back with BOTH the
+    /// result and `userMismatch` (`User.swift:390`), and its async wrapper returns the result first (`:460`), so the
+    /// refusal read as success.
     func reauthenticate(with credential: FitrahTube.OAuthCredential) async throws(AuthErrorCode) {
         let firebase = Self.firebaseCredential(credential)
-        try await mapped { _ = try await Self.requireUser().reauthenticate(with: firebase) }
+        try await mapped {
+            let user = try Self.requireUser()
+            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+                user.reauthenticate(with: firebase) { _, error in
+                    if let error { done.resume(throwing: error) } else { done.resume() }
+                }
+            }
+        }
     }
 
     func updatePassword(_ new: String) async throws(AuthErrorCode) {
