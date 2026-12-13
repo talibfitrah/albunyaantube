@@ -65,6 +65,17 @@ class ShortsDetectorTest {
     }
 
     @Test
+    fun aTapGivesUpAfter2sAndABackgroundAskWaitsLonger() = runTest {
+        // YouTube itself takes 1-1.5 s; a background ask (DownloadRepository) must not lose its answer to the tap's cap.
+        server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2_500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setResponseCode(200).setHeadersDelay(2_500, java.util.concurrent.TimeUnit.MILLISECONDS))
+        val detector = detector()
+
+        assertNull("a tap's ask gives up at 2 s", detector.isShort("VBa1gUirtjg"))
+        assertEquals(true, detector.isShort("VBa1gUirtjg", timeoutMs = 10_000))
+    }
+
+    @Test
     fun anErrorIsUnknownAndNotRemembered() = runTest {
         server.enqueue(MockResponse().setResponseCode(500))
         server.enqueue(MockResponse().setResponseCode(200))

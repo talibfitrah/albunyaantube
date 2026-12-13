@@ -24,6 +24,7 @@ import com.albunyaan.tube.download.DownloadEntry
 import com.albunyaan.tube.download.DownloadRepository
 import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.download.DownloadStatus
+import com.albunyaan.tube.download.savedCopyHidden
 import com.albunyaan.tube.player.ExtractionRateLimiter
 import com.albunyaan.tube.player.PlayerRepository
 import com.albunyaan.tube.player.StreamPrefetchService
@@ -1078,25 +1079,6 @@ class PlayerViewModel @Inject constructor(
 
     private fun savedCopyOf(videoId: String): DownloadEntry? = downloadRepository.savedCopyOf(videoId)
 
-    /**
-     * The stream gates for a saved copy, in their order: the video's own answer (410 hides it), then its uploader's
-     * channel ([com.albunyaan.tube.data.source.Exclusions.hides], memo first). Fails open: a failed or slow answer plays.
-     */
-    private suspend fun savedCopyHidden(request: DownloadRequest): Boolean {
-        val code = try {
-            withTimeoutOrNull(SAVED_COPY_CHECK_MS) { contentService.videoAvailability(request.videoId) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        // ponytail: a copy saved before 1.0.8 has no channel id, so only its video answer guards it until the 30-day
-        // expiry sweep deletes it; a one-off id backfill from a resolve would cover its channel too.
-        val channelId = request.channelId
-        return code == 410 || channelId != null &&
-            exclusions.hides(channelId, request.videoId, fresh = false, goneBlocks = code == 404)
-    }
-
     private fun completedDownload(downloadId: String): DownloadEntry? =
         downloadRepository.downloads.value.firstOrNull {
             it.request.id == downloadId && it.status == DownloadStatus.COMPLETED
@@ -1113,7 +1095,7 @@ class PlayerViewModel @Inject constructor(
             updateState { it.copy(streamState = StreamState.Error(R.string.player_stream_unavailable)) }
             return
         }
-        if (networkMonitor.isCurrentlyOnline() && savedCopyHidden(entry.request)) {
+        if (networkMonitor.isCurrentlyOnline() && savedCopyHidden(entry.request, contentService, exclusions)) {
             updateState { it.copy(streamState = StreamState.ContentUnavailable) }
             return
         }
@@ -2242,8 +2224,6 @@ class PlayerViewModel @Inject constructor(
         private const val EXTRACTOR_TIMEOUT_MS = 20000L // 20s timeout for extraction (NewPipe can be slow)
         /** Longest a first open waits for the download list's startup load before it streams. */
         private const val STARTUP_LOAD_WAIT_MS = 2_000L
-        /** Longest a saved copy waits for the video's own answer before it plays (the lists' wait). */
-        private const val SAVED_COPY_CHECK_MS = 2_000L
         private const val QUALITY_SWITCH_DEBOUNCE_MS = 300L // Debounce delay for quality switches
         /** A failed live refresh retries this often inside the lead window (Task 26 hand-off). */
         private const val LIVE_REFRESH_RETRY_MS = 2 * 60 * 1000L

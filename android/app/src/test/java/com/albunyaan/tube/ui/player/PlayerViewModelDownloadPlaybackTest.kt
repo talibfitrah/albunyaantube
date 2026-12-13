@@ -25,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
 import org.robolectric.RobolectricTestRunner
@@ -547,6 +548,27 @@ class PlayerViewModelDownloadPlaybackTest {
         vm.loadDownload("d25")
         advanceUntilIdle()
         assertTrue("unknown is not 'not approved'", vm.state.value.streamState is StreamState.Ready)
+    }
+
+    @Test fun `a slow video check plays, and a copy with no channel id answers to its video alone`() = runTest {
+        val gone = retrofit2.Response.error<Unit>(410, okhttp3.ResponseBody.create(null, ""))
+        api.stub {
+            onBlocking { checkVideoAvailable("v28") } doSuspendableAnswer { kotlinx.coroutines.delay(3_000); gone }
+            onBlocking { checkVideoAvailable("v29") } doReturn retrofit2.Response.error(404, okhttp3.ResponseBody.create(null, ""))
+            onBlocking { getChannel("UCgone") } doReturn retrofit2.Response.error(410, okhttp3.ResponseBody.create(null, ""))
+        }
+        downloads.entries.value = listOf(
+            completed("d28", "v28", tmp.newFile("v28.mp4"), channelId = "UCgone"),
+            completed("d29", "v29", tmp.newFile("v29.mp4")), // its 404 alone, no channel to block it
+        )
+        val vm = createViewModel(com.albunyaan.tube.data.source.RetrofitContentService(api, exclusions))
+
+        vm.loadDownload("d28")
+        advanceUntilIdle()
+        assertTrue("a 3 s answer is past the 2 s wait: plays", vm.state.value.streamState is StreamState.Ready)
+        vm.loadDownload("d29")
+        advanceUntilIdle()
+        assertTrue(vm.state.value.streamState is StreamState.Ready)
     }
 
     private val api = mock<com.albunyaan.tube.data.source.api.ContentApi>()

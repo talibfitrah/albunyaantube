@@ -14,6 +14,8 @@ import com.albunyaan.tube.data.extractor.AudioTrackKind
 import com.albunyaan.tube.data.extractor.AudioTrackSource
 import com.albunyaan.tube.data.extractor.ResolvedStreams
 import com.albunyaan.tube.data.extractor.VideoTrack
+import com.albunyaan.tube.download.DownloadEntry
+import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.player.PlayerRepository
 import com.albunyaan.tube.player.applyCaptionStyle
 import com.albunyaan.tube.player.captionLineFractionForClearance
@@ -91,8 +93,10 @@ class PlayerBinder private constructor(
     private val mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
     private val featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
     private val isOnline: () -> Boolean = { true },
-    /** A completed saved copy's file URI for a video id, or null. Played offline only, as the regular player does. */
-    private val savedCopyUri: (String) -> String? = { null },
+    /** A completed saved copy of a video id whose file is on disk, or null (DownloadRepository.savedCopyOf). */
+    private val savedCopy: (String) -> DownloadEntry? = { null },
+    /** The stream gates a saved copy passes online ([com.albunyaan.tube.download.savedCopyHidden]). */
+    private val savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
 ) {
 
     /** Production constructor — wires the real ExoPlayer-backed ops. */
@@ -104,7 +108,8 @@ class PlayerBinder private constructor(
         mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
         featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
         isOnline: () -> Boolean = { true },
-        savedCopyUri: (String) -> String? = { null },
+        savedCopy: (String) -> DownloadEntry? = { null },
+        savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
     ) : this(
         player = player,
         playerRepository = playerRepository,
@@ -117,7 +122,8 @@ class PlayerBinder private constructor(
         mpdRegistry = mpdRegistry,
         featureFlags = featureFlags,
         isOnline = isOnline,
-        savedCopyUri = savedCopyUri,
+        savedCopy = savedCopy,
+        savedCopyHidden = savedCopyHidden,
     )
 
     /** Test-only constructor — fully decoupled from ExoPlayer / PlayerView. */
@@ -127,10 +133,11 @@ class PlayerBinder private constructor(
         attach: PlayerViewAttach,
         dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider,
         isOnline: () -> Boolean = { true },
-        savedCopyUri: (String) -> String? = { null },
+        savedCopy: (String) -> DownloadEntry? = { null },
+        savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
     ) : this(
         null, playerRepository, null, ops, attach, dataSourceFactoryProvider,
-        isOnline = isOnline, savedCopyUri = savedCopyUri,
+        isOnline = isOnline, savedCopy = savedCopy, savedCopyHidden = savedCopyHidden,
     )
 
     /**
@@ -412,13 +419,25 @@ class PlayerBinder private constructor(
         sourceChannelId: String?,
         forceRefresh: Boolean
     ) {
-        // Offline, a saved Short plays its file (the regular player's resolveDownload: no gate offline, one
-        // progressive source; DefaultDataSource reads file:). Online it streams, through the server's gates.
-        if (!isOnline()) savedCopyUri(videoId)?.let { uri ->
+        // A saved Short plays its file, as the regular player's loadVideo/resolveDownload: online only past the stream
+        // gates (a hidden one fails like an unavailable stream), offline ungated; an audio-only copy only offline. One
+        // progressive source; DefaultDataSource reads file:.
+        val online = isOnline()
+        savedCopy(videoId)?.takeIf { !online || !it.request.audioOnly }?.let { copy ->
+            val hidden = online && savedCopyHidden(copy.request)
             if (myGen != generation.get()) return
-            val factory = dataSourceFactoryProvider.forStreams(
-                ResolvedStreams(videoId, emptyList(), emptyList(), durationSeconds = null)
+            if (hidden) {
+                _failureEvents.tryEmit(videoId)
+                return
+            }
+            val uri = java.io.File(checkNotNull(copy.filePath)).toURI().toString()
+            // The copy's own title, channel and duration stand in for a resolve's; a local file has no tracks to pick.
+            val local = ResolvedStreams(
+                videoId, emptyList(), emptyList(), durationSeconds = copy.request.durationSeconds,
+                title = copy.request.title, uploaderChannelId = copy.request.channelId, uploaderName = copy.request.channelName,
             )
+            _resolvedEvents.tryEmit(videoId to local)
+            val factory = dataSourceFactoryProvider.forStreams(local)
             playerOps.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
             playerOps.setRepeatModeOne()
             playerOps.prepare()

@@ -257,8 +257,37 @@ class DownloadRepositoryTest {
             ).enqueue(DownloadRequest(id = "VBa1gUirtjg_1700000000000", title = "Short", videoId = "VBa1gUirtjg"))
             scope.testScheduler.runCurrent()
 
-            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg") }
+            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg", 10_000) }
             workManager.cancelAllWork().result.get()
+        }
+
+    @Test
+    fun `a copy saved before the detector existed is asked about once per process`() =
+        runTest {
+            // Offline the detector cannot ask, so a Short saved before enqueue asked it would open as a video.
+            val downloadId = "VBa1gUirtjg_1700000000000"
+            val tempFile = storage.createTempFile(downloadId, "run")
+            tempFile.writeBytes(byteArrayOf(1, 2, 3))
+            storage.commit(downloadId, audioOnly = false, tempFile)
+            val detector: com.albunyaan.tube.data.shorts.ShortsDetector = org.mockito.kotlin.mock()
+
+            val restarted = DefaultDownloadRepository(
+                workManager = workManager,
+                scheduler = DownloadScheduler(workManager),
+                storage = storage,
+                metrics = NoopMetricsReporter,
+                expiryPolicy = DownloadExpiryPolicy(Clock.systemUTC()),
+                scope = TestScope(StandardTestDispatcher(testScheduler)),
+                shortsDetector = detector,
+            )
+            restarted.startupLoad.join()
+            advanceUntilIdle()
+            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg", 10_000) }
+
+            // No answer (the mock's null: offline, a timeout) is not asked again in this process.
+            restarted.refreshPersistedDownloads()
+            advanceUntilIdle()
+            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg", 10_000) }
         }
 
     private fun repository(scope: CoroutineScope): DefaultDownloadRepository =

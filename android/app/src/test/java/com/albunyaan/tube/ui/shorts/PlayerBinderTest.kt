@@ -11,7 +11,9 @@ import com.albunyaan.tube.player.PlayerRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -634,38 +636,124 @@ class PlayerBinderTest {
         )
     }
 
-    @Test
-    fun offline_aSavedCopyPlaysItsLocalFileWithoutResolving() = runTest(dispatcher) {
-        val ops = RecordingPlayerOps()
-        val repo = TestPlayerRepository()
-        val binder = PlayerBinder(
-            repo, ops, RecordingAttach(),
-            org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
-            isOnline = { false },
-            savedCopyUri = { id -> if (id == "S") "file:///data/downloads/S.mp4" else null },
-        )
+    private val savedS = com.albunyaan.tube.download.DownloadEntry(
+        com.albunyaan.tube.download.DownloadRequest(
+            id = "dS", title = "Saved S", videoId = "S", audioOnly = false,
+            channelName = "Channel S", durationSeconds = 42, channelId = "UCs",
+        ),
+        com.albunyaan.tube.download.DownloadStatus.COMPLETED,
+        filePath = "/data/downloads/S.mp4",
+    )
 
-        binder.bind(org.mockito.kotlin.mock(), "S")
-        dispatcher.scheduler.advanceUntilIdle()
+    private fun savedCopyBinder(
+        repo: TestPlayerRepository,
+        ops: RecordingPlayerOps,
+        online: Boolean,
+        copy: com.albunyaan.tube.download.DownloadEntry = savedS,
+        hidden: suspend (com.albunyaan.tube.download.DownloadRequest) -> Boolean,
+    ) = PlayerBinder(
+        repo, ops, RecordingAttach(),
+        org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
+        isOnline = { online },
+        savedCopy = { id -> copy.takeIf { id == "S" } },
+        savedCopyHidden = hidden,
+    )
 
-        assertTrue("no network resolve offline", repo.calls.isEmpty())
-        assertEquals(
-            "file:///data/downloads/S.mp4",
-            ops.mediaSources.single().mediaItem.localConfiguration?.uri.toString(),
-        )
+    private fun assertPlaysTheFile(repo: TestPlayerRepository, ops: RecordingPlayerOps) {
+        assertTrue("no network resolve for a saved copy", repo.calls.isEmpty())
+        assertEquals("file:/data/downloads/S.mp4", ops.mediaSources.single().mediaItem.localConfiguration?.uri.toString())
         assertTrue(ops.calls.containsAll(listOf("setRepeatModeOne", "prepare", "setPlayWhenReady=true")))
     }
 
     @Test
-    fun online_aSavedCopyStillStreams() = runTest(dispatcher) {
-        // Online the stream (and the server's gates) wins, as before.
+    fun offline_aSavedCopyPlaysItsLocalFileWithoutResolvingOrGating() = runTest(dispatcher) {
+        val ops = RecordingPlayerOps()
         val repo = TestPlayerRepository()
-        val binder = PlayerBinder(
-            repo, RecordingPlayerOps(), RecordingAttach(),
-            org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
-            isOnline = { true },
-            savedCopyUri = { "file:///data/downloads/S.mp4" },
-        )
+        var gated = false
+        val binder = savedCopyBinder(repo, ops, online = false, hidden = { gated = true; true })
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse("offline a saved copy plays ungated", gated)
+        assertPlaysTheFile(repo, ops)
+    }
+
+    @Test
+    fun online_aSavedCopyThePassingGatesLetThrough_playsItsFile() = runTest(dispatcher) {
+        // As the regular player: a saved copy plays online too, once the stream gates pass.
+        val ops = RecordingPlayerOps()
+        val repo = TestPlayerRepository()
+        val asked = mutableListOf<String>()
+        val binder = savedCopyBinder(repo, ops, online = true, hidden = { asked += it.videoId; false })
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("S"), asked)
+        assertPlaysTheFile(repo, ops)
+    }
+
+    @Test
+    fun online_aSavedCopyTheGatesHide_failsLikeAnUnavailableShort() = runTest(dispatcher) {
+        val ops = RecordingPlayerOps()
+        val repo = TestPlayerRepository()
+        val binder = savedCopyBinder(repo, ops, online = true, hidden = { true })
+        val received = mutableListOf<String>()
+        backgroundScope.launch { binder.failureEvents.collect { received += it } }
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("S"), received)
+        assertTrue("a hidden saved copy never streams instead", repo.calls.isEmpty())
+        assertTrue(ops.mediaSources.isEmpty())
+    }
+
+    @Test
+    fun aSavedCopyNamesItsShortFromItsOwnEntry_onlineAndOffline() = runTest(dispatcher) {
+        // A Short opened by deep link has no title until a resolve names it; its saved copy names it instead.
+        for (online in listOf(true, false)) {
+            val binder = savedCopyBinder(TestPlayerRepository(), RecordingPlayerOps(), online = online, hidden = { false })
+            val received = mutableListOf<Pair<String, ResolvedStreams>>()
+            val collecting = backgroundScope.launch { binder.resolvedEvents.collect { received += it } }
+
+            binder.bind(org.mockito.kotlin.mock(), "S")
+            dispatcher.scheduler.advanceUntilIdle()
+
+            val (id, local) = received.single()
+            assertEquals("S", id)
+            assertEquals(listOf("Saved S", "UCs", "Channel S", 42), listOf(local.title, local.uploaderChannelId, local.uploaderName, local.durationSeconds))
+            assertTrue("a local file has no tracks to pick", local.audioTracks.isEmpty() && local.videoTracks.isEmpty())
+            collecting.cancel()
+        }
+    }
+
+    @Test
+    fun aStaleBindsHiddenAnswerNeitherFailsNorPlays() = runTest(dispatcher) {
+        val ops = RecordingPlayerOps()
+        val repo = TestPlayerRepository()
+        val gate = CompletableDeferred<Boolean>()
+        // The answer outlives the rebind's cancel (cooperative): only the generation check stops it.
+        val binder = savedCopyBinder(repo, ops, online = true, hidden = { withContext(NonCancellable) { gate.await() } })
+        val received = mutableListOf<String>()
+        backgroundScope.launch { binder.failureEvents.collect { received += it } }
+
+        binder.bind(org.mockito.kotlin.mock(), "S")      // suspends on the gate
+        binder.bind(org.mockito.kotlin.mock(), "T")      // the user swiped on: T resolves over the network
+        gate.complete(true)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("the stale bind sends no failure", "S" !in received)
+        assertTrue("the stale bind sets no media source", ops.mediaSources.isEmpty())
+        assertEquals(listOf("T"), repo.calls.map { it.videoId })
+    }
+
+    @Test
+    fun online_anAudioOnlySavedCopyStreamsTheVideo() = runTest(dispatcher) {
+        val repo = TestPlayerRepository()
+        val audioOnly = savedS.copy(request = savedS.request.copy(audioOnly = true))
+        val binder = savedCopyBinder(repo, RecordingPlayerOps(), online = true, copy = audioOnly, hidden = { false })
 
         binder.bind(org.mockito.kotlin.mock(), "S")
 

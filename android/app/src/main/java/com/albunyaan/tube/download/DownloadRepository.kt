@@ -4,6 +4,8 @@ import androidx.lifecycle.asFlow
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.albunyaan.tube.analytics.ExtractorMetricsReporter
+import com.albunyaan.tube.data.source.ContentService
+import com.albunyaan.tube.data.source.Exclusions
 import com.albunyaan.tube.download.DownloadScheduler.Companion.KEY_COMPLETED_AT
 import com.albunyaan.tube.download.DownloadScheduler.Companion.KEY_ERROR_REASON
 import com.albunyaan.tube.download.DownloadScheduler.Companion.KEY_FILE_PATH
@@ -25,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 interface DownloadRepository {
     val downloads: StateFlow<List<DownloadEntry>>
@@ -128,6 +131,8 @@ class DefaultDownloadRepository(
     private val paused = ConcurrentHashMap.newKeySet<String>()
 
     override val downloads: StateFlow<List<DownloadEntry>> = entries.asStateFlow()
+    // ponytail: ids the backfill asked this process; a null answer (offline, a timeout) waits for the next launch.
+    private val shortsAsked = ConcurrentHashMap.newKeySet<String>()
 
     override val startupLoad: kotlinx.coroutines.Job = scope.launch {
         reconcileMutex.withLock {
@@ -175,6 +180,7 @@ class DefaultDownloadRepository(
         /** Delimiter for composite playlist download IDs: "playlistId|qualityLabel|videoId" */
         private const val PLAYLIST_ID_DELIMITER = '|'
         private const val MIN_LEGACY_TIMESTAMP_SUFFIX_LENGTH = 10
+        private const val BACKGROUND_ASK_MS = 10_000L
     }
 
     override suspend fun refreshPersistedDownloads() {
@@ -200,6 +206,11 @@ class DefaultDownloadRepository(
             restoreCompletedDownload(downloadId, file)
         }
         removeMissingCompletedDownloads(downloadFiles.keys)
+        // A copy saved before enqueue asked the detector has no answer, so offline it would open as a video. Each id is
+        // asked once per process, in the background (a waiting player never waits on it); isShort answers a known id at once.
+        val unasked = entries.value.filter { it.status == DownloadStatus.COMPLETED }.map { it.request.videoId }
+            .filter(shortsAsked::add)
+        if (unasked.isNotEmpty()) scope.launch { unasked.forEach { shortsDetector.isShort(it, BACKGROUND_ASK_MS) } }
     }
 
     private suspend fun activeDownloadWorkInfo(downloadId: String): WorkInfo? = withContext(Dispatchers.IO) {
@@ -426,7 +437,7 @@ class DefaultDownloadRepository(
         }
         metrics.onDownloadStarted(request.id, request.videoId)
         observeWork(workId, request)
-        scope.launch { shortsDetector.isShort(request.videoId) }
+        scope.launch { shortsDetector.isShort(request.videoId, BACKGROUND_ASK_MS) }
     }
 
     private fun metadataFrom(info: WorkInfo): DownloadFileMetadata? {
@@ -680,3 +691,30 @@ class DefaultDownloadRepository(
 
 private fun WorkManager.workInfoFlow(id: UUID) =
     getWorkInfoByIdLiveData(id).asFlow().filterNotNull()
+
+/**
+ * The stream gates for a saved copy played online, in their order, for both players: the video's own answer (410
+ * hides it), then its uploader's channel ([Exclusions.hides], memo first). Fails open:
+ * a failed or slow answer plays.
+ */
+suspend fun savedCopyHidden(
+    request: DownloadRequest,
+    contentService: ContentService,
+    exclusions: Exclusions,
+): Boolean {
+    val code = try {
+        withTimeoutOrNull(SAVED_COPY_CHECK_MS) { contentService.videoAvailability(request.videoId) }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+    // ponytail: a copy saved before 1.0.8 has no channel id, so only its video answer guards it until the 30-day
+    // expiry sweep deletes it; a one-off id backfill from a resolve would cover its channel too.
+    val channelId = request.channelId
+    return code == 410 || channelId != null &&
+        exclusions.hides(channelId, request.videoId, fresh = false, goneBlocks = code == 404)
+}
+
+/** Longest a saved copy waits for the video's own answer before it plays (the lists' wait). */
+private const val SAVED_COPY_CHECK_MS = 2_000L

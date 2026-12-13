@@ -35,9 +35,12 @@ import com.albunyaan.tube.data.extractor.ResolvedStreams
 import com.albunyaan.tube.data.extractor.availableAudioLanguages
 import com.albunyaan.tube.data.extractor.withDubLanguages
 import com.albunyaan.tube.data.report.ReportTargetType
+import com.albunyaan.tube.data.source.ContentService
+import com.albunyaan.tube.data.source.Exclusions
 import com.albunyaan.tube.databinding.FragmentShortsPlayerBinding
 import com.albunyaan.tube.download.DownloadRepository
 import com.albunyaan.tube.download.DownloadRequest
+import com.albunyaan.tube.download.savedCopyHidden
 import com.albunyaan.tube.player.PlayerRepository
 import com.albunyaan.tube.share.ShareLinks
 import com.albunyaan.tube.share.ShareMetadataPublisher
@@ -51,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import javax.inject.Named
 import com.albunyaan.tube.util.showIcons
 
 /**
@@ -73,6 +77,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
 
     @Inject lateinit var playerRepository: PlayerRepository
     @Inject lateinit var downloadRepository: DownloadRepository
+    @Inject @Named("real") lateinit var contentService: ContentService
+    @Inject lateinit var exclusions: Exclusions
     @Inject lateinit var playbackFeatureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags
     @Inject lateinit var mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry
     @Inject lateinit var dashSourceBuilder: com.albunyaan.tube.player.DashSourceBuilder
@@ -288,7 +294,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             mpdRegistry = mpdRegistry,
             featureFlags = playbackFeatureFlags,
             isOnline = networkMonitor::isCurrentlyOnline,
-            savedCopyUri = { id -> downloadRepository.savedCopyOf(id)?.filePath?.let { java.io.File(it).toURI().toString() } },
+            savedCopy = downloadRepository::savedCopyOf,
+            savedCopyHidden = { savedCopyHidden(it, contentService, exclusions) },
         )
 
         // Stall watchdog: if BUFFERING persists past STALL_RECOVERY_MS, force
@@ -727,6 +734,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
      */
     private fun maybeEnumerateDubsForShort(videoId: String, resolved: ResolvedStreams) {
         if (resolved.availableAudioLanguages().size >= 2) return
+        // A saved copy (PlayerBinder's local file) streams nothing to dub, as the regular player's saved copy.
+        if (resolved.videoTracks.isEmpty() && resolved.hlsUrl == null && resolved.dashUrl == null) return
         if (videoId != currentVideoId()) return
         if (dubLanguagesByVideoId.containsKey(videoId)) return
         if (!dubEnumerating.add(videoId)) return

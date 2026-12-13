@@ -33,11 +33,10 @@ class ShortsDetector @VisibleForTesting internal constructor(
     )
 
     // The shared client's interceptors are scoped to our backend's host (NetworkModule), as AtomChannelFeedFetcher
-    // relies on; a tap must never wait long for an answer.
+    // relies on.
     private val client = client.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .callTimeout(2, TimeUnit.SECONDS)
         .build()
 
     private val memory = ConcurrentHashMap<String, Boolean>()
@@ -51,10 +50,11 @@ class ShortsDetector @VisibleForTesting internal constructor(
         if (known(videoId) == null) store(videoId, true)
     }
 
-    suspend fun isShort(videoId: String): Boolean? = known(videoId) ?: withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("${baseUrl}shorts/$videoId").head().build()
+    /** [timeoutMs]: the whole ask; a tap waits 2 s, a background ask nobody waits on longer (YouTube takes 1-1.5 s). */
+    suspend fun isShort(videoId: String, timeoutMs: Long = 2_000): Boolean? = known(videoId) ?: withContext(Dispatchers.IO) {
         val answer = try {
-            client.newCall(request).execute().use { response ->
+            val request = Request.Builder().url("${baseUrl}shorts/$videoId").head().build()
+            client.newCall(request).apply { timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS) }.execute().use { response ->
                 when {
                     response.code == 200 -> true
                     // Only a redirect to the video's watch page says "not a Short"; a consent or sign-in wall says nothing.
