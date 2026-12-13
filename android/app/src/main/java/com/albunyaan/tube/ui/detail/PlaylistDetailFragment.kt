@@ -123,7 +123,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentPlaylistDetailBinding.bind(view)
-        returnFocus.viewCreated()
+        returnFocus.viewCreated(savedInstanceState)
 
         setupToolbar()
         setupRecyclerView()
@@ -745,6 +745,11 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     override fun onStop() {
         super.onStop()
         returnFocus.remember(binding?.videosRecyclerView)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        returnFocus.save(outState) // the process may die in the background
     }
 
     override fun onDestroyView() {

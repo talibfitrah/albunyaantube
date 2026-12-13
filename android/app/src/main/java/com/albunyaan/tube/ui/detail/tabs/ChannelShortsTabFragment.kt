@@ -108,7 +108,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentChannelShortsTabBinding.bind(view)
-        returnFocus.viewCreated()
+        returnFocus.viewCreated(savedInstanceState)
 
         setupRecyclerView()
         setupSwipeRefresh()
@@ -384,6 +384,11 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
     override fun onStop() {
         super.onStop()
         returnFocus.remember(binding?.shortsRecycler)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        returnFocus.save(outState) // the process may die in the background
     }
 
     override fun onDestroyView() {

@@ -1,6 +1,7 @@
 package com.albunyaan.tube.ui.utils
 
 import android.content.Context
+import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.core.view.doOnLayout
@@ -156,17 +157,24 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
         left = list?.focusedChild?.let { idAt(list.getChildAdapterPosition(it)) }
     }
 
+    /** From onSaveInstanceState: Android may kill the app in the background, and the fragment comes back new. */
+    fun save(state: Bundle) = state.putString(KEY, left)
+
     /** From onViewCreated. Only a rebuilt view restores; after Home and back the view kept its own focus. */
-    fun viewCreated() {
-        pending = left
+    fun viewCreated(savedState: Bundle?) {
+        pending = left ?: savedState?.getString(KEY)
         left = null
     }
 
-    /** Once [list] holds its rows again. An item no longer in the list focuses nothing. */
+    /**
+     * Once [list] holds its rows again. After process death they load later: until then (hidden or no item rows) it
+     * waits for the list's next layout. An item no longer in the list focuses nothing.
+     */
     fun restore(list: RecyclerView) {
         val id = pending ?: return
+        // Posted: inside a layout callback the list still reads as layout-requested, so doOnLayout below would wait again.
+        if (!list.isVisible || idAt(0) == null) return list.doOnNextLayout { list.post { restore(list) } }
         pending = null
-        if (!list.isVisible) return
         fun focusRow(position: Int) = list.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() != null
         list.doOnLayout {
             if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout
@@ -177,5 +185,9 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
                 list.doOnNextLayout { if (!list.isInTouchMode) focusRow(position) }
             }
         }
+    }
+
+    private companion object {
+        const val KEY = "dpad_return_item"
     }
 }

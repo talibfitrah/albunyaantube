@@ -132,7 +132,7 @@ class DpadFocusTest {
 
         current = after
         val rebuilt = list(activity, rows)
-        returnFocus.viewCreated()
+        returnFocus.viewCreated(null)
         activity.setContentView(rebuilt)
         returnFocus.restore(rebuilt)
         shadowOf(Looper.getMainLooper()).idle()
@@ -169,5 +169,30 @@ class DpadFocusTest {
         // Rows a, b and the footer (Load more) at 2, which has no item.
         val after = pickThenBack(before = listOf("a", "b"), picked = 2, after = listOf("a", "b"), rows = 3)
         assertEquals(null, after.focusedRow())
+    }
+
+    @Test
+    fun processDeathKeepsThePickedRowUntilTheRowsAreBack() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val first = list(activity, rows = 5)
+        activity.setContentView(first)
+        shadowOf(Looper.getMainLooper()).idle()
+        first.findViewHolderForAdapterPosition(2)!!.itemView.requestFocus()
+        returnFocus.remember(first) // onStop
+        val saved = android.os.Bundle().also(returnFocus::save) // onSaveInstanceState; then the process dies
+
+        val reborn = DpadReturnFocus { current.getOrNull(it) } // a new fragment in a new process
+        current = emptyList() // its rows are still loading: the list is hidden behind the skeleton
+        val rebuilt = list(activity, rows = 5).apply { visibility = android.view.View.GONE }
+        reborn.viewCreated(saved)
+        activity.setContentView(rebuilt)
+        reborn.restore(rebuilt) // onResume, before the rows
+        shadowOf(Looper.getMainLooper()).idle()
+
+        current = listOf("a", "b", "c", "d", "e") // loaded
+        rebuilt.visibility = android.view.View.VISIBLE
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, rebuilt.focusedRow())
     }
 }

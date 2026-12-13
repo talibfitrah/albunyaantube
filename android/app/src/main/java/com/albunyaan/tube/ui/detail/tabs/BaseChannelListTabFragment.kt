@@ -52,7 +52,7 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentChannelListTabBinding.bind(view)
-        returnFocus.viewCreated()
+        returnFocus.viewCreated(savedInstanceState)
 
         setupRecyclerView()
         setupSwipeRefresh()
@@ -341,6 +341,11 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     override fun onStop() {
         super.onStop()
         returnFocus.remember(binding?.tabRecycler)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        returnFocus.save(outState) // the process may die in the background
     }
 
     override fun onDestroyView() {
