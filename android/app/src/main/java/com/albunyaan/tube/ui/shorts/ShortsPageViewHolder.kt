@@ -103,7 +103,6 @@ class ShortsPageViewHolder(
      */
     fun takeDpadFocus(step: (Int) -> Unit) {
         val video = binding.shortTapTarget
-        if (video.isInTouchMode) return
         val rtl = video.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val towardColumn = if (rtl) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
         video.setOnKeyListener { _, keyCode, event ->
@@ -115,7 +114,8 @@ class ShortsPageViewHolder(
             }
         }
         binding.shortActionRail.children.forEach { if (rtl) it.nextFocusRightId = video.id else it.nextFocusLeftId = video.id }
-        video.requestFocus()
+        // Keys work whenever the Short has focus (a remote may take over from touch later); only taking it waits for one.
+        if (!video.isInTouchMode) video.requestFocus()
     }
 
     /** Update only the Like icon, leaving the language and subtitle buttons as the count flows set them. */
