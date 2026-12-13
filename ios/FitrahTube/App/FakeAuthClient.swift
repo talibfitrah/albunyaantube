@@ -42,6 +42,7 @@ nonisolated final class FakeAuthClient: AuthClient {
         var reloadedUser: AuthUser?
         var entryPoints: [EntryPoint] = []
         var operations: [Operation] = []
+        var passwordsSet: [String] = []
         /// Stage 5 / C3.1: the claims the ID TOKEN carries, which LAG the user record until a
         /// forced refresh — nil until one happens, i.e. the token still says what it said when the
         /// fixture was built. `reload()` refreshes the record and never the token, which is the
@@ -207,6 +208,8 @@ nonisolated final class FakeAuthClient: AuthClient {
 
     /// Every recorded operation, in order.
     var operations: [Operation] { storage.withLock { $0.operations } }
+    /// Every password `updatePassword` wrote, in order: a test pins WHICH value landed, not only that one did.
+    var passwordsSet: [String] { storage.withLock { $0.passwordsSet } }
 
     func sendPasswordReset(email: String) async throws(AuthErrorCode) { try consumeError() }
     func sendVerificationEmail() async throws(AuthErrorCode) { try consumeError() }
@@ -215,7 +218,11 @@ nonisolated final class FakeAuthClient: AuthClient {
     // attempt still reached the call, which is the fact a sequence assertion needs.
     func reauthenticate(password: String) async throws(AuthErrorCode) { try record(.reauthenticate) }
     func reauthenticate(with credential: OAuthCredential) async throws(AuthErrorCode) { try record(.reauthenticateCredential) }
-    func updatePassword(_ new: String) async throws(AuthErrorCode) { try record(.updatePassword) }
+    func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode) {
+        guard signedInUser()?.uid == uid else { throw AuthErrorCode.unknown }
+        try record(.updatePassword)
+        storage.withLock { $0.passwordsSet.append(new) }
+    }
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode) { try record(.verifyBeforeUpdateEmail) }
 
     func reload() async throws(AuthErrorCode) -> AuthUser {

@@ -2101,7 +2101,7 @@ private nonisolated final class ParkedCurrentUserAuth: AuthClient {
     func reload() async throws(AuthErrorCode) -> AuthUser { try await base.reload() }
     func reauthenticate(password: String) async throws(AuthErrorCode) { try await base.reauthenticate(password: password) }
     func reauthenticate(with credential: OAuthCredential) async throws(AuthErrorCode) { try await base.reauthenticate(with: credential) }
-    func updatePassword(_ new: String) async throws(AuthErrorCode) { try await base.updatePassword(new) }
+    func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode) { try await base.updatePassword(new, expecting: uid) }
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode) { try await base.verifyBeforeUpdateEmail(new) }
     func revokeAppleToken(authorizationCode: String) async { await base.revokeAppleToken(authorizationCode: authorizationCode) }
     func deleteUser(expecting uid: String) async throws(AuthErrorCode) {

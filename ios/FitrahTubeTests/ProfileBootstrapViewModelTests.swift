@@ -550,6 +550,7 @@ struct ProfileBootstrapViewModelTests {
 
         #expect(fixture.google.presentCount == 1)
         #expect(auth.operations == [.updatePassword, .reauthenticateCredential, .updatePassword])
+        #expect(auth.passwordsSet == ["hunter2hunter2"])
         #expect(!auth.entryPoints.contains(.credential), "the re-confirmation signed somebody in")
         #expect(fixture.model.state.error == nil)
         #expect(fixture.model.nav == .main)
@@ -570,6 +571,41 @@ struct ProfileBootstrapViewModelTests {
         #expect(auth.operations == [.updatePassword])
         #expect(fixture.model.state.error == .passwordSetFailed)
         #expect(fixture.model.nav == .idle)
+    }
+
+    /// The retry writes the password the form validated, to the account the form is for. The Google sheet is a
+    /// suspension: the fields stay editable under it, and another account can become current before the write.
+    @Test func theRetryWritesTheValidatedPasswordToTheFormsAccount() async throws {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let gate = Gate()
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)],
+                           google: FakeOAuthProvider(gate: gate))
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+        auth.nextError = .requiresRecentLogin
+
+        let submit = Task { await fixture.model.submit() }
+        await gate.waitUntilBlocked()
+        fixture.model.password = "edited-under-the-sheet"
+        await gate.release()
+        await submit.value
+        #expect(auth.passwordsSet == ["hunter2hunter2"], "the retry wrote a password nobody confirmed")
+
+        // Another account current by the retry's write: refused, never written to it.
+        let other = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let otherGate = Gate()
+        let second = make(auth: other, responses: [.json(200, Self.meJSON)], google: FakeOAuthProvider(gate: otherGate))
+        await second.model.load()
+        fill(second.model, password: "hunter2hunter2")
+        other.nextError = .requiresRecentLogin
+        let racing = Task { await second.model.submit() }
+        await otherGate.waitUntilBlocked()
+        other.user = AuthUser(uid: "someone-else", email: "b@fitrah.test", isEmailVerified: true, providerIDs: ["google.com"])
+        _ = try await other.signIn(email: "b@fitrah.test", password: "x")
+        await otherGate.release()
+        await racing.value
+        #expect(other.passwordsSet.isEmpty, "the form's password landed on another account")
+        #expect(second.model.state.error == .passwordSetFailed)
     }
 
     /// Only the stale-session refusal asks Google: any other failure is reported as before, with no sheet.

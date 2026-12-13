@@ -196,7 +196,9 @@ nonisolated protocol AuthClient: AuthTokenProviding {
     /// `DELETE /api/account/me` that follows would tombstone the account the user did not pick.
     /// `User.reauthenticate(with:)` refuses a credential for a different account instead.
     func reauthenticate(with credential: OAuthCredential) async throws(AuthErrorCode)
-    func updatePassword(_ new: String) async throws(AuthErrorCode)
+    /// Sets `uid`'s password and nobody else's, for `deleteUser(expecting:)`'s reason: the profile form's retry runs
+    /// after a provider sheet, and whoever Firebase holds by then is not necessarily the form's account.
+    func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode)
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode)
     /// CF-A-55 (e): deletes `uid`'s credential and nobody else's. Firebase's delete acts on whoever
     /// it holds when it RUNS, so a caller's earlier "who is signed in?" can be stale by then — an
@@ -251,7 +253,7 @@ nonisolated struct UnavailableAuthClient: AuthClient {
     func reload() async throws(AuthErrorCode) -> AuthUser { throw .unknown }
     func reauthenticate(password: String) async throws(AuthErrorCode) { throw .unknown }
     func reauthenticate(with credential: OAuthCredential) async throws(AuthErrorCode) { throw .unknown }
-    func updatePassword(_ new: String) async throws(AuthErrorCode) { throw .unknown }
+    func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode) { throw .unknown }
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode) { throw .unknown }
     func deleteUser(expecting uid: String) async throws(AuthErrorCode) { throw .unknown }
     func revokeAppleToken(authorizationCode: String) async {}

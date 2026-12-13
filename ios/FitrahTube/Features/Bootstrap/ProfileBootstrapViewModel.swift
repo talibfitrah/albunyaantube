@@ -40,6 +40,8 @@ import Observation
     private let auth: any AuthClient
     private let session: AccountSession
     private let google: any OAuthSignInProvider
+    /// The account this form is for (`load()`): every password write is refused for anyone else.
+    private var formOwner: String?
     private let calendar: Calendar
     private let today: @Sendable () -> Date
 
@@ -153,6 +155,7 @@ import Observation
     /// and a name the user has since edited survives the next appearance.
     func load() async {
         guard let user = await auth.currentUser() else { return }
+        formOwner = user.uid
         state.passwordRequired = !user.hasPasswordProvider && !user.hasAppleProvider
         if state.displayName.isEmpty, let name = user.displayName {
             state.displayName = BootstrapValidator.clamped(name: name)
@@ -169,6 +172,8 @@ import Observation
             return
         }
         guard let dob = state.dateOfBirth else { return }   // firstError() guarantees non-nil
+        // The password the gate just passed: the Google sheet below is a suspension, and the fields stay editable under it.
+        let password = state.password
         state.isLoading = true
         state.error = nil
 
@@ -230,13 +235,13 @@ import Observation
         if state.passwordRequired {
             // The session can expire between the two phases. The profile is already committed, so
             // the only way back is a fresh sign-in — say what happened, never why.
-            guard await auth.currentUser() != nil else {
+            guard let formOwner, await auth.currentUser() != nil else {
                 state.isLoading = false
                 state.error = .passwordSetFailed
                 return
             }
             do {
-                try await setPassword()
+                try await setPassword(password, owner: formOwner)
             } catch {
                 state.isLoading = false
                 state.error = .passwordSetFailed
@@ -257,13 +262,13 @@ import Observation
     /// account, as `DeleteAccountViewModel`'s federated leg does (re-authenticate, never `signIn(with:)`: another
     /// account's credential is refused as `userMismatch`), then retries once. `passwordRequired` already rules out
     /// Apple and password accounts. A cancelled or unavailable sheet keeps the original refusal.
-    private func setPassword() async throws(AuthErrorCode) {
+    private func setPassword(_ password: String, owner: String) async throws(AuthErrorCode) {
         do {
-            try await auth.updatePassword(state.password)
+            try await auth.updatePassword(password, expecting: owner)
         } catch .requiresRecentLogin {
             guard google.isAvailable, let credential = try? await google.presentSignIn() else { throw .requiresRecentLogin }
             try await auth.reauthenticate(with: credential)
-            try await auth.updatePassword(state.password)
+            try await auth.updatePassword(password, expecting: owner)
         }
     }
 

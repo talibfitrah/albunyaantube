@@ -192,7 +192,7 @@ import Testing
         await #expect(throws: AuthErrorCode.unknown) { try await client.sendVerificationEmail() }
         await #expect(throws: AuthErrorCode.unknown) { try await client.reload() }
         await #expect(throws: AuthErrorCode.unknown) { try await client.reauthenticate(password: "p") }
-        await #expect(throws: AuthErrorCode.unknown) { try await client.updatePassword("p") }
+        await #expect(throws: AuthErrorCode.unknown) { try await client.updatePassword("p", expecting: "uid-a") }
         await #expect(throws: AuthErrorCode.unknown) { try await client.verifyBeforeUpdateEmail("a@b.test") }
         await #expect(throws: AuthErrorCode.unknown) { try await client.deleteUser(expecting: "uid-a") }
     }

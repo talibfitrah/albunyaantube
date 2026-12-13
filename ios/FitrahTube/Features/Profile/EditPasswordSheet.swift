@@ -81,7 +81,7 @@ nonisolated enum EditPasswordError: Sendable, Equatable {
             return
         }
         do {
-            try await auth.updatePassword(state.newPassword)
+            try await auth.updatePassword(state.newPassword, expecting: user.uid)
             state.saving = false
             didUpdate = true
         } catch {

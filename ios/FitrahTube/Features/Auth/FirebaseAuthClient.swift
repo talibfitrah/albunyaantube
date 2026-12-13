@@ -211,8 +211,13 @@ nonisolated final class FirebaseAuthClient: AuthClient {
         }
     }
 
-    func updatePassword(_ new: String) async throws(AuthErrorCode) {
-        try await mapped { try await Self.requireUser().updatePassword(to: new) }
+    /// Compared and written with no suspension between, as `deleteUser(expecting:)` does.
+    func updatePassword(_ new: String, expecting uid: String) async throws(AuthErrorCode) {
+        try await mapped {
+            let user = try Self.requireUser()
+            guard user.uid == uid else { throw AuthErrorCode.unknown }
+            try await user.updatePassword(to: new)
+        }
     }
 
     func verifyBeforeUpdateEmail(_ new: String) async throws(AuthErrorCode) {
