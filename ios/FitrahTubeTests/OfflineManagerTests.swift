@@ -456,6 +456,7 @@ struct OfflineManagerTests {
         await rig.manager.handle(.finished(id: id))
         #expect(rig.engine.starts.map(\.url.absoluteString) == ["https://r1/a140", "https://r1/v134"])
         #expect(rig.resolver.calls.count == 1)
+        #expect(rig.persisted(id: id)?.totalBytes == 4_010, "the audio half as it landed plus the video file")
         #expect(FileManager.default.fileExists(atPath: rig.directory.appending(path: "\(id).m4a").path(percentEncoded: false)))
         #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
 
@@ -498,8 +499,9 @@ struct OfflineManagerTests {
         #expect(try await asset.load(.isPlayable))
     }
 
-    /// The halves as the walks really land them: fragmented MP4 (empty moov, moof per keyframe), the video an
-    /// H.264-only file still named `.tmp`, the audio one AAC track (itag 140's shape).
+    /// The halves as the walks really land them: fragmented MP4 (empty moov, moof per keyframe) whose headers also declare
+    /// the full duration, so AVFoundation reads each half at twice its length (YouTube's shape; `FragmentedMP4Durations`).
+    /// The video is an H.264-only file still named `.tmp`, the audio one AAC track (itag 140's shape).
     @Test func fragmentedHalvesJoinIntoOneVideoAndOneAudioTrack() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
         let id = await save(rig, audioOnly: false)
@@ -510,12 +512,14 @@ struct OfflineManagerTests {
         #expect(try #require(rig.persisted(id: id)).status == OfflineStatus.completed.rawValue)
         let asset = AVURLAsset(url: rig.directory.appending(path: "\(id).mp4"))
         #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
-        #expect(try await asset.loadTracks(withMediaType: .audio).count == 1)
-        // As long as the video half (2.1 s as AVFoundation reads it); the audio half is shorter.
-        let half = AVURLAsset(url: try #require(Bundle(for: RecordingResolver.self).url(forResource: "fragmented-video",
-                                                                                         withExtension: "mp4")))
-        let (seconds, expected) = (try await asset.load(.duration).seconds, try await half.load(.duration).seconds)
-        #expect(expected > 2 && abs(seconds - expected) < 0.01, "joined \(seconds) s, video half \(expected) s")
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        #expect(audio.count == 1)
+        // The video half's real 2.1 s, not the 4.2 s its header declares. The audio half reads 1.964 s once zeroed (3.928 s
+        // as declared); the joined track is that less one AAC priming (2112 samples at 8 kHz), never the declared length.
+        let seconds = try await asset.load(.duration).seconds
+        #expect(abs(seconds - 2.1) < 0.01, "joined \(seconds) s")
+        let heard = try await #require(audio.first).load(.timeRange).duration.seconds
+        #expect(abs(heard - (1.964 - 2112.0 / 8000)) < 0.01, "audio \(heard) s")
     }
 
     /// A join that cannot write its mp4 (a full phone; here a read-only directory) fails the row but keeps both halves
@@ -627,6 +631,27 @@ struct OfflineManagerTests {
         #expect(relaunched.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
         let names = try FileManager.default.contentsOfDirectory(atPath: relaunched.directory.path(percentEncoded: false))
         #expect(names.filter { $0.hasPrefix(id) } == ["\(id).mp4"])
+    }
+
+    /// The same relaunch on a plane, or on cellular with Wi-Fi only: the join needs no network, so neither the per-video
+    /// gate's GET (unreachable) nor the cellular gate parks a row whose bytes are all on disk.
+    @Test func aRelaunchWithBothHalvesWholeJoinsOfflineAndOnCellular() async throws {
+        let fixture = try #require(Bundle.main.url(forResource: "player-fixture", withExtension: "mp4"))
+        let joinFixture: @Sendable (URL, URL, URL) async throws -> Void = { _, _, output in
+            try FileManager.default.copyItem(at: fixture, to: output)
+        }
+        let first = makeRig(.hls, join: joinFixture); defer { first.cleanUp() }
+        let id = await save(first, audioOnly: false)
+        try Data(count: 500).write(to: first.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: first.directory.appending(path: "\(id).tmp"))
+
+        let relaunched = makeRig(.hls, relaunching: first, join: joinFixture)
+        relaunched.flags.gate = .unreachable
+        relaunched.flags.wifiOnly = true
+        relaunched.flags.cellular = true
+        await relaunched.manager.reattach()
+        #expect(relaunched.persisted(id: id)?.status == OfflineStatus.completed.rawValue)
+        #expect(try await AVURLAsset(url: relaunched.directory.appending(path: "\(id).mp4")).load(.isPlayable))
     }
 
     /// Out of background time (or suspended), the export stops: the row waits, running with both halves and no error,

@@ -162,7 +162,7 @@ actor OfflineManager: OfflineSaving {
     /// A video save's second walk (its video file), kept from the resolve that started the first (its audio): the
     /// rate limiter spaces a video's resolves 30 s apart, so the walk after the audio must not resolve again. Lost with
     /// a relaunch or a failure, and then it does (`restart`).
-    private var nextPart: [String: (url: URL, userAgent: String)] = [:]
+    private var nextPart: [String: (url: URL, userAgent: String, length: Int64)] = [:]
     /// Video saves joining now, and whether each join is still wanted (`forget` says no: a cancel, delete or failure).
     /// One join per row at a time: a `.finished` arriving during one is the same halves again (a pause and resume, a
     /// relaunch's race) and is dropped, so the output name `<id>.join.mp4` is only ever this join's.
@@ -864,7 +864,8 @@ actor OfflineManager: OfflineSaving {
         // A paused or relaunch-queued row walks the video when it is next begun: no token, so `begin` resolves.
         guard row.status == .running else { return }
         if let next = nextPart.removeValue(forKey: row.id), let attempt, stillCurrent(row.id, attempt) {
-            await startWalk(row.id, url: next.url, userAgent: next.userAgent, attempt: attempt, totalBytes: nil)
+            await startWalk(row.id, url: next.url, userAgent: next.userAgent, attempt: attempt,
+                            totalBytes: ProgressiveEngine.fileSize(part) + next.length)
         } else {
             await restart(row.id)
         }
@@ -928,7 +929,14 @@ actor OfflineManager: OfflineSaving {
             release(row.id, attempt)
             return
         }
-        guard await gateAllows() else {
+        // A video save whose halves are both whole (a failed join's Retry, a kill mid-join) joins from disk, so neither
+        // gate below stands in its way: the join uses no network (offline, the per-video GET would park it "Waiting"),
+        // and its link may be hours dead, where a 403 would re-walk the whole file. The kill switch above still does:
+        // it darks saving altogether, and it reads the last-known config with no network. Revocation stays the sweep's.
+        let parked = ProgressiveEngine.fileSize(audioPart(row.id))
+        let joinsFromDisk = !row.audioOnly && row.resumeData != nil && parked > 0
+            && row.totalBytes == parked + ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp"))
+        guard await (joinsFromDisk ? true : gateAllows()) else {
             // Stays queued/paused. A queued row is re-picked by the schedule() a gateDidChange
             // runs; a paused row waits for the user's Resume (schedule() picks only queued rows).
             release(row.id, attempt)
@@ -959,7 +967,7 @@ actor OfflineManager: OfflineSaving {
         // from a real revocation needs whole-library evidence, and only the sweep has it — so the
         // BELTED sweep owns every deletion, at its next launch/foreground run. `retry` keeps its
         // own single user-initiated delete: with `begin` unable to delete, nothing cascades.
-        switch await gate(row.videoId, row.channelId) {
+        switch await (joinsFromDisk ? .allowed : gate(row.videoId, row.channelId)) {
         case .allowed: break
 
         // A PER-VIDEO verdict is not a wall: this row is refused, younger ones are not. Parking it
@@ -1015,11 +1023,7 @@ actor OfflineManager: OfflineSaving {
         if let resumeData = row.resumeData {
             await transition(row.id, row.status == .paused ? .resume : .start)
             try? Self.prepareDirectory(directory)
-            // A video save whose video half is already whole (a failed join's Retry, a kill mid-join) joins from disk:
-            // its link may be hours dead, and a 403 would re-walk the whole file.
-            let parked = ProgressiveEngine.fileSize(audioPart(row.id))
-            if !row.audioOnly, parked > 0, let total = row.totalBytes,
-               ProgressiveEngine.fileSize(directory.appending(path: "\(row.id).tmp")) == total - parked {
+            if joinsFromDisk {
                 guard stillCurrent(row.id, attempt) else { return }
                 await handle(.finished(id: row.id))
                 return
@@ -1204,7 +1208,7 @@ actor OfflineManager: OfflineSaving {
                 totalBytes = ProgressiveEngine.fileSize(audioPart(row.id)) + Int64(video.contentLength)
             } else {
                 totalBytes = Int64(video.contentLength + (resolved.audioOnly?.contentLength ?? 0))
-                nextPart[row.id] = (video.url, resolved.userAgent)
+                nextPart[row.id] = (video.url, resolved.userAgent, Int64(video.contentLength))
             }
         }
         if row.status != .running { await transition(row.id, row.status == .paused ? .resume : .start) }
