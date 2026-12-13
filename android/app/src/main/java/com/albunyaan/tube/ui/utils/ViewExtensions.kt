@@ -149,37 +149,53 @@ private fun View.contains(view: View?): Boolean = generateSequence<Any>(view) { 
  * item id ([idAt]: null for a row with no item, e.g. the footer), so a list that changed meanwhile still finds it.
  */
 class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
-    private var left: String? = null
-    private var pending: String? = null
+    /** The picked item and its row: the row tells apart repeats of one item (a playlist may hold a video twice). */
+    private var left: Pair<String, Int>? = null
+    private var pending: Pair<String, Int>? = null
 
     /** From onStop. */
     fun remember(list: RecyclerView?) {
-        left = list?.focusedChild?.let { idAt(list.getChildAdapterPosition(it)) }
+        left = list?.focusedChild?.let { list.getChildAdapterPosition(it) }?.let { row -> idAt(row)?.let { it to row } }
     }
 
     /** From onSaveInstanceState: Android may kill the app in the background, and the fragment comes back new. */
-    fun save(state: Bundle) = state.putString(KEY, left)
+    fun save(state: Bundle) {
+        state.putString(KEY, left?.first)
+        state.putInt(KEY_ROW, left?.second ?: 0)
+    }
 
     /** From onViewCreated. Only a rebuilt view restores; after Home and back the view kept its own focus. */
     fun viewCreated(savedState: Bundle?) {
-        pending = left ?: savedState?.getString(KEY)
+        pending = left ?: savedState?.getString(KEY)?.let { it to savedState.getInt(KEY_ROW) }
         left = null
     }
 
+    /** The user scrolling the list ends the wait: focus is theirs by then. */
+    private val dropOnScroll = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState != RecyclerView.SCROLL_STATE_IDLE) pending = null
+        }
+    }
+
     /**
-     * Once [list] holds its rows again. After process death they load later: until then (hidden or no item rows) it
-     * waits for the list's next layout. An item no longer in the list focuses nothing.
+     * Once [list] holds its rows again. After process death they load later, page by page: until the item is there it
+     * waits for the list's next layout, unless the user scrolls first. An item no longer in the list focuses nothing.
      */
     fun restore(list: RecyclerView) {
-        val id = pending ?: return
-        // Posted: inside a layout callback the list still reads as layout-requested, so doOnLayout below would wait again.
-        if (!list.isVisible || idAt(0) == null) return list.doOnNextLayout { list.post { restore(list) } }
-        pending = null
+        val target = pending ?: return
+        list.removeOnScrollListener(dropOnScroll)
+        list.addOnScrollListener(dropOnScroll)
         fun focusRow(position: Int) = list.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() != null
         list.doOnLayout {
-            if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout
+            if (pending !== target) return@doOnLayout
+            if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout run { pending = null }
+            val (id, row) = target
             // ponytail: linear scan of the loaded rows; fine for paged lists of hundreds.
-            val position = (0 until (list.adapter?.itemCount ?: 0)).firstOrNull { idAt(it) == id } ?: return@doOnLayout
+            val position = row.takeIf { idAt(it) == id }
+                ?: (0 until (list.adapter?.itemCount ?: 0)).firstOrNull { idAt(it) == id }
+            // Hidden, or not loaded yet. Posted: inside a layout callback the list still reads as layout-requested.
+            if (!list.isVisible || position == null) return@doOnLayout list.doOnNextLayout { list.post { restore(list) } }
+            pending = null
             if (!focusRow(position)) {
                 list.scrollToPosition(position)
                 list.doOnNextLayout { if (!list.isInTouchMode) focusRow(position) }
@@ -189,5 +205,6 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
 
     private companion object {
         const val KEY = "dpad_return_item"
+        const val KEY_ROW = "dpad_return_row"
     }
 }

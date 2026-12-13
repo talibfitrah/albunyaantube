@@ -195,4 +195,69 @@ class DpadFocusTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(2, rebuilt.focusedRow())
     }
+
+    @Test
+    fun aRepeatedItemFocusesTheOccurrenceThatWasPicked() {
+        // A playlist may hold the same video twice.
+        val after = pickThenBack(before = listOf("a", "b", "a", "c"), picked = 2, after = listOf("a", "b", "a", "c"))
+        assertEquals(2, after.focusedRow())
+    }
+
+    /** After process death: the picked row "d" (3) is saved, and a new list loads page one ("a", "b") first. */
+    private fun rebornOnPageOne(): Pair<DpadReturnFocus, androidx.recyclerview.widget.RecyclerView> {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        current = (0 until 40).map { "v$it" }.toMutableList().also { it[3] = "d" }
+        val first = growingList(activity)
+        activity.setContentView(first)
+        shadowOf(Looper.getMainLooper()).idle()
+        first.findViewHolderForAdapterPosition(3)!!.itemView.requestFocus()
+        returnFocus.remember(first)
+        val saved = android.os.Bundle().also(returnFocus::save)
+
+        val reborn = DpadReturnFocus { current.getOrNull(it) }
+        current = (0 until 3).map { "v$it" } // page one, without "d"
+        val rebuilt = growingList(activity)
+        reborn.viewCreated(saved)
+        activity.setContentView(rebuilt)
+        reborn.restore(rebuilt)
+        shadowOf(Looper.getMainLooper()).idle()
+        return reborn to rebuilt
+    }
+
+    private fun pageTwo(list: androidx.recyclerview.widget.RecyclerView) {
+        current = (0 until 40).map { "v$it" }.toMutableList().also { it[3] = "d" }
+        list.adapter!!.notifyDataSetChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun processDeathFindsThePickedRowOnALaterPage() {
+        val (_, rebuilt) = rebornOnPageOne()
+        assertEquals(null, rebuilt.focusedRow())
+        pageTwo(rebuilt)
+        assertEquals(3, rebuilt.focusedRow())
+    }
+
+    @Test
+    fun aListTheUserScrollsMeanwhileKeepsItsOwnFocus() {
+        val (_, rebuilt) = rebornOnPageOne()
+        current = (0 until 40).map { "v$it" } // a long page, still without "d"
+        rebuilt.adapter!!.notifyDataSetChanged()
+        shadowOf(Looper.getMainLooper()).idle()
+        rebuilt.smoothScrollBy(0, 200) // the user moves on
+        pageTwo(rebuilt)
+        assertEquals(null, rebuilt.focusedRow())
+    }
+
+    /** A list whose rows follow `current`. */
+    private fun growingList(activity: Activity) = androidx.recyclerview.widget.RecyclerView(activity).apply {
+        layoutManager = androidx.recyclerview.widget.LinearLayoutManager(activity)
+        adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun getItemCount() = current.size
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) =
+                object : androidx.recyclerview.widget.RecyclerView.ViewHolder(Button(parent.context)) {}
+            override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) = Unit
+        }
+    }
 }
