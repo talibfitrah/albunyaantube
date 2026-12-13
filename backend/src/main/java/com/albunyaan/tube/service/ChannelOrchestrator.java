@@ -66,11 +66,13 @@ public class ChannelOrchestrator {
     /**
      * Playability reasons that name a removal, as YoutubeStreamExtractor.checkPlayabilityStatus words an
      * unclassified non-OK status: Got error STATUS: "reason". These archive directly. A live stream whose recording
-     * YouTube did not keep (or its owner removed) never plays again: a 24-hour stream's past broadcast, for one.
+     * YouTube did not keep never plays again: a 24-hour stream's past broadcast, for one.
      */
     private static final Pattern VIDEO_REMOVED = Pattern.compile("Got error [A-Z_]+: \"(?:This video is private"
-            + "|Private video|This live stream recording is not available\\."
-            + "|This video has been removed\\b.*|This video is no longer available\\b.*)\"");
+            + "|Private video"
+            + "|This video has been removed\\b.*|This video is no longer available\\b.*)\""
+            // Seen only under UNPLAYABLE; another status could mean a passing state, so it stays ERROR there.
+            + "|Got error UNPLAYABLE: \"This live stream recording is not available\\.\"");
 
     /**
      * YouTube's short age gate (LOGIN_REQUIRED "Sign in to confirm your age" without "inappropriate for some users"),
@@ -102,8 +104,8 @@ public class ChannelOrchestrator {
     }
 
     /**
-     * Archive a video directly only when it is removed, private or terminated, or behind a gate the app cannot pass
-     * (age, including the short "Sign in to confirm your age" gate NewPipe leaves untyped; payment/members; Music
+     * Archive a video directly only when it is removed, private or terminated, a live recording YouTube did not
+     * keep, or behind a gate the app cannot pass (age, including the short "Sign in to confirm your age" gate NewPipe leaves untyped; payment/members; Music
      * Premium). A geo-block (the server's region only), HTTP 404 (NewPipe cannot say which request got it:
      * visitor_id, player or next), /oops and every other playability status are ERROR. So is a generic reason
      * ("Video unavailable", "This video is unavailable", "This video isn't available anymore"): YouTube can keep the

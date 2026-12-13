@@ -716,6 +716,7 @@ class ChannelOrchestratorTest {
                     {"LIVE_STREAM_OFFLINE", "This live event will begin in a few moments."},
                     {"LOGIN_REQUIRED", "Please sign in to continue."},
                     {"ERROR", "Something went wrong"},
+                    {"LIVE_STREAM_OFFLINE", "This live stream recording is not available."},
             };
             for (String[] c : cases) {
                 assertError(playability(c[0], c[1]), VIDEO, c[1]);
