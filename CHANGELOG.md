@@ -5,6 +5,12 @@ stable release.
 
 ## [Unreleased]
 
+- Google sign-up password (Android, iOS): a new Google account could not set its password when the sign-up form took more than about 5 minutes (every password got "try a different one"; Firebase allows a password change only shortly after sign-in). The app now re-confirms the same Google account and sets the password; it never switches accounts. The message now says "Please try again".
+- TV remote (Android): Down/Up step between Shorts and Left/Right reach the Short's buttons and the side menu; Back after the app was closed in the background still returns to the video you picked (same video even if the list changed); the first Up over a "not available" or reconnecting player reaches Fullscreen.
+- Shorts Save (iOS): the Shorts screen has a Save button, with the same rules as the regular player.
+
+- Android 1.0.12 and iOS 1.0.12 (build 15) ship the changes above from Google sign-up password down to Shorts Save; iOS 1.0.12 also carries the iOS changes listed for it below.
+
 - TV remote (Android): channel, playlist and player screens work with a D-pad. Opening one puts focus on Subscribe, Play all or the video instead of the side menu; moving down into the list or Up next slides the header away and moving back up brings it back; auto-hiding player controls no longer drop focus onto the side menu; picking an Up next video shows it.
 - TV remote (Android) player: Up from the play controls goes straight to Fullscreen (and Down comes back), the focused top-bar button gets a visible highlight, the controls stay up while you move through them, and Back leaves fullscreen before closing the player.
 - Shorts (Android): leaving Shorts no longer keeps the app locked to portrait; on a TV, which can't turn, Shorts no longer shrink the whole app into a narrow column.

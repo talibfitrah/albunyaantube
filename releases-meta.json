@@ -1,4 +1,9 @@
 {
+  "1.0.12": {
+    "en": "Signing up with Google: setting your password works again, however long the form takes. TV remote: Shorts and lists.",
+    "ar": "التسجيل عبر Google: تعيين كلمة المرور يعمل مجددًا مهما طال ملء النموذج. جهاز التحكم: المقاطع القصيرة والقوائم.",
+    "nl": "Aanmelden met Google: wachtwoord instellen werkt weer, hoe lang het formulier ook duurt. Tv-afstandsbediening: Shorts."
+  },
   "1.0.11": {
     "en": "Shorts open in the Shorts player wherever you tap them, saved ones too. Channel tabs load to the first video.",
     "ar": "المقاطع القصيرة تُفتح في مشغّلها أينما نقرت عليها، والمحفوظة أيضًا. تبويبات القناة تُحمَّل حتى أول مقطع.",
