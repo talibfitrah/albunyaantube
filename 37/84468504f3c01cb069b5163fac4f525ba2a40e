@@ -1,0 +1,53 @@
+android/app/src/test/java/com/albunyaan/tube/ui/detail/ChannelDetailViewModelTest.kt
+  s_38b4d722a47913::t_b9cdc5bc496f47 32,479,484-507,1401-1402,1407
+  s_38b4d722a47913::t_8340d23cb8e632 454-478,480-483,508-548,1372,1375
+  s_38b4d722a47913::t_4cc22c6acce16a 549-579,1403,1408-1414
+android/app/src/main/java/com/albunyaan/tube/ui/detail/tabs/ChannelShortsTabFragment.kt
+  s_38b4d722a47913::t_f1ed1c726dbf53 313,316-318,333,335
+  s_38b4d722a47913::t_e5ea6469368229 197,213
+ios/FitrahTubeTests/BrowseFallbackTests.swift
+  s_38b4d722a47913::t_9fca05d9b6d394 52-53
+ios/FitrahTube/Features/Detail/ChannelTabsView.swift
+  s_38b4d722a47913::t_f1b21213c86101 142,151-152,168
+  s_38b4d722a47913::t_1f2996ebe2c7fc 167,169
+  s_38b4d722a47913::t_e2226fae289a21 319-322
+ios/Packages/InnerTubeKit/Tests/InnerTubeKitTests/BrowseClientTests.swift
+  s_38b4d722a47913::t_e2226fae289a21 362
+ios/FitrahTubeTests/ChannelTabPaginationTests.swift
+  s_38b4d722a47913::t_39674534aee7ee 16-18,20-21,23-25
+  s_38b4d722a47913::t_1f2996ebe2c7fc 22,28-33
+android/app/src/main/java/com/albunyaan/tube/ui/detail/tabs/BaseChannelListTabFragment.kt
+  s_38b4d722a47913::t_f1ed1c726dbf53 127,130-132,147,149
+  s_38b4d722a47913::t_e5ea6469368229 199,213
+android/app/src/main/java/com/albunyaan/tube/ui/detail/ChannelDetailViewModel.kt
+  s_38b4d722a47913::t_397dfbee5563d2 189-190,298,315-316,318,1157-1158
+  s_38b4d722a47913::t_e5ea6469368229 1125
+  s_38b4d722a47913::t_46454636187f90 347
+  s_38b4d722a47913::t_f028a554b288b5 27-28,188,261-262,299,311-312,581,711,821,931,1154-1156
+  s_38b4d722a47913::t_c699a95df19250 169-171,223-232,335-342,440-443,447,455
+ios/FitrahTube/Features/Detail/BrowseSource.swift
+  s_38b4d722a47913::t_9fca05d9b6d394 92-94
+ios/FitrahTube/Features/Detail/ChannelTabPagination.swift
+  s_38b4d722a47913::t_f1b21213c86101 57-59,79
+  s_38b4d722a47913::t_1f2996ebe2c7fc 69-71
+ios/Packages/InnerTubeKit/Sources/InnerTubeKit/BrowseClient.swift
+  s_38b4d722a47913::t_e2226fae289a21 98-99,101-102,108,396-400
+CHANGELOG.md
+  s_38b4d722a47913::t_27747b9cef0cfc 13-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3784468504f3c01cb069b5163fac4f525ba2a40e",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
