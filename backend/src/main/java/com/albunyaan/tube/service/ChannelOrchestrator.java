@@ -105,8 +105,8 @@ public class ChannelOrchestrator {
 
     /**
      * Archive a video directly only when it is removed, private or terminated, a live recording YouTube did not
-     * keep, or behind a gate the app cannot pass (age, including the short "Sign in to confirm your age" gate NewPipe leaves untyped; payment/members; Music
-     * Premium). A geo-block (the server's region only), HTTP 404 (NewPipe cannot say which request got it:
+     * keep, or behind a gate the app cannot pass (age, including the short "Sign in to confirm your age" gate NewPipe
+     * leaves untyped; payment/members; Music Premium). A geo-block (the server's region only), HTTP 404 (NewPipe cannot say which request got it:
      * visitor_id, player or next), /oops and every other playability status are ERROR. So is a generic reason
      * ("Video unavailable", "This video is unavailable", "This video isn't available anymore"): YouTube can keep the
      * real cause (e.g. a geo-block) in errorScreen.playerErrorMessageRenderer.subreason, which NewPipe's message
