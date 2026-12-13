@@ -164,7 +164,8 @@ actor OfflineManager: OfflineSaving {
     /// whose cache usually already holds the player's). Nil = keep none; the default, so a test
     /// rig never reaches the network.
     private let thumbnail: @Sendable (URL) async -> Data?
-    /// Asks once, online (a save is), whether the video is a Short, so its saved copy opens in the Shorts screen offline.
+    /// Asks, online (a save is; a launch usually is), whether the video is a Short, so its saved copy opens in the Shorts
+    /// screen offline. Production's detector answers a known id from its cache, so only an unknown one reaches YouTube.
     private let askIsShort: @Sendable (String) async -> Void
 
     /// Test hook: which ids currently wait on a retry timer.
@@ -420,6 +421,9 @@ actor OfflineManager: OfflineSaving {
         reattachCount += 1
         let live = await engine.liveIds()
         let rows = await readAll()
+        // A copy saved before `save` asked (35b6b8ee) has no Shorts answer and would open offline in the regular player:
+        // the launch asks about each saved video, off the launch's path. The detector answers a known one from its cache.
+        Task { [askIsShort] in for videoId in rows.map(\.videoId) { await askIsShort(videoId) } }
         // A row in `active` belongs to a live attempt of THIS session — two launch callers run
         // this (the AppDelegate background-events hook and RootView's `.task`), and re-queueing a
         // row whose resolve is still in flight would feed the engine start's `.progress` events to

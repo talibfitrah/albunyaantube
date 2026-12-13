@@ -578,7 +578,7 @@ import UIKit
     /// WAITING and fail (a 403, say) before any tick reads `.playing`. Wanting to play is that Play,
     /// so it ends the interruption too, and recovery's replacement resumes instead of waiting for a tap.
     @Test(.timeLimit(.minutes(1))) func aPlayThatFailsBeforeEverPlayingStillLetsRecoveryResume() async throws {
-        let server = try StallingServer(body: Data(), withheldFrom: 0)   // accepts, never answers
+        let server = try PlayerHostTests.waitingServer()
         await server.start()
         defer { server.stop() }
         let (model, player, coordinator) = try await attachedWhilePlaying { _ in }

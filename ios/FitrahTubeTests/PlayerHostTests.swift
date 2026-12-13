@@ -363,16 +363,16 @@ struct PlayerHostTests {
 
     /// Fix round 2 (review I1): the periodic time observer runs on the ITEM's timeline, which stops
     /// while AVPlayer waits for data, so it stamped nothing during a stall although the player never
-    /// stopped wanting to play. Here rung 2's replacement waits on a localhost server that accepts
-    /// and never answers; after 4 s of that, its failure must still resume the next attempt.
+    /// stopped wanting to play. Here rung 2's replacement waits on a localhost server that never
+    /// sends a sample (`waitingServer`); after 4 s of that, its failure must still resume the next attempt.
     @Test(.timeLimit(.minutes(1))) func aFailureAfterFourSecondsOfWaitingStillResumesTheNextAttempt() async throws {
-        let server = try StallingServer(body: Data(), withheldFrom: 0)   // accepts, never answers
+        let server = try Self.waitingServer()
         await server.start()
         defer { server.stop() }
         let (model, player, coordinator) = try await Self.playingHarness()
         defer { coordinator.stopObserving(); player.pause() }
 
-        try Self.swap(player, to: server.url, coordinator, model)   // playing -> the builder plays it
+        try await Self.swapToStall(player, server, coordinator, model)
         let floor = coordinator.errorLogFloor
         try await Task.sleep(for: .seconds(4))
         #expect(player.timeControlStatus == .waitingToPlayAtSpecifiedRate, "not a real wait")
@@ -394,16 +394,13 @@ struct PlayerHostTests {
     /// `else { pause() }`) fails here and nowhere else. The 6 s watchdog is not waited out; the swap
     /// is made from the state it fires in (waiting, no resume flag).
     @Test(.timeLimit(.minutes(1))) func aStallReplacementOnAWaitingPlayerPlays() async throws {
-        let server = try StallingServer(body: Data(), withheldFrom: 0)   // accepts, never answers
+        let server = try Self.waitingServer()
         await server.start()
         defer { server.stop() }
         let (model, player, coordinator) = try await Self.playingHarness()
         defer { coordinator.stopObserving(); player.pause() }
 
-        try Self.swap(player, to: server.url, coordinator, model)
-        for _ in 0..<300 where player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await Self.swapToStall(player, server, coordinator, model)
         try #require(player.timeControlStatus == .waitingToPlayAtSpecifiedRate, "not a real wait")
 
         try Self.swap(player, to: Self.fixtureURL(), coordinator, model)   // no pause: the stall's replacement
@@ -711,6 +708,19 @@ struct PlayerHostTests {
         return (model, player, coordinator)
     }
 
+    /// The playing clip's `swap` to `waitingServer`, played as a tap plays it (`waitingServer` says why not the builder's
+    /// own play), then back once the player waits, on a 10 s deadline.
+    static func swapToStall(_ player: AVPlayer, _ server: StallingServer, _ coordinator: PlayerHostView.Coordinator,
+                            _ model: PlayerViewModel) async throws {
+        player.pause()
+        try swap(player, to: server.url, coordinator, model)
+        player.play()
+        let deadline = ContinuousClock.now + .seconds(10)
+        while player.timeControlStatus != .waitingToPlayAtSpecifiedRate, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     /// One same-player item swap the way the host makes it: the builder, then `observe`.
     static func swap(_ player: AVPlayer, to url: URL, _ coordinator: PlayerHostView.Coordinator,
                              _ model: PlayerViewModel) throws {
@@ -725,9 +735,21 @@ struct PlayerHostTests {
         NotificationCenter.default.post(name: .AVPlayerItemFailedToPlayToEndTime, object: player.currentItem)
     }
 
-    /// The bundled clip with its `moov` moved ahead of the `mdat`, chunk offsets left as they were:
-    /// no sample byte is ever served, so only the metadata has to be right. AVPlayer reads a file this
-    /// small in one sequential request, so with the `moov` last it never got past the withheld bytes.
+    /// A server AVPlayer really WAITS on, on both runtimes the app supports (iOS 18, 26): the clip's metadata, then never a
+    /// sample byte, under an item whose `play()` comes after it (a fresh player, a tap, `swapToStall`). Measured 2026-12-13
+    /// on the iOS 18.6 simulator, where iOS 26.3 waits in every case: a server that never answers makes AVPlayer drop its
+    /// rate to 0 by itself (no reason, no item error), and an item swapped into an already PLAYING player (which keeps its
+    /// rate across `replaceCurrentItem`) reads `.paused` within about a second on this server too, never waiting.
+    static func waitingServer() throws -> StallingServer {
+        let clip = try moovFirstFixture()
+        return try StallingServer(body: clip.body, withheldFrom: clip.mediaStart)
+    }
+
+    /// The bundled clip with its `moov` moved ahead of the `mdat` and its chunk offsets moved with it
+    /// (faststart): no sample byte is ever served, so only the metadata has to be right. AVPlayer reads a
+    /// file this small in one sequential request, so with the `moov` last it never got past the withheld
+    /// bytes. Offsets left as they were pointed into the served `moov`, which AVPlayer read as the clip's
+    /// first 0.8 s (measured 2026-12-13 on the iOS 18.6 simulator).
     private static func moovFirstFixture() throws -> (body: Data, mediaStart: Int) {
         let file = try Data(contentsOf: try fixtureURL())
         func int(_ range: Range<Int>) -> Int { file[range].reduce(0) { $0 << 8 | Int($1) } }
@@ -740,7 +762,13 @@ struct PlayerHostTests {
             offset += size
         }
         let ftyp = try #require(boxes["ftyp"]), moov = try #require(boxes["moov"]), mdat = try #require(boxes["mdat"])
-        return (Data(file[ftyp]) + file[moov] + file[mdat], ftyp.count + moov.count)
+        var head = Data(file[moov])   // the clip's one track has one `stco`: version and flags, count, offsets
+        let count = try #require(head.range(of: Data("stco".utf8))).upperBound + 4
+        for slot in stride(from: count + 4, to: count + 4 + 4 * head[count..<count + 4].reduce(0) { $0 << 8 | Int($1) }, by: 4) {
+            let shifted = UInt32(head[slot..<slot + 4].reduce(0) { $0 << 8 | Int($1) } + moov.count)
+            head.replaceSubrange(slot..<slot + 4, with: withUnsafeBytes(of: shifted.bigEndian) { Data($0) })
+        }
+        return (Data(file[ftyp]) + head + file[mdat], ftyp.count + moov.count)
     }
 
     // MARK: - Task 3: audio-only URL selection and the same-player swap
@@ -987,15 +1015,12 @@ struct PlayerHostTests {
     /// A stall's replacement starts nothing by itself: it follows the live player (`shouldResume`),
     /// and the open's pause is what that reads. Pinned so it stays that way.
     @Test(.timeLimit(.minutes(1))) func aStallReplacementLandingAfterANewerOpenStaysPaused() async throws {
-        let server = try StallingServer(body: Data(), withheldFrom: 0)   // accepts, never answers
+        let server = try Self.waitingServer()
         await server.start()
         defer { server.stop() }
         let (model, player, coordinator) = try await Self.playingHarness()
         defer { coordinator.stopObserving(); player.pause() }
-        try Self.swap(player, to: server.url, coordinator, model)
-        for _ in 0..<300 where player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await Self.swapToStall(player, server, coordinator, model)
         try #require(player.timeControlStatus == .waitingToPlayAtSpecifiedRate, "not a real wait")
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)

@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import InnerTubeKit
 import SwiftData
+import Synchronization
 import Testing
 @testable import FitrahTube
 
@@ -248,9 +249,6 @@ struct OfflineManagerTests {
         #expect(OfflineMetadata(args: args, userId: "").channelId == Self.channelId)
     }
 
-    /// iOS pipeline stage 5 F1: the offline player's favourite needs the duration and channel name
-    /// the streaming player had (the backend refuses a blank channel), so the save carries both
-    /// from the player's args onto the row.
     /// Owner 2026-12-13: a save (online by definition) asks once whether the video is a Short, so the saved copy opens
     /// in the Shorts screen offline, as on Android.
     @Test(.timeLimit(.minutes(1))) func aSaveAsksWhetherTheVideoIsAShort() async throws {
@@ -261,6 +259,26 @@ struct OfflineManagerTests {
         #expect(await iterator.next() == Self.lectureVideoId)
     }
 
+    /// A copy saved before saves asked has no answer, so it opened offline in the regular player even when a Short. The
+    /// launch asks about every saved video, and never waits for the answers (an ask here never returns until released).
+    @Test func theLaunchAsksWhetherEverySavedVideoIsAShortWithoutWaiting() async throws {
+        let asked = Mutex<[String]>([])
+        let released = Mutex(false)
+        let rig = makeRig(.hls, askIsShort: { id in
+            asked.withLock { $0.append(id) }
+            await FakeOfflineEngine.hold(while: { !released.withLock { $0 } }, what: "the Shorts ask")
+        }); defer { rig.cleanUp() }
+        try rig.store.insert(makeOfflineItem("vidSavedOld", status: .completed, completedAt: Date()))
+        try rig.store.insert(makeOfflineItem("vidSavedTwo", status: .completed, completedAt: Date()))
+
+        await rig.manager.reattach()   // an ask it waited for would fail the hold's 10 s deadline
+        released.withLock { $0 = true }
+        await waitUntil { Set(asked.withLock { $0 }) == ["vidSavedOld", "vidSavedTwo"] }
+    }
+
+    /// iOS pipeline stage 5 F1: the offline player's favourite needs the duration and channel name
+    /// the streaming player had (the backend refuses a blank channel), so the save carries both
+    /// from the player's args onto the row.
     @Test func theSaveStampsThePlayersDurationAndChannelNameOnTheRow() async throws {
         let rig = makeRig(.hls); defer { rig.cleanUp() }
         let args = PlayerArgs(videoId: Self.lectureVideoId, title: "Lecture", channelName: "Channel",
