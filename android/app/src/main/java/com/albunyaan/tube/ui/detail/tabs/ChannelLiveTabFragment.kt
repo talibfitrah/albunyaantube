@@ -77,6 +77,8 @@ class ChannelLiveTabFragment : BaseChannelListTabFragment<ChannelLiveStream>() {
 
     override fun createAdapter(): RecyclerView.Adapter<*> = adapter
 
+    override fun itemIdAt(position: Int) = adapter.currentList.getOrNull(position)?.id
+
     override fun updateAdapterData(items: List<ChannelLiveStream>) {
         adapter.submitList(items)
     }

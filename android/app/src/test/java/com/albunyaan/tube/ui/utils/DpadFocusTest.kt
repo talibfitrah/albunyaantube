@@ -105,6 +105,7 @@ class DpadFocusTest {
         assertTrue(s.headerButton.isFocused)
     }
 
+    /** A list of [rows] rows; ids by position come from the test's `current` (a row past it is a footer). */
     private fun list(activity: Activity, rows: Int) = androidx.recyclerview.widget.RecyclerView(activity).apply {
         layoutManager = androidx.recyclerview.widget.LinearLayoutManager(activity)
         adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
@@ -115,27 +116,58 @@ class DpadFocusTest {
         }
     }
 
-    @Test
-    fun backToARebuiltListFocusesTheRowThatWasPicked() {
+    private var current = listOf("a", "b", "c", "d", "e")
+    private val returnFocus = DpadReturnFocus { current.getOrNull(it) }
+
+    /** Row [picked] of [before] opens a video; Back rebuilds the view with [after]'s rows. */
+    private fun pickThenBack(before: List<String>, picked: Int, after: List<String>, rows: Int = after.size): androidx.recyclerview.widget.RecyclerView {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val returnFocus = DpadReturnFocus()
-        val before = list(activity, rows = 5)
-        activity.setContentView(before)
+        current = before
+        val first = list(activity, rows = maxOf(before.size, picked + 1))
+        activity.setContentView(first)
         shadowOf(Looper.getMainLooper()).idle()
-        before.findViewHolderForAdapterPosition(2)!!.itemView.requestFocus()
-        returnFocus.remember(before) // onStop: a video opened from row 2
+        first.findViewHolderForAdapterPosition(picked)!!.itemView.requestFocus()
+        returnFocus.remember(first) // onStop
 
-        val after = list(activity, rows = 5) // Back: the view is rebuilt
+        current = after
+        val rebuilt = list(activity, rows)
         returnFocus.viewCreated()
-        activity.setContentView(after)
-        returnFocus.restore(after)
+        activity.setContentView(rebuilt)
+        returnFocus.restore(rebuilt)
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(after.findViewHolderForAdapterPosition(2)!!.itemView.isFocused)
+        return rebuilt
+    }
+
+    private fun androidx.recyclerview.widget.RecyclerView.focusedRow() = focusedChild?.let(::getChildAdapterPosition)
+
+    @Test
+    fun backToARebuiltListFocusesTheRowThatWasPicked() {
+        val after = pickThenBack(before = current, picked = 2, after = current)
+        assertEquals(2, after.focusedRow())
 
         after.findViewHolderForAdapterPosition(0)!!.itemView.requestFocus()
         returnFocus.restore(after) // used once: a later list update doesn't pull focus back
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(after.findViewHolderForAdapterPosition(0)!!.itemView.isFocused)
+        assertEquals(0, after.focusedRow())
+    }
+
+    @Test
+    fun aChangedListFocusesThePickedItemWhereverItMoved() {
+        val after = pickThenBack(before = listOf("a", "b", "c", "d"), picked = 2, after = listOf("new", "a", "b", "c", "d"))
+        assertEquals(3, after.focusedRow())
+    }
+
+    @Test
+    fun anItemGoneFromTheListFocusesNoOtherRow() {
+        val after = pickThenBack(before = listOf("a", "b", "c", "d"), picked = 2, after = listOf("a", "b", "d"))
+        assertEquals(null, after.focusedRow())
+    }
+
+    @Test
+    fun aPickedFooterRowRestoresNothing() {
+        // Rows a, b and the footer (Load more) at 2, which has no item.
+        val after = pickThenBack(before = listOf("a", "b"), picked = 2, after = listOf("a", "b"), rows = 3)
+        assertEquals(null, after.focusedRow())
     }
 }

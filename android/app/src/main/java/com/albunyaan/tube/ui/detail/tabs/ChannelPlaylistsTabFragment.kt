@@ -55,6 +55,8 @@ class ChannelPlaylistsTabFragment : BaseChannelListTabFragment<ChannelPlaylist>(
 
     override fun createAdapter(): RecyclerView.Adapter<*> = adapter
 
+    override fun itemIdAt(position: Int) = adapter.currentList.getOrNull(position)?.id
+
     override fun updateAdapterData(items: List<ChannelPlaylist>) {
         adapter.submitList(items)
     }

@@ -82,6 +82,8 @@ class ChannelVideosTabFragment : BaseChannelListTabFragment<ChannelVideo>() {
 
     override fun createAdapter(): RecyclerView.Adapter<*> = adapter
 
+    override fun itemIdAt(position: Int) = adapter.currentList.getOrNull(position)?.id
+
     override fun updateAdapterData(items: List<ChannelVideo>) {
         adapter.submitList(items)
     }

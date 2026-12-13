@@ -55,7 +55,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
 
     // Footer adapter for pagination (Load More button, loading spinner, error)
     private var footerAdapter: ListFooterAdapter? = null
-    private val returnFocus = DpadReturnFocus()
+    private val returnFocus = DpadReturnFocus { adapter.currentList.getOrNull(it)?.id }
 
     private val channelId: String by lazy {
         requireNotNull(requireParentFragment().arguments?.getString("channelId")) {

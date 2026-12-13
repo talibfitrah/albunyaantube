@@ -118,7 +118,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     private var appBarOffsetListener: AppBarLayout.OnOffsetChangedListener? = null
     private var currentHeader: PlaylistHeader? = null
 
-    private val returnFocus = DpadReturnFocus()
+    private val returnFocus = DpadReturnFocus { videosAdapter.currentList.getOrNull(it)?.item?.videoId }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

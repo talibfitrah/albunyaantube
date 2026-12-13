@@ -35,6 +35,8 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     protected abstract fun getState(): StateFlow<ChannelDetailViewModel.PaginatedState<T>>
     protected abstract val viewModel: ChannelDetailViewModel
     protected abstract fun createAdapter(): RecyclerView.Adapter<*>
+    /** The id of the item at [position] of the content adapter; null past it (the footer). */
+    protected abstract fun itemIdAt(position: Int): String?
 
     // Track delayed recheck retries to prevent unbounded retry loops
     private var delayedRecheckRetries = 0
@@ -45,7 +47,7 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
     // Footer adapter for pagination (Load More button, loading spinner, error)
     private var footerAdapter: ListFooterAdapter? = null
 
-    private val returnFocus = DpadReturnFocus()
+    private val returnFocus = DpadReturnFocus { itemIdAt(it) }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)

@@ -144,38 +144,37 @@ private fun View.contains(view: View?): Boolean = generateSequence<Any>(view) { 
 
 /**
  * Remote: the list row that had focus when the screen stopped (a video opened) gets focus again when the screen's view
- * is rebuilt by Back. Keep one per fragment: the fragment outlives its view on the back stack.
+ * is rebuilt by Back. Keep one per fragment: the fragment outlives its view on the back stack. Rows are remembered by
+ * item id ([idAt]: null for a row with no item, e.g. the footer), so a list that changed meanwhile still finds it.
  */
-class DpadReturnFocus {
-    private var left = RecyclerView.NO_POSITION
-    private var pending = RecyclerView.NO_POSITION
+class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
+    private var left: String? = null
+    private var pending: String? = null
 
     /** From onStop. */
     fun remember(list: RecyclerView?) {
-        left = list?.focusedChild?.let(list::getChildAdapterPosition) ?: RecyclerView.NO_POSITION
+        left = list?.focusedChild?.let { idAt(list.getChildAdapterPosition(it)) }
     }
 
     /** From onViewCreated. Only a rebuilt view restores; after Home and back the view kept its own focus. */
     fun viewCreated() {
         pending = left
-        left = RecyclerView.NO_POSITION
+        left = null
     }
 
-    /** Once [list] holds its rows again. */
+    /** Once [list] holds its rows again. An item no longer in the list focuses nothing. */
     fun restore(list: RecyclerView) {
-        val position = pending
-        pending = RecyclerView.NO_POSITION
-        if (position == RecyclerView.NO_POSITION || !list.isVisible) return
-        fun focusRow(): Boolean {
-            if (list.isInTouchMode || !list.isAttachedToWindow || position >= (list.adapter?.itemCount ?: 0)) return true
-            val row = list.findViewHolderForAdapterPosition(position)?.itemView ?: return false
-            row.requestFocus()
-            return true
-        }
+        val id = pending ?: return
+        pending = null
+        if (!list.isVisible) return
+        fun focusRow(position: Int) = list.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() != null
         list.doOnLayout {
-            if (!focusRow()) {
+            if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout
+            // ponytail: linear scan of the loaded rows; fine for paged lists of hundreds.
+            val position = (0 until (list.adapter?.itemCount ?: 0)).firstOrNull { idAt(it) == id } ?: return@doOnLayout
+            if (!focusRow(position)) {
                 list.scrollToPosition(position)
-                list.doOnNextLayout { focusRow() }
+                list.doOnNextLayout { if (!list.isInTouchMode) focusRow(position) }
             }
         }
     }
