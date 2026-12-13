@@ -743,7 +743,7 @@ class ChannelOrchestratorTest {
         }
 
         @Test
-        @DisplayName("R2 video: removed, private, terminated, age-gated and paid videos are archived")
+        @DisplayName("R2 video: removed, private, terminated, gated and lost-recording videos are archived")
         void videoGoneOrGated_archives() {
             String[][] cases = {
                     {"ERROR", "This video has been removed by the uploader"},
@@ -755,6 +755,7 @@ class ChannelOrchestratorTest {
                     {"UNPLAYABLE", "This video requires payment to watch."},
                     {"UNPLAYABLE", "Join this channel to get access to members-only content like this video."},
                     {"UNPLAYABLE", "This video is only available to Music Premium members"},
+                    {"UNPLAYABLE", "This live stream recording is not available."},
             };
             for (String[] c : cases) {
                 assertArchived(playability(c[0], c[1]), VIDEO, c[0] + " " + c[1]);

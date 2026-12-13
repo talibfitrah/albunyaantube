@@ -65,10 +65,11 @@ public class ChannelOrchestrator {
 
     /**
      * Playability reasons that name a removal, as YoutubeStreamExtractor.checkPlayabilityStatus words an
-     * unclassified non-OK status: Got error STATUS: "reason". These archive directly.
+     * unclassified non-OK status: Got error STATUS: "reason". These archive directly. A live stream whose recording
+     * YouTube did not keep (or its owner removed) never plays again: a 24-hour stream's past broadcast, for one.
      */
     private static final Pattern VIDEO_REMOVED = Pattern.compile("Got error [A-Z_]+: \"(?:This video is private"
-            + "|Private video"
+            + "|Private video|This live stream recording is not available\\."
             + "|This video has been removed\\b.*|This video is no longer available\\b.*)\"");
 
     /**
