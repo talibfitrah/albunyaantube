@@ -21,7 +21,7 @@ import UIKit
     /// `NSInvalidArgumentException` inside `GIDSignIn`.
     var isAvailable: Bool { SignInCapabilities.current().google }
 
-    func presentSignIn() async throws(OAuthSignInFailure) -> OAuthCredential {
+    func presentSignIn(hint: String?) async throws(OAuthSignInFailure) -> OAuthCredential {
         // Configure-first, and not merely "read the client id": the `GIDConfiguration` hand-off
         // lives INSIDE `FirebaseBootstrap`'s configure latch, so a path that read `googleClientID`
         // and skipped the latch would reach a `GIDSignIn` whose `configuration` is still nil.
@@ -35,7 +35,7 @@ import UIKit
             throw .failed(.googleSignInFailed)
         }
         do {
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: hint)
             guard let idToken = result.user.idToken?.tokenString else { throw OAuthSignInFailure.failed(.googleSignInFailed) }
             // `google.com` — `FirebaseAuth.GoogleAuthProvider.id`, spelled literally so this file's
             // output stays readable without importing FirebaseAuth.

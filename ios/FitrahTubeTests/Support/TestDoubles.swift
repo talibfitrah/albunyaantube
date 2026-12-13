@@ -140,8 +140,12 @@ final class SleepRecorder: Sendable {
 
     func signOutProvider() { signOutCount += 1 }
 
-    func presentSignIn() async throws(OAuthSignInFailure) -> OAuthCredential {
+    /// Every `hint` the provider was asked with, in order.
+    private(set) var hints: [String?] = []
+
+    func presentSignIn(hint: String?) async throws(OAuthSignInFailure) -> OAuthCredential {
         presentCount += 1
+        hints.append(hint)
         if let gate { await gate.block() }
         guard isAvailable else { throw error ?? .failed(.googleSignInFailed) }
         if let error { throw error }

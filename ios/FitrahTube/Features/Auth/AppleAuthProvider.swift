@@ -40,7 +40,7 @@ import UIKit
     /// `performRequests()`, so `presentationAnchor(for:)` never has to invent one.
     private var anchor: ASPresentationAnchor!
 
-    func presentSignIn() async throws(OAuthSignInFailure) -> OAuthCredential {
+    func presentSignIn(hint: String?) async throws(OAuthSignInFailure) -> OAuthCredential {
         // BEFORE the claim below, so a refused re-entrant call never runs the release path and
         // clears the first flow's latch. `SignInViewModel` refuses the second tap itself, so this
         // is the backstop, not the user-visible path.

@@ -7,7 +7,8 @@ import Foundation
 /// per-flow state (Apple's nonce and its in-flight continuation) across a suspension.
 @MainActor protocol OAuthSignInProvider: AnyObject {
     var isAvailable: Bool { get }
-    func presentSignIn() async throws(OAuthSignInFailure) -> OAuthCredential
+    /// `hint`: the email a RE-confirmation expects, so the account chooser starts on it. Apple's sheet takes none.
+    func presentSignIn(hint: String?) async throws(OAuthSignInFailure) -> OAuthCredential
     /// Forgets whatever the provider's OWN SDK persisted, on top of Firebase's sign-out.
     ///
     /// Stage 4 / I1: `GIDSignIn` keeps its `currentUser` — an access token **and a refresh token
@@ -16,6 +17,10 @@ import Foundation
     /// device wipe, whose own dialog tells the user the account is gone. `signOut()`, never
     /// `disconnect()` (ruling C6): revoking the grant is not what the user asked for.
     func signOutProvider()
+}
+
+extension OAuthSignInProvider {
+    func presentSignIn() async throws(OAuthSignInFailure) -> OAuthCredential { try await presentSignIn(hint: nil) }
 }
 
 /// Why a provider leg ended without a credential. Task 5 shipped a bare `AuthErrorCode`, which

@@ -553,6 +553,7 @@ struct ProfileBootstrapViewModelTests {
         #expect(fixture.google.presentCount == 1)
         #expect(auth.operations == [.updatePassword, .reauthenticateCredential, .updatePassword])
         #expect(auth.passwordsSet == ["hunter2hunter2"])
+        #expect(fixture.google.hints == ["student@fitrah.test"], "the chooser was not steered to the form's account")
         #expect(!auth.entryPoints.contains(.credential), "the re-confirmation signed somebody in")
         #expect(fixture.model.state.error == nil)
         #expect(fixture.model.nav == .main)

@@ -42,6 +42,8 @@ import Observation
     private let google: any OAuthSignInProvider
     /// The account this form is for (`load()`): every password write is refused for anyone else.
     private var formOwner: String?
+    /// Its email: the re-confirmation's account-chooser hint.
+    private var formOwnerEmail: String?
     private let calendar: Calendar
     private let today: @Sendable () -> Date
 
@@ -156,6 +158,7 @@ import Observation
     func load() async {
         guard let user = await auth.currentUser() else { return }
         formOwner = user.uid
+        formOwnerEmail = user.email
         state.passwordRequired = !user.hasPasswordProvider && !user.hasAppleProvider
         if state.displayName.isEmpty, let name = user.displayName {
             state.displayName = BootstrapValidator.clamped(name: name)
@@ -274,7 +277,7 @@ import Observation
         do {
             try await auth.updatePassword(password, expecting: owner)
         } catch .requiresRecentLogin {
-            guard google.isAvailable, let credential = try? await google.presentSignIn() else { throw .requiresRecentLogin }
+            guard google.isAvailable, let credential = try? await google.presentSignIn(hint: formOwnerEmail) else { throw .requiresRecentLogin }
             try await auth.reauthenticate(with: credential)
             try await auth.updatePassword(password, expecting: owner)
         }
