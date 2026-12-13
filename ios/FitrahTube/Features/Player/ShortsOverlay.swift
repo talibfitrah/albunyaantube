@@ -49,6 +49,9 @@ extension View {
 struct ShortsOverlay: View {
     let model: PlayerViewModel
     let args: PlayerArgs
+    /// `ShortsScreen`'s, not this overlay's: the overlay is rebuilt per Short (`.id`), and a next from the lock screen
+    /// or AirPods would otherwise dismiss a Save sheet the user has not confirmed (as `ShortsScreen.report`).
+    @Binding var saveSheetArgs: SaveSheetArgs?
 
     @Environment(\.container) private var container
     @Environment(\.router) private var router
@@ -70,7 +73,6 @@ struct ShortsOverlay: View {
     /// Short: this overlay is one per Short (`ShortsScreen`'s `.id`), so its task is that Short's gate fetch.
     @State private var saveGate: GateAnswer?
     @State private var saveEnabled = false
-    @State private var saveSheetArgs: SaveSheetArgs?
 
     private enum Indicator { case play, pause }
 
@@ -119,7 +121,6 @@ struct ShortsOverlay: View {
             .padding(Spacing.md(widthClass))
         }
         .transientBanner($bannerMessage)
-        .sheet(item: $saveSheetArgs) { SaveOfflineSheet(args: $0.args) }
         .task {
             isFavorite = container.favorites.isFavorite(args.videoId)
             // `model.args` at the ask, as `PlayerScreen`'s gate: the resolve may have filled the channel since mount.

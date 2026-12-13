@@ -23,6 +23,8 @@ struct ShortsScreen: View {
     /// Captured when the sheet opens: the lock screen's or AirPods' next while it is up moves `model.args` on, and
     /// the report must stay on the Short the user was looking at (as `PlayerToolbar.saveSheetArgs`).
     @State private var report: ReportContext?
+    /// The rail's Save sheet, held here for `report`'s reason (`ShortsOverlay.saveSheetArgs`).
+    @State private var saveSheetArgs: SaveSheetArgs?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The slide (owner, round 5): `dragY` follows the finger and, on a commit, runs to a whole page; under Reduce
     /// Motion `fading` cross-fades the incoming page in instead. Both reset when the next Short is on the stage.
@@ -66,6 +68,7 @@ struct ShortsScreen: View {
                 bannerMessage = BannerMessage(text: String(localized: "report_success"))
             }
         }
+        .sheet(item: $saveSheetArgs) { SaveOfflineSheet(args: $0.args) }
         .statusBarHidden(true)                              // ruling 57
         .toolbar(.hidden, for: .navigationBar)              // fork D; Back is `backButton` below
         .onAppear { OrientationLock.lockPortrait(); model?.resumeUpgrades() }
@@ -124,7 +127,7 @@ struct ShortsScreen: View {
                 // favorite, the play/pause glyph, the scrub -- is that Short's. A swipe shows `.loading`, which remounts
                 // this branch anyway; the id is for the hops that do not: the lock screen's next (`skip(by:)`, no loading
                 // card) and a resolve that lands before the card's first frame.
-                .overlay { ShortsOverlay(model: model, args: model.args).id(model.args.videoId) }
+                .overlay { ShortsOverlay(model: model, args: model.args, saveSheetArgs: $saveSheetArgs).id(model.args.videoId) }
                 .frame(maxWidth: Size.playerMaxWidth(widthClass))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
