@@ -1,0 +1,21 @@
+ios/FitrahTubeTests/DeleteAccountTests.swift
+  s_38b4d722a47913::t_03307852642e72 585
+ios/FitrahTube/Features/Profile/DeleteAccountViewModel.swift
+  s_38b4d722a47913::t_801259f28bb600 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84a427a81b929efba8a11515d1674d79843932c5",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
