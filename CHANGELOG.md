@@ -15,6 +15,10 @@ stable release.
 - Unavailable live recordings (backend): a live stream whose recording YouTube no longer has (it says "This live stream recording is not available") is archived by validation instead of staying in search, where it could not be opened.
 - Shorts everywhere (Android, iOS): a Short opens in the Shorts player wherever it is tapped (search, Home, lists, Favorites, a playlist row, a channel's videos, Me, Downloads, Up next, a link); other videos open in the regular player as before. A saved Short plays its file in the Shorts player offline too. Its channel is named only when approved. Play all and shuffle stay in the regular player.
 - Excluded videos (iOS): a channel list no longer ends after 20 pages in a row of hidden videos; it pages on to the next video it may show, as on Android.
+- Saved Shorts (Android): a downloaded Short plays its file in the Shorts player online too, after the same checks as the regular player (an excluded or removed video stays hidden); Download answers "Downloaded" and the quality item is hidden for it. Videos saved before this release are checked in the background, so they open in the Shorts player offline too (iOS does the same at launch).
+- Unavailable live recordings (backend): archived only when YouTube reports them as unplayable; the same words under another status are retried.
+
+- Android 1.0.11 (Google Play and APK) ships the Android changes above, including 1.0.10's TV remote work for Play users.
 
 - Android 1.0.10 (downloadable APK only) ships the TV remote and Shorts changes above. Google Play and the App Store get them with their next release.
 

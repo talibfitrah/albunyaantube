@@ -1,4 +1,9 @@
 {
+  "1.0.11": {
+    "en": "Shorts open in the Shorts player wherever you tap them, saved ones too. Channel tabs load to the first video.",
+    "ar": "المقاطع القصيرة تُفتح في مشغّلها أينما نقرت عليها، والمحفوظة أيضًا. تبويبات القناة تُحمَّل حتى أول مقطع.",
+    "nl": "Shorts openen in de Shorts-speler waar je ze ook aantikt, ook opgeslagen. Kanaaltabs laden tot de eerste video."
+  },
   "1.0.10": {
     "en": "Works with a TV remote: channels, playlists and the player, including fullscreen. Shorts no longer shrink the app.",
     "ar": "يعمل مع جهاز تحكم التلفاز: القنوات وقوائم التشغيل والمشغّل وملء الشاشة. المقاطع القصيرة لم تعد تُصغّر التطبيق.",
