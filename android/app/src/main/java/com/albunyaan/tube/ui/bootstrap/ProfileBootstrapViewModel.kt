@@ -5,9 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AgeIneligibleError
+import com.albunyaan.tube.auth.GoogleAccount
 import com.albunyaan.tube.auth.InvalidDisplayNameError
 import com.albunyaan.tube.util.PhoneFormat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,12 +50,15 @@ sealed interface BootstrapNav {
     data object Idle : BootstrapNav
     data object NavigateToMain : BootstrapNav
     data object NavigateToAgeIneligible : BootstrapNav
+    /** Firebase wants a recent sign-in and Google can't confirm the account silently: ask the user. */
+    data object ConfirmGoogle : BootstrapNav
 }
 
 @HiltViewModel
 class ProfileBootstrapViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     private val firebaseAuth: FirebaseAuth,
+    private val googleAccount: GoogleAccount,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -254,24 +261,55 @@ class ProfileBootstrapViewModel @Inject constructor(
                     // Session expired between profile save and password
                     // set. Profile is already committed backend-side; the
                     // user has to sign in again to attach a password.
-                    _ui.update { it.copy(isLoading = false, error = BootstrapError.PASSWORD_SET_FAILED) }
-                    return@launch
+                    return@launch passwordSetFailed()
                 }
                 try {
                     user.updatePassword(_ui.value.password).await()
+                } catch (e: FirebaseAuthRecentLoginRequiredException) {
+                    // Firebase sets a password only within ~5 minutes of the sign-in; filling this form can take
+                    // longer. A Google user re-confirms the same account (silently when Google can), then retry once.
+                    if (user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }) return@launch passwordSetFailed()
+                    val idToken = googleAccount.silentIdToken()
+                        ?: return@launch run { _nav.value = BootstrapNav.ConfirmGoogle }  // still loading meanwhile
+                    return@launch setPasswordAfterReconfirming(user, idToken)
                 } catch (e: Exception) {
                     // Profile is saved, password attach failed. Stay on
                     // screen so the user can retry password without
                     // re-submitting the profile (profileSaved guards
                     // against duplicate completeProfile calls).
-                    _ui.update { it.copy(isLoading = false, error = BootstrapError.PASSWORD_SET_FAILED) }
-                    return@launch
+                    return@launch passwordSetFailed()
                 }
             }
 
             _ui.update { it.copy(isLoading = false) }
             _nav.value = BootstrapNav.NavigateToMain
         }
+    }
+
+    /** The user's own Google confirmation ([BootstrapNav.ConfirmGoogle]): its id token, or null when cancelled or failed. */
+    fun onGoogleConfirmed(idToken: String?) {
+        val user = firebaseAuth.currentUser
+        if (idToken == null || user == null) return passwordSetFailed()
+        viewModelScope.launch { setPasswordAfterReconfirming(user, idToken) }
+    }
+
+    /**
+     * Re-authenticates the signed-in [user] with [idToken], then sets the password. Never a new sign-in: Firebase refuses
+     * a different Google account here, so the session can't change hands, and that refusal is a failure.
+     */
+    private suspend fun setPasswordAfterReconfirming(user: FirebaseUser, idToken: String) {
+        try {
+            user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await()
+            user.updatePassword(_ui.value.password).await()
+        } catch (e: Exception) {
+            return passwordSetFailed()
+        }
+        _ui.update { it.copy(isLoading = false) }
+        _nav.value = BootstrapNav.NavigateToMain
+    }
+
+    private fun passwordSetFailed() {
+        _ui.update { it.copy(isLoading = false, error = BootstrapError.PASSWORD_SET_FAILED) }
     }
 
     companion object {

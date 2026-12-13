@@ -6,6 +6,11 @@ import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AccountState
 import com.albunyaan.tube.auth.AccountStatus
 import com.albunyaan.tube.auth.AgeIneligibleError
+import com.albunyaan.tube.auth.GoogleAccount
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.UserInfo
 import com.albunyaan.tube.auth.InvalidDisplayNameError
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,7 @@ class ProfileBootstrapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var repository: AccountRepository
     private lateinit var firebaseAuth: FirebaseAuth
+    private lateinit var googleAccount: GoogleAccount
     private lateinit var ctx: Context
     private lateinit var viewModel: ProfileBootstrapViewModel
 
@@ -47,7 +53,8 @@ class ProfileBootstrapViewModelTest {
         // only needs to satisfy the constructor.
         firebaseAuth = mock()
         ctx = ApplicationProvider.getApplicationContext()
-        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, ctx)
+        googleAccount = mock()
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx)
     }
 
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -403,4 +410,91 @@ class ProfileBootstrapViewModelTest {
             assertEquals(BootstrapNav.Idle, viewModel.nav.value)
             verify(repository, never()).completeProfile(any(), any(), any())
         }
+
+    // --- Google sign-up: Firebase refuses updatePassword once the sign-in is ~5 minutes old ---
+
+    private fun tooOld() = FirebaseAuthRecentLoginRequiredException("ERROR_REQUIRES_RECENT_LOGIN", "sign-in too old")
+
+    /** A Google-only user whose first updatePassword is refused as too old a sign-in; later ones succeed. */
+    private fun googleUserSignedInLongAgo(): FirebaseUser {
+        val google = mock<UserInfo> { on { providerId } doReturn "google.com" }
+        val user = mock<FirebaseUser> {
+            on { providerData } doReturn listOf(google)
+            on { updatePassword(any()) } doReturn Tasks.forException(tooOld()) doReturn Tasks.forResult(null)
+        }
+        whenever(firebaseAuth.currentUser).thenReturn(user)
+        return user
+    }
+
+    private suspend fun fillGoogleSignUpForm() {
+        whenever(repository.completeProfile(any(), any(), any())).thenReturn(Result.success(AccountState.Loaded(
+            uid = "uid-1", email = "a@b.com", displayName = "Alice",
+            dateOfBirth = null, phoneNumber = null, status = AccountStatus.ACTIVE, role = "user")))
+        viewModel.setPasswordRequirement(true)
+        viewModel.onDisplayNameChanged("Alice")
+        viewModel.onDobChanged(LocalDate.of(2000, 1, 1))
+        viewModel.onPasswordChanged("longenough1")
+        viewModel.onPasswordConfirmChanged("longenough1")
+    }
+
+    @Test fun `a sign-in too old for the password re-confirms Google silently and retries`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn "google-id-token" }
+        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+        assertNull(viewModel.ui.value.error)
+        verify(user).reauthenticate(any())
+        verify(user, times(2)).updatePassword("longenough1")
+        verify(firebaseAuth, never()).signInWithCredential(any()) // the session's user stays; never replaced
+    }
+
+    @Test fun `a refused Google re-confirmation surfaces PASSWORD_SET_FAILED`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn "other-account-token" }
+        whenever(user.reauthenticate(any())).thenReturn(Tasks.forException(IllegalStateException("user mismatch")))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(user).reauthenticate(any()) // the same user is re-confirmed; Firebase refuses another account
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+        assertTrue(viewModel.ui.value.profileSaved)
+        assertNotEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `without a silent token the user confirms Google, then the password is set`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapNav.ConfirmGoogle, viewModel.nav.value)
+
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed("google-id-token")
+        advanceUntilIdle()
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a cancelled Google confirmation surfaces PASSWORD_SET_FAILED`() = runTest(dispatcher) {
+        googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed(null)
+        advanceUntilIdle()
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+        assertFalse(viewModel.ui.value.isLoading)
+    }
 }

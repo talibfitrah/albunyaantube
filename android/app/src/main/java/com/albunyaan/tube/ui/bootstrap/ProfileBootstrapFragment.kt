@@ -13,6 +13,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.albunyaan.tube.R
 import com.albunyaan.tube.auth.AuthRepository
+import com.albunyaan.tube.auth.GoogleAccount
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.common.api.ApiException
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.datepicker.MaterialDatePicker
 import android.widget.ArrayAdapter
@@ -49,7 +53,16 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
 
     @Inject lateinit var firebaseAuth: FirebaseAuth
     @Inject lateinit var authRepository: AuthRepository
+    @Inject lateinit var googleAccount: GoogleAccount
     private val viewModel: ProfileBootstrapViewModel by viewModels()
+
+    /** Google's own confirmation of the signed-in account, when it can't be done silently (registered before CREATED). */
+    private val googleConfirmLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // Cancelled or failed: no account, so no token.
+        val idToken = runCatching { GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java).idToken }
+            .getOrNull()
+        viewModel.onGoogleConfirmed(idToken)
+    }
 
     private lateinit var displayNameLayout: TextInputLayout
     private lateinit var displayNameField: TextInputEditText
@@ -140,6 +153,12 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
                         BootstrapNav.NavigateToAgeIneligible -> {
                             findNavController().navigate(R.id.action_bootstrap_to_ageIneligible)
                             viewModel.consumeNav()
+                        }
+                        BootstrapNav.ConfirmGoogle -> {
+                            viewModel.consumeNav()
+                            val options = googleAccount.options()
+                            if (options == null) viewModel.onGoogleConfirmed(null)
+                            else googleConfirmLauncher.launch(GoogleSignIn.getClient(requireContext(), options).signInIntent)
                         }
                     }
                 }
