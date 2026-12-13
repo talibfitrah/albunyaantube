@@ -1,0 +1,38 @@
+backend/src/main/java/com/albunyaan/tube/service/AccountProfileService.java
+  s_38b4d722a47913::t_bc10d22e247cf4 111-113
+  s_38b4d722a47913::t_9c105fa489d796 78-80
+  s_38b4d722a47913::t_7d8b21f5071189 104-106
+  s_38b4d722a47913::t_2a26e2352acef5 19
+  s_38b4d722a47913::t_7e44f10937521d 110,114-119
+backend/src/main/java/com/albunyaan/tube/controller/AccountController.java
+  s_38b4d722a47913::t_4104f3f5e59eb1 114-119,129-142
+backend/src/test/java/com/albunyaan/tube/controller/AccountControllerTest.java
+  s_38b4d722a47913::t_97f570c0dcee07 18-19,21
+  s_38b4d722a47913::t_90e3b3194f89c0 43
+  s_38b4d722a47913::t_b42a75a4eab3d5 299,301-357
+  s_38b4d722a47913::t_5744e3b89c1685 178,199,220,239,274,288,298,492,562,576,588,599
+  s_38b4d722a47913::t_3ace8189fcb333 300
+backend/src/main/java/com/albunyaan/tube/dto/CompleteProfileRequest.java
+  s_38b4d722a47913::t_4104f3f5e59eb1 25-30,37-38
+backend/src/test/java/com/albunyaan/tube/service/AccountProfileServiceTest.java
+  s_38b4d722a47913::t_e23ceb615c3221 12-13,306-393,395-405,420-429
+  s_38b4d722a47913::t_237bc8b347074d 406-419,430
+  s_38b4d722a47913::t_d4879b73916588 394
+  s_38b4d722a47913::t_9c105fa489d796 60,80,103,116,146,148,159,166,173,181,212,227,240-241,252,263,265,284,287,290,301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a810cc4b9eef5f727c26bbd6c659bd8c09b5dd6",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
