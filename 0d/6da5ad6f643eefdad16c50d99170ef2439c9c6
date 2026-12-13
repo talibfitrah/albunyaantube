@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_38b4d722a47913::t_4d7c2f501db9af 8-13
+android/app/build.gradle.kts
+  s_38b4d722a47913::t_a6c3aa3110682a 90-91
+releases-meta.json
+  s_38b4d722a47913::t_ce219f16389e52 2-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d6da5ad6f643eefdad16c50d99170ef2439c9c6",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
