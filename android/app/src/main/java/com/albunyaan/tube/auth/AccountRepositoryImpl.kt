@@ -201,11 +201,13 @@ class AccountRepositoryImpl(
         displayName: String,
         dateOfBirth: LocalDate,
         phoneNumber: String?,
+        password: String?,
     ): Result<AccountState.Loaded> {
         val request = CompleteProfileRequestDto(
             displayName = displayName,
             dateOfBirth = dateOfBirth.format(DateTimeFormatter.ISO_LOCAL_DATE),
             phoneNumber = phoneNumber,
+            password = password,
         )
         return try {
             val dto = service.completeProfile(request)
@@ -217,6 +219,10 @@ class AccountRepositoryImpl(
                 Result.failure(AgeIneligibleError())
             } else if (e.code() == 400 && bodyMatches(e, DISPLAY_NAME_REJECTED)) {
                 Result.failure(InvalidDisplayNameError())
+            } else if (e.code() == 400 && bodyHasCode(e, "invalid_password")) {
+                Result.failure(InvalidPasswordError())
+            } else if (e.code() == 409) {
+                Result.failure(ProfileAlreadyCompletedError())
             } else {
                 Result.failure(e)
             }

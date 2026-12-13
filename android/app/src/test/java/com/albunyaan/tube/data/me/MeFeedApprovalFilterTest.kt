@@ -439,6 +439,7 @@ class MeFeedApprovalFilterTest {
             displayName: String,
             dateOfBirth: LocalDate,
             phoneNumber: String?,
+            password: String?,
         ) = Result.failure<AccountState.Loaded>(RuntimeException("stub"))
 
         override fun signOut() {}

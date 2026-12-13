@@ -10,14 +10,16 @@ import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AccountState
 import com.albunyaan.tube.auth.AccountStatus
 import com.albunyaan.tube.auth.AgeIneligibleError
-import com.albunyaan.tube.auth.GoogleAccount
+import com.albunyaan.tube.auth.InvalidPasswordError
+import com.albunyaan.tube.auth.ProfileAlreadyCompletedError
+import com.google.android.gms.tasks.Task
+import com.google.firebase.auth.AuthResult
 import com.google.android.gms.tasks.Tasks
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.UserInfo
 import com.albunyaan.tube.auth.InvalidDisplayNameError
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
+import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -42,7 +44,6 @@ class ProfileBootstrapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var repository: AccountRepository
     private lateinit var firebaseAuth: FirebaseAuth
-    private lateinit var googleAccount: GoogleAccount
     private lateinit var ctx: Context
     private lateinit var viewModel: ProfileBootstrapViewModel
     private val savedState = SavedStateHandle()
@@ -52,14 +53,9 @@ class ProfileBootstrapViewModelTest {
         Dispatchers.setMain(dispatcher)
         repository = mock()
         whenever(repository.accountState).thenReturn(MutableStateFlow(AccountState.NotSignedIn))
-        // Path B: ViewModel needs FirebaseAuth to call updatePassword when
-        // passwordRequired is true. None of the existing tests exercise
-        // that path (they all leave passwordRequired=false), so the mock
-        // only needs to satisfy the constructor.
         firebaseAuth = mock()
         ctx = ApplicationProvider.getApplicationContext()
-        googleAccount = mock()
-        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, ctx, savedState)
     }
 
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -84,7 +80,7 @@ class ProfileBootstrapViewModelTest {
         viewModel.submit()
         advanceUntilIdle()
         assertEquals(BootstrapError.INVALID_NAME, viewModel.ui.value.error)
-        verify(repository, never()).completeProfile(any(), any(), any())
+        verify(repository, never()).completeProfile(any(), any(), anyOrNull(), anyOrNull())
     }
 
     @Test fun `submit with missing dob surfaces INVALID_DOB`() = runTest(dispatcher) {
@@ -95,7 +91,7 @@ class ProfileBootstrapViewModelTest {
     }
 
     @Test fun `submit happy path transitions to NavigateToMain`() = runTest(dispatcher) {
-        whenever(repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), "+31612345678"))
+        whenever(repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), "+31612345678", null))
             .thenReturn(Result.success(AccountState.Loaded(
                 uid = "uid-1", email = "a@b.com", displayName = "Alice",
                 dateOfBirth = null, phoneNumber = "+31612345678",
@@ -112,7 +108,7 @@ class ProfileBootstrapViewModelTest {
     }
 
     @Test fun `submit 422 AGE_INELIGIBLE transitions to NavigateToAgeIneligible`() = runTest(dispatcher) {
-        whenever(repository.completeProfile(any(), any(), any()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
             .thenReturn(Result.failure(AgeIneligibleError()))
 
         viewModel.onDisplayNameChanged("Kid")
@@ -131,7 +127,7 @@ class ProfileBootstrapViewModelTest {
     }
 
     @Test fun `submit puts the server's displayName rejection on the name field`() = runTest(dispatcher) {
-        whenever(repository.completeProfile(any(), any(), anyOrNull()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
             .thenReturn(Result.failure(InvalidDisplayNameError()))
 
         viewModel.onDisplayNameChanged("Ali\u200F")
@@ -144,7 +140,7 @@ class ProfileBootstrapViewModelTest {
     }
 
     @Test fun `submit network error surfaces SAVE_FAILED`() = runTest(dispatcher) {
-        whenever(repository.completeProfile(any(), any(), any()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
             .thenReturn(Result.failure(java.io.IOException("offline")))
 
         viewModel.onDisplayNameChanged("Alice")
@@ -155,6 +151,7 @@ class ProfileBootstrapViewModelTest {
         advanceUntilIdle()
 
         assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any()) // no password sent, none to try
     }
 
     @Test fun `submit during loading is no-op`() = runTest(dispatcher) {
@@ -163,7 +160,7 @@ class ProfileBootstrapViewModelTest {
         viewModel.onDobChanged(LocalDate.of(2000, 1, 1))
         viewModel.submit()
         advanceUntilIdle()
-        verify(repository, never()).completeProfile(any(), any(), any())
+        verify(repository, never()).completeProfile(any(), any(), anyOrNull(), anyOrNull())
     }
 
     @Test fun `isFormValid is false on initial empty state`() {
@@ -253,7 +250,7 @@ class ProfileBootstrapViewModelTest {
 
     /** Owner ruling: the phone is optional. Empty phone → valid, and no phone is sent. */
     @Test fun `empty phone is optional - form valid and request has no phone`() = runTest(dispatcher) {
-        whenever(repository.completeProfile(any(), any(), anyOrNull()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
             .thenReturn(Result.success(AccountState.Loaded(
                 uid = "uid-1", email = "a@b.com", displayName = "Alice",
                 dateOfBirth = null, phoneNumber = null,
@@ -268,7 +265,8 @@ class ProfileBootstrapViewModelTest {
         viewModel.submit()
         advanceUntilIdle()
 
-        verify(repository).completeProfile("Alice", LocalDate.of(2000, 1, 1), null)
+        verify(repository).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, null)
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any()) // an email account keeps its session
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
@@ -413,239 +411,296 @@ class ProfileBootstrapViewModelTest {
 
             assertEquals(BootstrapError.UNDER_AGE, viewModel.ui.value.error)
             assertEquals(BootstrapNav.Idle, viewModel.nav.value)
-            verify(repository, never()).completeProfile(any(), any(), any())
+            verify(repository, never()).completeProfile(any(), any(), anyOrNull(), anyOrNull())
         }
 
-    // --- Google sign-up: Firebase refuses updatePassword once the sign-in is ~5 minutes old ---
+    // --- Google sign-up: the backend sets the password with the profile; that revokes the session ---
 
-    private fun tooOld() = FirebaseAuthRecentLoginRequiredException("ERROR_REQUIRES_RECENT_LOGIN", "sign-in too old")
-
-    /** A Google-only user whose first updatePassword is refused as too old a sign-in; later ones succeed. */
-    private fun googleUserSignedInLongAgo(): FirebaseUser {
-        val google = mock<UserInfo> { on { providerId } doReturn "google.com" }
-        val user = mock<FirebaseUser> {
-            on { uid } doReturn "uid-1"
-            on { providerData } doReturn listOf(google)
-            on { updatePassword(any()) } doReturn Tasks.forException(tooOld()) doReturn Tasks.forResult(null)
-        }
-        whenever(firebaseAuth.currentUser).thenReturn(user)
-        return user
+    private fun firebaseUser(id: String): FirebaseUser = mock {
+        on { uid } doReturn id
+        on { email } doReturn "a@b.com"
     }
 
-    private suspend fun fillGoogleSignUpForm() {
-        whenever(repository.completeProfile(any(), any(), any())).thenReturn(Result.success(AccountState.Loaded(
-            uid = "uid-1", email = "a@b.com", displayName = "Alice",
-            dateOfBirth = null, phoneNumber = null, status = AccountStatus.ACTIVE, role = "user")))
+    /** The Google user filling the form, signed in. */
+    private fun googleOwner(): FirebaseUser = firebaseUser("uid-1").also { whenever(firebaseAuth.currentUser).thenReturn(it) }
+
+    private fun signedInAs(id: String): Task<AuthResult> {
+        val user = firebaseUser(id) // built first: Mockito can't build a mock inside another's stubbing
+        return Tasks.forResult(mock<AuthResult> { on { this.user } doReturn user })
+    }
+
+    private fun signInAnswers(vararg answers: Task<AuthResult>) {
+        whenever(firebaseAuth.signInWithEmailAndPassword(any(), any())).thenReturn(answers.first(), *answers.drop(1).toTypedArray())
+    }
+
+    private suspend fun profileAnswers(result: Result<AccountState.Loaded>) {
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull())).thenReturn(result)
+    }
+
+    private fun saved() = Result.success(AccountState.Loaded(
+        uid = "uid-1", email = "a@b.com", displayName = "Alice",
+        dateOfBirth = null, phoneNumber = null, status = AccountStatus.ACTIVE, role = "user"))
+
+    private fun fillGoogleSignUpForm(password: String = "longenough1") {
         viewModel.setPasswordRequirement(true)
         viewModel.onDisplayNameChanged("Alice")
         viewModel.onDobChanged(LocalDate.of(2000, 1, 1))
-        viewModel.onPasswordChanged("longenough1")
-        viewModel.onPasswordConfirmChanged("longenough1")
+        viewModel.onPasswordChanged(password)
+        viewModel.onPasswordConfirmChanged(password)
     }
 
-    @Test fun `a sign-in too old for the password re-confirms Google silently and retries`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn "google-id-token" }
-        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
+    @Test fun `a Google sign-up sends its password with the profile and signs in again with it`() = runTest(dispatcher) {
+        val owner = googleOwner()
+        profileAnswers(saved())
+        signInAnswers(signedInAs("uid-1"))
         fillGoogleSignUpForm()
 
         viewModel.submit()
         advanceUntilIdle()
 
+        verify(repository).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        verify(firebaseAuth).signInWithEmailAndPassword("a@b.com", "longenough1")
+        verify(owner, never()).updatePassword(any())
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
         assertNull(viewModel.ui.value.error)
-        verify(user).reauthenticate(any())
-        verify(user, times(2)).updatePassword("longenough1")
-        verify(firebaseAuth, never()).signInWithCredential(any()) // the session's user stays; never replaced
     }
 
-    @Test fun `a silent token Firebase refuses opens the chooser, and a refusal there ends with PASSWORD_SET_FAILED`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn "other-account-token" }
-        whenever(user.reauthenticate(any())).thenReturn(Tasks.forException(IllegalStateException("user mismatch")))
+    @Test fun `Main waits for the new sign-in`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        val signIn = TaskCompletionSource<AuthResult>()
+        signInAnswers(signIn.task)
         fillGoogleSignUpForm()
 
         viewModel.submit()
         advanceUntilIdle()
-        assertEquals("a wrong silent account must not block the chooser", BootstrapNav.ConfirmGoogle, viewModel.nav.value)
-        assertNull(viewModel.ui.value.error)
+        assertEquals(BootstrapNav.Idle, viewModel.nav.value)
+        assertTrue(viewModel.ui.value.isLoading)
 
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed("still-another-account-token")
-        advanceUntilIdle()
-        verify(user, times(2)).reauthenticate(any()) // the same user is re-confirmed; Firebase refuses another account
-        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
-        assertNotEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
-
-        viewModel.submit() // Continue again: only the password step is retried
-        advanceUntilIdle()
-        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull())
-    }
-
-    @Test fun `a different Firebase user by the time the chooser returns gets no password`() = runTest(dispatcher) {
-        googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-
-        val someoneElse = mock<FirebaseUser> {
-            on { uid } doReturn "uid-2"
-            on { reauthenticate(any()) } doReturn Tasks.forResult(null)
-            on { updatePassword(any()) } doReturn Tasks.forResult(null)
-        }
-        whenever(firebaseAuth.currentUser).thenReturn(someoneElse)
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed("uid-2-token")
-        advanceUntilIdle()
-
-        verify(someoneElse, never()).reauthenticate(any())
-        verify(someoneElse, never()).updatePassword(any())
-        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
-    }
-
-    @Test fun `the retry sets the password that was submitted, not one typed during the re-confirmation`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn "google-id-token" }
-        val reauth = TaskCompletionSource<Void>()
-        whenever(user.reauthenticate(any())).thenReturn(reauth.task)
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-
-        viewModel.onPasswordChanged("typed-meanwhile")
-        reauth.setResult(null)
-        advanceUntilIdle()
-
-        verify(user, times(2)).updatePassword("longenough1")
-        verify(user, never()).updatePassword("typed-meanwhile")
-    }
-
-    @Test fun `process death during the chooser keeps the saved profile and never sets an empty password`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
-        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-        assertEquals(BootstrapNav.ConfirmGoogle, viewModel.nav.value)
-
-        // The process dies while Google's chooser is up; the restored screen gets a fresh ViewModel.
-        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
-        viewModel.onGoogleConfirmed("google-id-token")
-        advanceUntilIdle()
-        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error) // asks to try again
-        verify(user, times(1)).updatePassword(any()) // only the first, refused attempt
-
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull()) // not re-sent: the backend would 409 a changed one
-        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
-    }
-
-    @Test fun `without a silent token the user confirms Google, then the password is set`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
-        whenever(user.reauthenticate(any())).thenReturn(Tasks.forResult(null))
-        fillGoogleSignUpForm()
-
-        viewModel.submit()
-        advanceUntilIdle()
-        assertEquals(BootstrapNav.ConfirmGoogle, viewModel.nav.value)
-
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed("google-id-token")
+        signIn.setResult(signedInAs("uid-1").result)
         advanceUntilIdle()
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
-    @Test fun `a cancelled Google confirmation surfaces PASSWORD_SET_FAILED`() = runTest(dispatcher) {
-        googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+    @Test fun `a failed sign-in stays on screen, and its retry only signs in, with the password sent`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(Tasks.forException(java.io.IOException("offline")), signedInAs("uid-1"))
         fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
 
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed(null)
+        viewModel.submit()
         advanceUntilIdle()
         assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
         assertFalse(viewModel.ui.value.isLoading)
-    }
+        assertEquals(BootstrapNav.Idle, viewModel.nav.value)
 
-    private fun anotherSignedInUser(): FirebaseUser {
-        val google = mock<UserInfo> { on { providerId } doReturn "google.com" }
-        val other = mock<FirebaseUser> {
-            on { uid } doReturn "uid-2"
-            on { providerData } doReturn listOf(google)
-            on { updatePassword(any()) } doReturn Tasks.forResult(null)
-            on { reauthenticate(any()) } doReturn Tasks.forResult(null)
-        }
-        whenever(firebaseAuth.currentUser).thenReturn(other)
-        return other
-    }
-
-    @Test fun `a user change while the profile saves gets no password`() = runTest(dispatcher) {
-        val owner = googleUserSignedInLongAgo()
-        fillGoogleSignUpForm()
-        val other = anotherSignedInUser()
-        // Signed out and someone else signed in while the profile saved.
-        val profileSent = { mockingDetails(repository).invocations.any { it.method.name.startsWith("completeProfile") } }
-        whenever(firebaseAuth.currentUser).thenAnswer { if (profileSent()) other else owner }
-
+        // The password set revoked the session: Firebase may have signed the owner out meanwhile.
+        whenever(firebaseAuth.currentUser).thenReturn(null)
+        fillGoogleSignUpForm(password = "typed-meanwhile")
         viewModel.submit()
         advanceUntilIdle()
 
-        verify(other, never()).updatePassword(any())
-        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
-    }
-
-    @Test fun `a profile saved for another user before process death is not trusted`() = runTest(dispatcher) {
-        googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle() // uid-1's profile saved; the chooser is up when the process dies
-
-        anotherSignedInUser()
-        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, googleAccount, ctx, savedState)
-        fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-
-        verify(repository, times(2)).completeProfile(any(), any(), anyOrNull()) // uid-2's own profile is sent
+        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull(), anyOrNull()) // committed: never re-sent
+        verify(firebaseAuth, times(2)).signInWithEmailAndPassword("a@b.com", "longenough1")
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), eq("typed-meanwhile"))
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
-    @Test fun `a cancelled re-confirmation ends quietly, not as a password failure`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+    @Test fun `a sign-in that lands on another account is signed out, never taken to Main`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(signedInAs("uid-2"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth).signOut()
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+        assertEquals(BootstrapNav.Idle, viewModel.nav.value)
+    }
+
+    @Test fun `a user change while the profile saves is left alone`() = runTest(dispatcher) {
+        val owner = googleOwner()
+        val other = firebaseUser("uid-2")
+        val profileSent = { mockingDetails(repository).invocations.any { it.method.name.startsWith("completeProfile") } }
+        whenever(firebaseAuth.currentUser).thenAnswer { if (profileSent()) other else owner }
+        profileAnswers(saved())
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any())
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+    }
+
+    @Test fun `a 400 invalid_password goes on the password field`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(Result.failure(InvalidPasswordError()))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(ShownError(BootstrapError.INVALID_PASSWORD, onField = true), viewModel.shownError())
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any())
+    }
+
+    // --- a save that failed after the server set the password (it sets it first, revoking the session) ---
+
+    @Test fun `a 401 save whose password works re-sends the profile on the new session, never a sign-out`() = runTest(dispatcher) {
+        googleOwner()
+        val revoked = retrofit2.HttpException(retrofit2.Response.error<Any>(401, "".toResponseBody()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull())).thenReturn(Result.failure(revoked), saved())
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth, times(1)).signInWithEmailAndPassword("a@b.com", "longenough1")
+        verify(repository, times(2)).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        verify(firebaseAuth, never()).signOut()
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a lost save whose password does not work shows SAVE_FAILED and the retry re-sends the profile`() = runTest(dispatcher) {
+        googleOwner()
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
+            .thenReturn(Result.failure(java.io.IOException("timeout")), saved())
+        signInAnswers(Tasks.forException(IllegalStateException("wrong password")), signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        assertEquals(BootstrapNav.Idle, viewModel.nav.value)
+
+        viewModel.submit()
+        advanceUntilIdle()
+        verify(repository, times(2)).completeProfile(any(), any(), anyOrNull(), anyOrNull())
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    // --- 409: the profile was already committed (e.g. the first response was lost) ---
+
+    @Test fun `a 409 with a password signs in with it and goes to Main`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(Result.failure(ProfileAlreadyCompletedError()))
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth).signInWithEmailAndPassword("a@b.com", "longenough1")
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a 409 whose sign-in fails goes to Main while the owner is still signed in`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(Result.failure(ProfileAlreadyCompletedError()))
+        signInAnswers(Tasks.forException(IllegalStateException("wrong password")))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a 409 whose sign-in fails with the owner gone shows SAVE_FAILED`() = runTest(dispatcher) {
+        val owner = googleOwner()
+        profileAnswers(Result.failure(ProfileAlreadyCompletedError()))
+        whenever(firebaseAuth.signInWithEmailAndPassword(any(), any())).thenAnswer {
+            whenever(firebaseAuth.currentUser).thenReturn(null) // the revoked session is gone too
+            Tasks.forException<AuthResult>(IllegalStateException("wrong password"))
+        }
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        assertEquals(BootstrapNav.Idle, viewModel.nav.value)
+        verify(owner, never()).updatePassword(any())
+    }
+
+    @Test fun `a 409 for an email account stays SAVE_FAILED`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(Result.failure(ProfileAlreadyCompletedError()))
+        viewModel.onDisplayNameChanged("Alice")
+        viewModel.onDobChanged(LocalDate.of(2000, 1, 1))
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any())
+    }
+
+    // --- process death and a gone screen ---
+
+    @Test fun `a restored screen whose profile was saved only signs in again`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(Tasks.forException(java.io.IOException("offline")), signedInAs("uid-1"))
         fillGoogleSignUpForm()
         viewModel.submit()
         advanceUntilIdle()
-        whenever(user.reauthenticate(any())).thenReturn(TaskCompletionSource<Void>().task) // never completes
 
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed("google-id-token")
+        // The process dies; the restored screen gets a fresh ViewModel and the user types the password again.
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, ctx, savedState)
+        fillGoogleSignUpForm()
+        viewModel.submit()
         advanceUntilIdle()
-        viewModel.viewModelScope.cancel() // the screen is gone
+
+        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull(), anyOrNull())
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a profile saved for another user before process death is not trusted`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(Tasks.forException(java.io.IOException("offline")))
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle() // uid-1's profile saved, its sign-in failed
+
+        val other = firebaseUser("uid-2")
+        whenever(firebaseAuth.currentUser).thenReturn(other)
+        signInAnswers(signedInAs("uid-2"))
+        viewModel = ProfileBootstrapViewModel(repository, firebaseAuth, ctx, savedState)
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(repository, times(2)).completeProfile(any(), any(), anyOrNull(), anyOrNull()) // uid-2's own profile is sent
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a gone screen during the sign-in ends quietly`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(TaskCompletionSource<AuthResult>().task)
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+
+        viewModel.viewModelScope.cancel()
         advanceUntilIdle()
 
         assertNull(viewModel.ui.value.error)
-        verify(user, times(1)).updatePassword(any()) // only the first, refused attempt
     }
 
-    @Test fun `a cancelled Google task is a password failure, not a stuck screen`() = runTest(dispatcher) {
-        val user = googleUserSignedInLongAgo()
-        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+    @Test fun `a cancelled sign-in task is a failure, not a stuck screen`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(Tasks.forCanceled())
         fillGoogleSignUpForm()
-        viewModel.submit()
-        advanceUntilIdle()
-        whenever(user.reauthenticate(any())).thenReturn(Tasks.forCanceled()) // the task, not our screen, is cancelled
 
-        viewModel.consumeNav()
-        viewModel.onGoogleConfirmed("google-id-token")
+        viewModel.submit()
         advanceUntilIdle()
 
         assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)

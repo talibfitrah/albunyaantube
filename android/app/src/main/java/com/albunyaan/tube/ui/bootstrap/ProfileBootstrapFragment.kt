@@ -5,7 +5,6 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -14,9 +13,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.albunyaan.tube.R
 import com.albunyaan.tube.auth.AuthRepository
-import com.albunyaan.tube.auth.GoogleAccount
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.common.api.ApiException
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.datepicker.MaterialDatePicker
 import android.widget.ArrayAdapter
@@ -53,16 +49,7 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
 
     @Inject lateinit var firebaseAuth: FirebaseAuth
     @Inject lateinit var authRepository: AuthRepository
-    @Inject lateinit var googleAccount: GoogleAccount
     private val viewModel: ProfileBootstrapViewModel by viewModels()
-
-    /** Google's own confirmation of the signed-in account, when it can't be done silently (registered before CREATED). */
-    private val googleConfirmLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        // Cancelled or failed: no account, so no token.
-        val idToken = runCatching { GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java).idToken }
-            .getOrNull()
-        viewModel.onGoogleConfirmed(idToken)
-    }
 
     private lateinit var displayNameLayout: TextInputLayout
     private lateinit var displayNameField: TextInputEditText
@@ -132,8 +119,8 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
         viewModel.seedDisplayName(firebaseAuth.currentUser?.displayName.orEmpty())
 
         // Path B (bidirectional auth): if the user signed in via Google
-        // (or any non-password provider) we prompt for a password so we
-        // can attach the password provider after the profile saves. If
+        // (or any non-password provider) we prompt for a password, which
+        // the backend attaches with the profile. If
         // the user already has a password provider, hide the fields —
         // they already use email/password and don't need another one.
         val providers = firebaseAuth.currentUser?.providerData
@@ -159,16 +146,6 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
                         BootstrapNav.NavigateToAgeIneligible -> {
                             findNavController().navigate(R.id.action_bootstrap_to_ageIneligible)
                             viewModel.consumeNav()
-                        }
-                        BootstrapNav.ConfirmGoogle -> {
-                            viewModel.consumeNav()
-                            val options = googleAccount.options() ?: return@collect viewModel.onGoogleConfirmed(null)
-                            val client = GoogleSignIn.getClient(requireContext(), options)
-                            // As SignInFragment: revoke first so Google shows its chooser; a plain sign-in intent
-                            // returns the cached account again, which may be the one Firebase just refused.
-                            client.revokeAccess().addOnCompleteListener {
-                                if (isAdded) googleConfirmLauncher.launch(client.signInIntent) else viewModel.onGoogleConfirmed(null)
-                            }
                         }
                     }
                 }
@@ -297,8 +274,7 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
         dobLayout.setErrorIfChanged(msg(onField.takeIf {
             it == BootstrapError.INVALID_DOB || it == BootstrapError.UNDER_AGE
         }))
-        // PASSWORD_SET_FAILED: profile already saved; retry the password step (the saved-profile marker
-        // guards against a duplicate completeProfile call).
+        // PASSWORD_SET_FAILED: profile and password already saved; Continue retries only the sign-in.
         passwordLayout.setErrorIfChanged(msg(onField.takeIf {
             it == BootstrapError.INVALID_PASSWORD || it == BootstrapError.PASSWORD_SET_FAILED
         }))

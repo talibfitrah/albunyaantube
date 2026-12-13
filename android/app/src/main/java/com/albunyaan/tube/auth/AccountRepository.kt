@@ -35,13 +35,17 @@ interface AccountRepository {
     /**
      * Submit `/api/account/profile`. On 422 AGE_INELIGIBLE returns
      * `Result.failure(AgeIneligibleError)`, on a 400 refusing the display name
-     * `Result.failure(InvalidDisplayNameError)`; on other failures returns the
-     * underlying exception.
+     * `Result.failure(InvalidDisplayNameError)`, on a 400 refusing [password]
+     * `Result.failure(InvalidPasswordError)`, on a 409 (already completed)
+     * `Result.failure(ProfileAlreadyCompletedError)`; on other failures returns
+     * the underlying exception. A sent [password] is set by the backend, which
+     * revokes this device's session: the caller signs in again with it.
      */
     suspend fun completeProfile(
         displayName: String,
         dateOfBirth: LocalDate,
         phoneNumber: String?,
+        password: String? = null,
     ): Result<AccountState.Loaded>
 
     /**
@@ -76,6 +80,12 @@ class AgeIneligibleError : RuntimeException("age-ineligible")
 
 /** The server refused the display name (400 "displayName: …"). UI maps this to the name field. */
 class InvalidDisplayNameError : RuntimeException("invalid-display-name")
+
+/** The server refused the password (400 "invalid_password"). UI maps this to the password field. */
+class InvalidPasswordError : RuntimeException("invalid-password")
+
+/** 409: the profile is already completed, e.g. by a first request whose response was lost. */
+class ProfileAlreadyCompletedError : RuntimeException("profile-already-completed")
 
 /**
  * Plan D T26 — synchronous read of the current uid for sync writes.

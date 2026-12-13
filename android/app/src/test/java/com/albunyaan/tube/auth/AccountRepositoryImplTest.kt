@@ -133,6 +133,34 @@ class AccountRepositoryImplTest {
         assertTrue(result.exceptionOrNull() is InvalidDisplayNameError)
     }
 
+    @Test fun `completeProfile sends the password in the profile body`() = runTest(dispatcher) {
+        whenever(service.completeProfile(any())).thenReturn(dto(status = "active"))
+
+        repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+
+        verify(service).completeProfile(CompleteProfileRequestDto("Alice", "2000-01-01", null, "longenough1"))
+    }
+
+    @Test fun `completeProfile maps a 400 invalid_password to InvalidPasswordError`() = runTest(dispatcher) {
+        val errJson = """{"code":"invalid_password","message":"password must be 8 to 4096 characters"}"""
+        whenever(service.completeProfile(any())).thenThrow(
+            HttpException(Response.error<Any>(400, errJson.toResponseBody("application/json".toMediaTypeOrNull())))
+        )
+
+        val result = repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "x")
+        assertTrue(result.exceptionOrNull() is InvalidPasswordError)
+    }
+
+    @Test fun `completeProfile maps a 409 to ProfileAlreadyCompletedError`() = runTest(dispatcher) {
+        val errJson = """{"code":"PROFILE_ALREADY_COMPLETED","message":"Profile already completed."}"""
+        whenever(service.completeProfile(any())).thenThrow(
+            HttpException(Response.error<Any>(409, errJson.toResponseBody("application/json".toMediaTypeOrNull())))
+        )
+
+        val result = repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        assertTrue(result.exceptionOrNull() is ProfileAlreadyCompletedError)
+    }
+
     @Test fun `completeProfile leaves a 400 on another field as the raw HttpException`() = runTest(dispatcher) {
         val errJson = """{"code":"VALIDATION","message":"dateOfBirth: must not be in the future"}"""
         whenever(service.completeProfile(any())).thenThrow(

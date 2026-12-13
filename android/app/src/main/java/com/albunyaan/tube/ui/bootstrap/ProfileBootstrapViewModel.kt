@@ -6,13 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AgeIneligibleError
-import com.albunyaan.tube.auth.GoogleAccount
 import com.albunyaan.tube.auth.InvalidDisplayNameError
+import com.albunyaan.tube.auth.InvalidPasswordError
+import com.albunyaan.tube.auth.ProfileAlreadyCompletedError
 import com.albunyaan.tube.util.PhoneFormat
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -53,15 +51,12 @@ sealed interface BootstrapNav {
     data object Idle : BootstrapNav
     data object NavigateToMain : BootstrapNav
     data object NavigateToAgeIneligible : BootstrapNav
-    /** Firebase wants a recent sign-in and Google can't confirm the account silently: ask the user. */
-    data object ConfirmGoogle : BootstrapNav
 }
 
 @HiltViewModel
 class ProfileBootstrapViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     private val firebaseAuth: FirebaseAuth,
-    private val googleAccount: GoogleAccount,
     @ApplicationContext private val appContext: Context,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
@@ -75,11 +70,11 @@ class ProfileBootstrapViewModel @Inject constructor(
         val passwordConfirm: String = "",
         /**
          * True when the signed-in Firebase user has only a Google provider
-         * attached (no password). Setting a password during profile
-         * completion attaches the password provider so the same email can
-         * later sign in to the admin dashboard via email/password too —
-         * the Android side of bidirectional auth (the web side handles
-         * password→Google via account linking on LoginView).
+         * attached (no password). The profile then carries a password, which
+         * the backend attaches so the same email can later sign in to the
+         * admin dashboard via email/password too — the Android side of
+         * bidirectional auth (the web side handles password→Google via
+         * account linking on LoginView).
          */
         val passwordRequired: Boolean = false,
         val isLoading: Boolean = false,
@@ -97,10 +92,12 @@ class ProfileBootstrapViewModel @Inject constructor(
     val nav: StateFlow<BootstrapNav> = _nav.asStateFlow()
 
     /**
-     * The uid and password the password step started with. Memory only, never saved state: a screen restored after
-     * process death has none, so it asks the user to try again instead of setting an empty password.
+     * The owner's uid and email and the password a committed profile carried: all a retry needs, since the profile is
+     * never re-sent. Memory only, never saved state: a screen restored after process death signs in with the password
+     * typed again.
      */
-    private var passwordStep: Pair<String, String>? = null
+    private data class SignInStep(val uid: String, val email: String?, val password: String)
+    private var signInStep: SignInStep? = null
 
     /**
      * Returns the first validation error in field-order, or null when the
@@ -237,96 +234,78 @@ class ProfileBootstrapViewModel @Inject constructor(
         val phoneE164 = if (s.phoneNumber.isBlank()) null
             else PhoneFormat.formatE164(appContext, s.phoneCountry!!, s.phoneNumber)!!
         _ui.update { it.copy(isLoading = true, error = null) }
-        // The form's owner, before anything suspends: every password write below must still be for this user.
-        val owner = firebaseAuth.currentUser?.uid
+        // A committed profile is never re-sent: a retry only signs in again, with the password it carried.
+        val step = signInStep
+        if (step != null) {
+            viewModelScope.launch { signInAgain(step) }
+            return
+        }
+        // The form's owner, before anything suspends: the sign-in below must still be for this user.
+        val owner = firebaseAuth.currentUser
+        val password = s.password.takeIf { s.passwordRequired }  // the validated password, whatever is typed later
         viewModelScope.launch {
-            // Skip completeProfile if a prior submit already saved it and
-            // we're only retrying the password step (which can fail
-            // independently — see PASSWORD_SET_FAILED branch below).
-            if (!profileSavedFor(owner)) {
-                val profileResult = accountRepository.completeProfile(name, dob, phoneE164)
-                profileResult.fold(
-                    onSuccess = { savedState[KEY_PROFILE_SAVED_FOR] = owner },
-                    onFailure = { e ->
-                        _ui.update { it.copy(isLoading = false) }
-                        if (e is AgeIneligibleError) {
-                            _nav.value = BootstrapNav.NavigateToAgeIneligible
-                        } else {
-                            val error = if (e is InvalidDisplayNameError) BootstrapError.INVALID_NAME_CHARACTERS else BootstrapError.SAVE_FAILED
-                            _ui.update { it.copy(error = error) }
-                        }
-                        return@launch
+            // Skip completeProfile if a screen lost to process death already saved it: re-sent, it would 409.
+            if (!profileSavedFor(owner?.uid)) {
+                var e = accountRepository.completeProfile(name, dob, phoneE164, password).exceptionOrNull()
+                val validation = e is AgeIneligibleError || e is InvalidDisplayNameError || e is InvalidPasswordError
+                if (e != null && !validation && password != null && owner != null) {
+                    // The server sets the password before it saves the profile, and that revokes this session: an
+                    // answer lost after the set (5xx, timeout, 401, 409) means the password works. A sign-in with it
+                    // proves that; the profile is then re-sent on the new session (the server keeps the password).
+                    if (signedInAgain(SignInStep(owner.uid, owner.email, password))) {
+                        if (e !is ProfileAlreadyCompletedError) e = accountRepository.completeProfile(name, dob, phoneE164, password).exceptionOrNull()
+                        if (e == null || e is ProfileAlreadyCompletedError) return@launch toMain()
+                    } else if (e is ProfileAlreadyCompletedError && firebaseAuth.currentUser?.uid == owner.uid) {
+                        // Completed without this password: the account works with Google, so the owner goes on.
+                        return@launch toMain()
                     }
-                )
-            }
-
-            if (_ui.value.passwordRequired) {
-                passwordStep = owner?.let { it to s.password }  // the validated password, whatever is typed later
-                // Signed out, or another user signed in, since submit: the profile is committed backend-side; the user
-                // has to sign in again to attach a password.
-                val user = stepUser() ?: return@launch passwordSetFailed()
-                try {
-                    user.updatePassword(s.password).await()
-                } catch (e: FirebaseAuthRecentLoginRequiredException) {
-                    // Firebase sets a password only within ~5 minutes of the sign-in; filling this form can take
-                    // longer. A Google user re-confirms the same account (silently when Google can), then retry once.
-                    if (user.providerData.none { it.providerId == GoogleAuthProvider.PROVIDER_ID }) return@launch passwordSetFailed()
-                    // No silent token, or one Firebase refuses (another Google account on this device): Google's chooser.
-                    val idToken = googleAccount.silentIdToken()
-                    if (idToken == null || !reconfirm(idToken)) return@launch run { _nav.value = BootstrapNav.ConfirmGoogle }  // still loading meanwhile
-                    return@launch setPassword()
-                } catch (e: Exception) {
-                    currentCoroutineContext().ensureActive() // a gone screen stops; a cancelled task is a failure
-                    // Profile is saved, password attach failed. Stay on
-                    // screen so the user can retry password without
-                    // re-submitting the profile (profileSavedFor guards
-                    // against duplicate completeProfile calls).
-                    return@launch passwordSetFailed()
                 }
+                if (e != null) {
+                    _ui.update { it.copy(isLoading = false) }
+                    when (e) {
+                        is AgeIneligibleError -> _nav.value = BootstrapNav.NavigateToAgeIneligible
+                        is InvalidDisplayNameError -> _ui.update { it.copy(error = BootstrapError.INVALID_NAME_CHARACTERS) }
+                        is InvalidPasswordError -> _ui.update { it.copy(error = BootstrapError.INVALID_PASSWORD) }
+                        else -> _ui.update { it.copy(error = BootstrapError.SAVE_FAILED) }
+                    }
+                    return@launch
+                }
+                savedState[KEY_PROFILE_SAVED_FOR] = owner?.uid
             }
-
-            _ui.update { it.copy(isLoading = false) }
-            _nav.value = BootstrapNav.NavigateToMain
+            if (password == null) return@launch toMain()
+            // The backend's password set revoked this session: sign in again with the password. Signed out, or another
+            // user signed in, since submit: the profile is committed; the user has to sign in again.
+            if (owner == null) return@launch passwordSetFailed()
+            signInAgain(SignInStep(owner.uid, owner.email, password).also { signInStep = it })
         }
     }
 
-    /** The user's own Google confirmation ([BootstrapNav.ConfirmGoogle]): its id token, or null when cancelled or failed. */
-    fun onGoogleConfirmed(idToken: String?) {
-        if (idToken == null) return passwordSetFailed()
-        viewModelScope.launch { if (reconfirm(idToken)) setPassword() else passwordSetFailed() }
-    }
-
     /**
-     * True when this screen already saved [uid]'s profile. Kept in saved state, since Google's chooser can outlast the
-     * process, and tied to the uid: a re-sent profile that differs gets a 409, another user's save means nothing.
+     * True when this screen already saved [uid]'s profile. Kept in saved state, so a screen restored after process
+     * death doesn't re-send it, and tied to the uid: a re-sent profile that differs gets a 409, another user's save
+     * means nothing.
      */
     private fun profileSavedFor(uid: String?) = uid != null && savedState.get<String>(KEY_PROFILE_SAVED_FOR) == uid
 
-    /** The password step's user, while it is still the one signed in. */
-    private fun stepUser(): FirebaseUser? = firebaseAuth.currentUser?.takeIf { it.uid == passwordStep?.first }
+    private suspend fun signInAgain(step: SignInStep) = if (signedInAgain(step)) toMain() else passwordSetFailed()
 
     /**
-     * Re-authenticates the step's user with [idToken]. Never a new sign-in: Firebase refuses a different Google account
-     * here, so the session can't change hands; that refusal is false.
+     * Signs [step]'s owner in with its password. Never acts on another account: false when someone else is signed in,
+     * and a sign-in that lands on another uid is signed out again.
      */
-    private suspend fun reconfirm(idToken: String): Boolean = try {
-        val user = stepUser()
-        user != null && run { user.reauthenticate(GoogleAuthProvider.getCredential(idToken, null)).await(); true }
-    } catch (e: Exception) {
-        currentCoroutineContext().ensureActive() // a gone screen stops; a cancelled task is a refusal
-        false
+    private suspend fun signedInAgain(step: SignInStep): Boolean {
+        val current = firebaseAuth.currentUser
+        if (step.email == null || (current != null && current.uid != step.uid)) return false
+        return try {
+            val user = firebaseAuth.signInWithEmailAndPassword(step.email, step.password).await().user
+            (user?.uid == step.uid).also { if (!it) firebaseAuth.signOut() }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive() // a gone screen stops; a cancelled task is a failure
+            false
+        }
     }
 
-    private suspend fun setPassword() {
-        val password = passwordStep?.second
-        val user = stepUser()
-        if (password == null || user == null) return passwordSetFailed()
-        try {
-            user.updatePassword(password).await()
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            return passwordSetFailed()
-        }
+    private fun toMain() {
         _ui.update { it.copy(isLoading = false) }
         _nav.value = BootstrapNav.NavigateToMain
     }

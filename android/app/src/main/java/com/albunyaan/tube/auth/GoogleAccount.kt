@@ -1,16 +1,12 @@
 package com.albunyaan.tube.auth
 
 import android.content.Context
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The app's Google sign-in options, and a silent re-confirmation of the Google account already signed in. */
+/** The app's Google sign-in options. */
 @Singleton
 class GoogleAccount @Inject constructor(@ApplicationContext private val context: Context) {
 
@@ -25,16 +21,5 @@ class GoogleAccount @Inject constructor(@ApplicationContext private val context:
             .requestIdToken(context.getString(resId))
             .requestEmail()
             .build()
-    }
-
-    /** A fresh id token for the Google account this device signed in with, without UI; null when that needs the user. */
-    suspend fun silentIdToken(): String? {
-        val options = options() ?: return null
-        return try {
-            GoogleSignIn.getClient(context, options).silentSignIn().await().idToken
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive() // a gone caller stops; a cancelled task is no token
-            null
-        }
     }
 }

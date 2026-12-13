@@ -148,6 +148,7 @@ class RefreshSubscriptionsWorkerSyncTest {
             displayName: String,
             dateOfBirth: LocalDate,
             phoneNumber: String?,
+            password: String?,
         ): Result<AccountState.Loaded> = Result.failure(RuntimeException("stub"))
 
         override fun signOut() {}
