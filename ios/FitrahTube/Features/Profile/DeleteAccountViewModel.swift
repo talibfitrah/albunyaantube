@@ -180,7 +180,7 @@ nonisolated enum DeleteAccountState: Equatable {
         }
         guard provider.isAvailable else { return false }
         do {
-            let credential = try await provider.presentSignIn()
+            let credential = try await provider.presentSignIn(hint: session.user?.email)
             try await auth.reauthenticate(with: credential)
             // Guideline 5.1.1(v): an Apple account's grant is revoked with the code THIS sheet just
             // issued, and before the DELETE — the server destroys the Firebase user the revocation

@@ -582,6 +582,7 @@ struct DeleteAccountTests {
         await settle(fixture)
 
         #expect(fixture.google.presentCount == 1, "the provider sheet was never presented")
+        #expect(fixture.google.hints == ["student@fitrah.test"], "the chooser was not steered to this account")
         #expect(fixture.auth.operations.contains(.reauthenticateCredential))
         #expect(fixture.transport.sent.last?.method == "DELETE")
     }
