@@ -1,0 +1,35 @@
+ios/FitrahTubeTests/DeleteAccountTests.swift
+  s_38b4d722a47913::t_89d5fb6480f067 2104
+ios/FitrahTubeTests/AuthClientTests.swift
+  s_38b4d722a47913::t_89d5fb6480f067 195
+ios/FitrahTube/Features/Bootstrap/ProfileBootstrapViewModel.swift
+  s_38b4d722a47913::t_7103f9b9cc69d9 265,267
+  s_38b4d722a47913::t_74ea26caa0a721 43-44,158,175-176,238,244,271
+ios/FitrahTube/Features/Profile/EditPasswordSheet.swift
+  s_38b4d722a47913::t_89d5fb6480f067 84
+ios/FitrahTubeTests/ProfileBootstrapViewModelTests.swift
+  s_38b4d722a47913::t_87a3f16237ecf3 553,576-608
+  s_38b4d722a47913::t_247a1fd4dc898a 609-610
+ios/FitrahTube/Features/Auth/FirebaseAuthClient.swift
+  s_38b4d722a47913::t_89d5fb6480f067 214-220
+ios/FitrahTube/Features/Auth/AuthClient.swift
+  s_38b4d722a47913::t_89d5fb6480f067 199-201,256
+ios/FitrahTube/App/FakeAuthClient.swift
+  s_38b4d722a47913::t_89d5fb6480f067 45,211-212,221-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7f675bc88b93dae0ee8b8b256b8a27d637b3117",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
