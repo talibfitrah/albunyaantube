@@ -1,0 +1,27 @@
+ios/FitrahTubeUITests/ShortsGestureChecks.swift
+  s_38b4d722a47913::t_54967dfdb94852 83-102
+ios/FitrahTube/Features/Player/ShortsOverlay.swift
+  s_38b4d722a47913::t_799276774a5f4f 288
+  s_38b4d722a47913::t_a939b65caff70a 45,69-73,122-133,254-287,289-298
+ios/FitrahTube/Features/Player/PlayerToolbar.swift
+  s_38b4d722a47913::t_748ddb87a6ea65 227
+  s_38b4d722a47913::t_bc2b5663d05c72 203
+  s_38b4d722a47913::t_0cec1242c46dec 250-271
+  s_38b4d722a47913::t_a192376c2f92b1 272-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff6dc9adee474c9a3e28e12da857853d20e1b039",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
