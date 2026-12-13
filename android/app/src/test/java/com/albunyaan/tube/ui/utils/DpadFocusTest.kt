@@ -232,21 +232,10 @@ class DpadFocusTest {
     }
 
     @Test
-    fun processDeathFindsThePickedRowOnALaterPage() {
-        val (_, rebuilt) = rebornOnPageOne()
+    fun processDeathRestoresFromTheFirstLoadedPageOnly() {
+        val (_, rebuilt) = rebornOnPageOne() // "d" is not on page one: the wait ends there
         assertEquals(null, rebuilt.focusedRow())
-        pageTwo(rebuilt)
-        assertEquals(3, rebuilt.focusedRow())
-    }
-
-    @Test
-    fun aListTheUserScrollsMeanwhileKeepsItsOwnFocus() {
-        val (_, rebuilt) = rebornOnPageOne()
-        current = (0 until 40).map { "v$it" } // a long page, still without "d"
-        rebuilt.adapter!!.notifyDataSetChanged()
-        shadowOf(Looper.getMainLooper()).idle()
-        rebuilt.smoothScrollBy(0, 200) // the user moves on
-        pageTwo(rebuilt)
+        pageTwo(rebuilt) // a later page brings "d", after the user may already be moving
         assertEquals(null, rebuilt.focusedRow())
     }
 
@@ -267,12 +256,4 @@ class DpadFocusTest {
         assertEquals(3, after.focusedRow())
     }
 
-    @Test
-    fun aTargetNotInAListThatStoppedGrowingIsDropped() {
-        val (_, rebuilt) = rebornOnPageOne() // "d" is not on page one
-        rebuilt.requestLayout() // a layout without new rows: the list is done growing
-        shadowOf(Looper.getMainLooper()).idle()
-        pageTwo(rebuilt) // much later, e.g. the user scrolls to load more
-        assertEquals(null, rebuilt.focusedRow())
-    }
 }

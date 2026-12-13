@@ -152,8 +152,6 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
     /** The picked item and which occurrence of it: a playlist may hold a video twice. */
     private var left: Pair<String, Int>? = null
     private var pending: Pair<String, Int>? = null
-    /** Rows the list had when the target was last looked for and not found. */
-    private var rowsSeen = 0
 
     /** From onStop. */
     fun remember(list: RecyclerView?) {
@@ -171,39 +169,26 @@ class DpadReturnFocus(private val idAt: (position: Int) -> String?) {
     fun viewCreated(savedState: Bundle?) {
         pending = left ?: savedState?.getString(KEY)?.let { it to savedState.getInt(KEY_NTH) }
         left = null
-        rowsSeen = 0
-    }
-
-    /** The user scrolling the list ends the wait: focus is theirs by then. */
-    private val dropOnScroll = object : RecyclerView.OnScrollListener() {
-        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-            if (newState != RecyclerView.SCROLL_STATE_IDLE) pending = null
-        }
     }
 
     /**
-     * Once [list] holds its rows again. After process death they come back page by page: while the list is hidden,
-     * empty or still growing it waits for its next layout; once it stops growing without the item, it gives up.
-     * ponytail: only pages that load on their own count (a cache, autofill); a target deeper than the user has to
-     * scroll to focuses nothing. Driving pagination to reach it is the upgrade if that matters.
+     * Once [list] holds its rows again: while it is hidden or empty (after process death its rows load later) it waits
+     * for its next layout; once rows show without the item, it gives up.
+     * ponytail: only the first loaded page counts, so after process death a target on a later page focuses nothing.
+     * Upgrade if that matters: re-check from an AdapterDataObserver as pages arrive, cancelled by the user's first
+     * key or scroll.
      */
     fun restore(list: RecyclerView) {
         val target = pending ?: return
-        list.removeOnScrollListener(dropOnScroll)
-        list.addOnScrollListener(dropOnScroll)
         fun focusRow(position: Int) = list.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() != null
         list.doOnLayout {
             if (pending !== target) return@doOnLayout
             if (list.isInTouchMode || !list.isAttachedToWindow) return@doOnLayout run { pending = null }
             val (id, nth) = target
-            val rows = list.adapter?.itemCount ?: 0
             // ponytail: linear scan of the loaded rows; fine for paged lists of hundreds.
-            val position = (0 until rows).filter { idAt(it) == id }.getOrNull(nth)
+            val position = (0 until (list.adapter?.itemCount ?: 0)).filter { idAt(it) == id }.getOrNull(nth)
             if (position == null) {
-                if (list.isVisible && idAt(0) != null) { // rows are showing: give up unless more came since last look
-                    if (rows <= rowsSeen) return@doOnLayout run { pending = null }
-                    rowsSeen = rows
-                }
+                if (list.isVisible && idAt(0) != null) return@doOnLayout run { pending = null } // rows show without it
                 // Posted: inside a layout callback the list still reads as layout-requested.
                 return@doOnLayout list.doOnNextLayout { list.post { restore(list) } }
             }
