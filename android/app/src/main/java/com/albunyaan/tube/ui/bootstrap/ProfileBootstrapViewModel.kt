@@ -80,13 +80,6 @@ class ProfileBootstrapViewModel @Inject constructor(
          * password→Google via account linking on LoginView).
          */
         val passwordRequired: Boolean = false,
-        /**
-         * True once accountRepository.completeProfile() has returned
-         * success in this session. If the subsequent updatePassword call
-         * fails, the user can retry without re-sending the profile data
-         * (which the backend may reject as duplicate).
-         */
-        val profileSaved: Boolean = false,
         val isLoading: Boolean = false,
         val error: BootstrapError? = null,
         /** Fields the user has changed; seeds and setText echoes don't count. */
@@ -95,11 +88,17 @@ class ProfileBootstrapViewModel @Inject constructor(
         val left: Set<BootstrapField> = emptySet(),
     )
 
-    private val _ui = MutableStateFlow(UiState(profileSaved = profileSavedFor(firebaseAuth.currentUser?.uid)))
+    private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private val _nav = MutableStateFlow<BootstrapNav>(BootstrapNav.Idle)
     val nav: StateFlow<BootstrapNav> = _nav.asStateFlow()
+
+    /**
+     * The uid and password the password step started with. Memory only, never saved state: a screen restored after
+     * process death has none, so it asks the user to try again instead of setting an empty password.
+     */
+    private var passwordStep: Pair<String, String>? = null
 
     /**
      * Returns the first validation error in field-order, or null when the
@@ -245,10 +244,7 @@ class ProfileBootstrapViewModel @Inject constructor(
             if (!profileSavedFor(owner)) {
                 val profileResult = accountRepository.completeProfile(name, dob, phoneE164)
                 profileResult.fold(
-                    onSuccess = {
-                        savedState[KEY_PROFILE_SAVED_FOR] = owner
-                        _ui.update { it.copy(profileSaved = true) }
-                    },
+                    onSuccess = { savedState[KEY_PROFILE_SAVED_FOR] = owner },
                     onFailure = { e ->
                         _ui.update { it.copy(isLoading = false) }
                         if (e is AgeIneligibleError) {
@@ -280,7 +276,7 @@ class ProfileBootstrapViewModel @Inject constructor(
                 } catch (e: Exception) {
                     // Profile is saved, password attach failed. Stay on
                     // screen so the user can retry password without
-                    // re-submitting the profile (profileSaved guards
+                    // re-submitting the profile (profileSavedFor guards
                     // against duplicate completeProfile calls).
                     return@launch passwordSetFailed()
                 }
@@ -290,12 +286,6 @@ class ProfileBootstrapViewModel @Inject constructor(
             _nav.value = BootstrapNav.NavigateToMain
         }
     }
-
-    /**
-     * The uid and password the password step started with. Memory only, never saved state: a screen restored after
-     * process death has none, so it asks the user to try again instead of setting an empty password.
-     */
-    private var passwordStep: Pair<String, String>? = null
 
     /** The user's own Google confirmation ([BootstrapNav.ConfirmGoogle]): its id token, or null when cancelled or failed. */
     fun onGoogleConfirmed(idToken: String?) {

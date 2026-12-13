@@ -473,8 +473,11 @@ class ProfileBootstrapViewModelTest {
         advanceUntilIdle()
         verify(user, times(2)).reauthenticate(any()) // the same user is re-confirmed; Firebase refuses another account
         assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
-        assertTrue(viewModel.ui.value.profileSaved)
         assertNotEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+
+        viewModel.submit() // Continue again: only the password step is retried
+        advanceUntilIdle()
+        verify(repository, times(1)).completeProfile(any(), any(), anyOrNull())
     }
 
     @Test fun `a different Firebase user by the time the chooser returns gets no password`() = runTest(dispatcher) {

@@ -5,6 +5,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -14,7 +15,6 @@ import androidx.navigation.fragment.findNavController
 import com.albunyaan.tube.R
 import com.albunyaan.tube.auth.AuthRepository
 import com.albunyaan.tube.auth.GoogleAccount
-import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
 import com.google.android.material.button.MaterialButton
@@ -291,7 +291,7 @@ class ProfileBootstrapFragment : Fragment(R.layout.fragment_profile_bootstrap) {
         dobLayout.setErrorIfChanged(msg(onField.takeIf {
             it == BootstrapError.INVALID_DOB || it == BootstrapError.UNDER_AGE
         }))
-        // PASSWORD_SET_FAILED: profile already saved; retry the password step (profileSaved
+        // PASSWORD_SET_FAILED: profile already saved; retry the password step (the saved-profile marker
         // guards against a duplicate completeProfile call).
         passwordLayout.setErrorIfChanged(msg(onField.takeIf {
             it == BootstrapError.INVALID_PASSWORD || it == BootstrapError.PASSWORD_SET_FAILED
