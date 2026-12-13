@@ -1,0 +1,19 @@
+ios/FitrahTube/Features/Auth/FirebaseAuthClient.swift
+  s_38b4d722a47913::t_3fe497e326b430 198-201,204-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2f6c243ce2fc7be3fa33928177fd2f37f4415eb",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
