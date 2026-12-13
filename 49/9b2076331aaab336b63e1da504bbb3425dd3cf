@@ -1,0 +1,23 @@
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/ShortsPageViewHolder.kt
+  s_38b4d722a47913::t_ae1b6c27790d61 117-118
+android/app/src/test/java/com/albunyaan/tube/ui/shorts/ShortsPageDpadTest.kt
+  s_38b4d722a47913::t_741c95ec9c1309 12,52-66,71-73
+  s_38b4d722a47913::t_a1b325c06c8724 21,67-70
+  s_38b4d722a47913::t_822c0db9bc4764 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "499b2076331aaab336b63e1da504bbb3425dd3cf",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
