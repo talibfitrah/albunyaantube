@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import com.albunyaan.tube.util.ReconnectCallback
 import android.util.Log
+import androidx.appcompat.app.AppCompatDelegate
+import com.albunyaan.tube.preferences.SettingsPreferences
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -125,6 +127,13 @@ class AlBunyaanApplication : Application(), Configuration.Provider, DefaultLifec
 
     override fun onCreate() {
         super<Application>.onCreate()
+        // The saved theme, before any activity exists, so AppCompat builds every activity's configuration with it.
+        // Set first in MainActivity.onCreate it only patched resources the system had built in the phone's mode, and
+        // the first WebView (the nsig solver, for a video with dubbed audio) rebuilt them: the app turned dark on a
+        // dark phone with Light chosen.
+        AppCompatDelegate.setDefaultNightMode(
+            SettingsPreferences.nightMode(SettingsPreferences.getCachedTheme(this) ?: SettingsPreferences.THEME_SYSTEM)
+        )
         applyAuthEmulatorOverrideIfConfigured()
         Log.d(TAG, "Application initialized with Hilt DI")
 

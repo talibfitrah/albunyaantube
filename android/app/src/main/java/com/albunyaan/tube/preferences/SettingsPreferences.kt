@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.LocaleManagerCompat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,6 +48,13 @@ class SettingsPreferences(private val context: Context) {
          */
         fun getCachedTheme(context: Context): String? {
             return getCachePrefs(context).getString(CACHE_THEME_KEY, null)
+        }
+
+        /** AppCompat's night mode for a theme selection. */
+        fun nightMode(themeSelection: String): Int = when (themeSelection) {
+            THEME_SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            THEME_DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            else -> AppCompatDelegate.MODE_NIGHT_NO
         }
 
         /**

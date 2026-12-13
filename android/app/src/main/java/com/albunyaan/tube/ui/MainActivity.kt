@@ -636,12 +636,7 @@ class MainActivity : AppCompatActivity() {
      * Apply a theme selection.
      */
     private fun applyTheme(themeSelection: String) {
-        val mode = when (themeSelection) {
-            SettingsPreferences.THEME_SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            SettingsPreferences.THEME_DARK -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_NO
-        }
-        AppCompatDelegate.setDefaultNightMode(mode)
+        AppCompatDelegate.setDefaultNightMode(SettingsPreferences.nightMode(themeSelection))
     }
 
     /**
