@@ -875,8 +875,7 @@ class PlayerViewModel @Inject constructor(
             currentItem = opening
             updateState { it.copy(streamState = StreamState.Loading, currentItem = opening.gateChannelName()) }
             startupWait = viewModelScope.launch(dispatcher) {
-                // ponytail: a load slower than this streams; raise it if real devices list files slower.
-                withTimeoutOrNull(STARTUP_LOAD_WAIT_MS) { startupLoad.join() }
+                downloadRepository.awaitStartupLoad()
                 waitedForStartupLoad = true
                 startupWait = null
                 loadVideo(videoId, title, channelName, thumbnailUrl, description, durationSeconds, viewCount, sourceChannelId, liveChannelId, liveLink, channelQueue)
@@ -2222,8 +2221,6 @@ class PlayerViewModel @Inject constructor(
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val RETRY_BASE_DELAY_MS = 1000L
         private const val EXTRACTOR_TIMEOUT_MS = 20000L // 20s timeout for extraction (NewPipe can be slow)
-        /** Longest a first open waits for the download list's startup load before it streams. */
-        private const val STARTUP_LOAD_WAIT_MS = 2_000L
         private const val QUALITY_SWITCH_DEBOUNCE_MS = 300L // Debounce delay for quality switches
         /** A failed live refresh retries this often inside the lead window (Task 26 hand-off). */
         private const val LIVE_REFRESH_RETRY_MS = 2 * 60 * 1000L

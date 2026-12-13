@@ -262,14 +262,17 @@ class DownloadRepositoryTest {
         }
 
     @Test
-    fun `a copy saved before the detector existed is asked about once per process`() =
+    fun `a copy saved before the detector existed is asked about until it has an answer`() =
         runTest {
             // Offline the detector cannot ask, so a Short saved before enqueue asked it would open as a video.
             val downloadId = "VBa1gUirtjg_1700000000000"
             val tempFile = storage.createTempFile(downloadId, "run")
             tempFile.writeBytes(byteArrayOf(1, 2, 3))
             storage.commit(downloadId, audioOnly = false, tempFile)
-            val detector: com.albunyaan.tube.data.shorts.ShortsDetector = org.mockito.kotlin.mock()
+            // No answer first (offline, a timeout), then YouTube's.
+            val detector: com.albunyaan.tube.data.shorts.ShortsDetector = org.mockito.kotlin.mock {
+                onBlocking { isShort(org.mockito.kotlin.any(), org.mockito.kotlin.any()) }.thenReturn(null, true)
+            }
 
             val restarted = DefaultDownloadRepository(
                 workManager = workManager,
@@ -284,10 +287,13 @@ class DownloadRepositoryTest {
             advanceUntilIdle()
             org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg", 10_000) }
 
-            // No answer (the mock's null: offline, a timeout) is not asked again in this process.
+            // No answer: the Downloads screen's listing asks again; an answer is never asked again.
             restarted.refreshPersistedDownloads()
             advanceUntilIdle()
-            org.mockito.kotlin.verifyBlocking(detector) { isShort("VBa1gUirtjg", 10_000) }
+            org.mockito.kotlin.verifyBlocking(detector, org.mockito.kotlin.times(2)) { isShort("VBa1gUirtjg", 10_000) }
+            restarted.refreshPersistedDownloads()
+            advanceUntilIdle()
+            org.mockito.kotlin.verifyBlocking(detector, org.mockito.kotlin.times(2)) { isShort("VBa1gUirtjg", 10_000) }
         }
 
     private fun repository(scope: CoroutineScope): DefaultDownloadRepository =

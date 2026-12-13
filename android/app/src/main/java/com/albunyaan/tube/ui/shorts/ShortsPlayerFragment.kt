@@ -294,7 +294,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             mpdRegistry = mpdRegistry,
             featureFlags = playbackFeatureFlags,
             isOnline = networkMonitor::isCurrentlyOnline,
-            savedCopy = downloadRepository::savedCopyOf,
+            // As the regular player's first open, a cold start waits for the saved files to be listed.
+            savedCopy = { downloadRepository.awaitStartupLoad(); downloadRepository.savedCopyOf(it) },
             savedCopyHidden = { savedCopyHidden(it, contentService, exclusions) },
         )
 
@@ -734,8 +735,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
      */
     private fun maybeEnumerateDubsForShort(videoId: String, resolved: ResolvedStreams) {
         if (resolved.availableAudioLanguages().size >= 2) return
-        // A saved copy (PlayerBinder's local file) streams nothing to dub, as the regular player's saved copy.
-        if (resolved.videoTracks.isEmpty() && resolved.hlsUrl == null && resolved.dashUrl == null) return
+        if (binder?.playsSavedCopy(videoId) == true) return // a local file streams nothing to dub
         if (videoId != currentVideoId()) return
         if (dubLanguagesByVideoId.containsKey(videoId)) return
         if (!dubEnumerating.add(videoId)) return
@@ -791,6 +791,7 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
 
     private fun downloadShort(idx: Int) {
         val item = viewModel.items.value.getOrNull(idx) ?: return
+        if (binder?.playsSavedCopy(item.id) == true) return showToast(R.string.library_saved)
         val resolved = binder?.resolvedStreamsFor(item.id)
         // No title yet: a download is never saved without one (the resolve fills it in a moment).
         if (resolved == null || item.title.isBlank()) {
@@ -819,6 +820,8 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
             android.view.Gravity.END,
         )
         popup.menuInflater.inflate(R.menu.menu_shorts_kebab, popup.menu)
+        // A local file has one quality (the regular player hides it for a download too).
+        popup.menu.findItem(R.id.action_quality).isVisible = currentVideoId()?.let { binder?.playsSavedCopy(it) } != true
         popup.showIcons()
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {

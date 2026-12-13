@@ -93,8 +93,8 @@ class PlayerBinder private constructor(
     private val mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
     private val featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
     private val isOnline: () -> Boolean = { true },
-    /** A completed saved copy of a video id whose file is on disk, or null (DownloadRepository.savedCopyOf). */
-    private val savedCopy: (String) -> DownloadEntry? = { null },
+    /** A completed saved copy of a video id whose file is on disk, or null (DownloadRepository.savedCopyOf, once listed). */
+    private val savedCopy: suspend (String) -> DownloadEntry? = { null },
     /** The stream gates a saved copy passes online ([com.albunyaan.tube.download.savedCopyHidden]). */
     private val savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
 ) {
@@ -108,7 +108,7 @@ class PlayerBinder private constructor(
         mpdRegistry: com.albunyaan.tube.player.SyntheticDashMpdRegistry? = null,
         featureFlags: com.albunyaan.tube.player.PlaybackFeatureFlags? = null,
         isOnline: () -> Boolean = { true },
-        savedCopy: (String) -> DownloadEntry? = { null },
+        savedCopy: suspend (String) -> DownloadEntry? = { null },
         savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
     ) : this(
         player = player,
@@ -133,7 +133,7 @@ class PlayerBinder private constructor(
         attach: PlayerViewAttach,
         dataSourceFactoryProvider: com.albunyaan.tube.player.SegmentDataSourceFactoryProvider,
         isOnline: () -> Boolean = { true },
-        savedCopy: (String) -> DownloadEntry? = { null },
+        savedCopy: suspend (String) -> DownloadEntry? = { null },
         savedCopyHidden: suspend (DownloadRequest) -> Boolean = { false },
     ) : this(
         null, playerRepository, null, ops, attach, dataSourceFactoryProvider,
@@ -301,6 +301,7 @@ class PlayerBinder private constructor(
             return
         }
         val myGen = generation.incrementAndGet()
+        savedCopyPlaying = null
         boundSourceChannelId = sourceChannelId
         boundVideoId = videoId
 
@@ -413,6 +414,11 @@ class PlayerBinder private constructor(
         )
     }
 
+    /** The Short bound to its saved file: as the regular player playing a download, nothing to download, no quality. */
+    @Volatile private var savedCopyPlaying: String? = null
+
+    fun playsSavedCopy(videoId: String): Boolean = savedCopyPlaying == videoId
+
     private suspend fun prepareAndPlay(
         videoId: String,
         myGen: Int,
@@ -436,6 +442,7 @@ class PlayerBinder private constructor(
                 videoId, emptyList(), emptyList(), durationSeconds = copy.request.durationSeconds,
                 title = copy.request.title, uploaderChannelId = copy.request.channelId, uploaderName = copy.request.channelName,
             )
+            savedCopyPlaying = videoId
             _resolvedEvents.tryEmit(videoId to local)
             val factory = dataSourceFactoryProvider.forStreams(local)
             playerOps.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))

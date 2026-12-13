@@ -35,6 +35,9 @@ interface DownloadRepository {
     /** The startup load that first lists the saved files; null when there is none to wait for. */
     val startupLoad: kotlinx.coroutines.Job? get() = null
 
+    /** Waits for [startupLoad] at most 2 s, so a process's first open finds its saved copy; a slower load streams. */
+    suspend fun awaitStartupLoad() { startupLoad?.let { withTimeoutOrNull(2_000L) { it.join() } } }
+
     /** A completed download of [videoId] whose file is on disk; a video copy before an audio-only one. */
     fun savedCopyOf(videoId: String): DownloadEntry? =
         downloads.value
@@ -131,7 +134,7 @@ class DefaultDownloadRepository(
     private val paused = ConcurrentHashMap.newKeySet<String>()
 
     override val downloads: StateFlow<List<DownloadEntry>> = entries.asStateFlow()
-    // ponytail: ids the backfill asked this process; a null answer (offline, a timeout) waits for the next launch.
+    // Ids the backfill answered or is asking this process; a null answer (offline, a timeout) is asked at the next listing.
     private val shortsAsked = ConcurrentHashMap.newKeySet<String>()
 
     override val startupLoad: kotlinx.coroutines.Job = scope.launch {
@@ -207,10 +210,12 @@ class DefaultDownloadRepository(
         }
         removeMissingCompletedDownloads(downloadFiles.keys)
         // A copy saved before enqueue asked the detector has no answer, so offline it would open as a video. Each id is
-        // asked once per process, in the background (a waiting player never waits on it); isShort answers a known id at once.
+        // asked in the background (a waiting player never waits on it) until it has an answer; isShort answers a known id at once.
         val unasked = entries.value.filter { it.status == DownloadStatus.COMPLETED }.map { it.request.videoId }
             .filter(shortsAsked::add)
-        if (unasked.isNotEmpty()) scope.launch { unasked.forEach { shortsDetector.isShort(it, BACKGROUND_ASK_MS) } }
+        if (unasked.isNotEmpty()) scope.launch {
+            unasked.forEach { if (shortsDetector.isShort(it, BACKGROUND_ASK_MS) == null) shortsAsked.remove(it) }
+        }
     }
 
     private suspend fun activeDownloadWorkInfo(downloadId: String): WorkInfo? = withContext(Dispatchers.IO) {

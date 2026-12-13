@@ -725,8 +725,36 @@ class PlayerBinderTest {
             assertEquals("S", id)
             assertEquals(listOf("Saved S", "UCs", "Channel S", 42), listOf(local.title, local.uploaderChannelId, local.uploaderName, local.durationSeconds))
             assertTrue("a local file has no tracks to pick", local.audioTracks.isEmpty() && local.videoTracks.isEmpty())
+            assertTrue("nothing to download or pick a quality for", binder.playsSavedCopy("S"))
+            binder.bind(org.mockito.kotlin.mock(), "T") // a streamed Short
+            assertFalse(binder.playsSavedCopy("S") || binder.playsSavedCopy("T"))
             collecting.cancel()
         }
+    }
+
+    @Test
+    fun aColdStartWaitsForTheSavedFilesToBeListed() = runTest(dispatcher) {
+        // As the regular player's first open: before the startup listing, the saved copy is not known yet.
+        val ops = RecordingPlayerOps()
+        val repo = TestPlayerRepository()
+        val file = java.io.File.createTempFile("short", ".mp4").apply { deleteOnExit() }
+        val downloads = com.albunyaan.tube.ui.player.FakeDownloadRepository()
+        val listing = kotlinx.coroutines.Job()
+        downloads.startupLoad = listing
+        val binder = PlayerBinder(
+            repo, ops, RecordingAttach(),
+            org.mockito.kotlin.mock { on { forStreams(org.mockito.kotlin.any()) } doReturn org.mockito.kotlin.mock() },
+            isOnline = { false },
+            savedCopy = { downloads.awaitStartupLoad(); downloads.savedCopyOf(it) }, // ShortsPlayerFragment's wiring
+        )
+
+        binder.bind(org.mockito.kotlin.mock(), "S")
+        downloads.entries.value = listOf(savedS.copy(filePath = file.path))
+        listing.complete()
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("no network resolve for a saved copy", repo.calls.isEmpty())
+        assertEquals(file.toURI().toString(), ops.mediaSources.single().mediaItem.localConfiguration?.uri.toString())
     }
 
     @Test
