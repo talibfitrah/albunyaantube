@@ -4,7 +4,8 @@ import android.content.Context
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,9 +32,8 @@ class GoogleAccount @Inject constructor(@ApplicationContext private val context:
         val options = options() ?: return null
         return try {
             GoogleSignIn.getClient(context, options).silentSignIn().await().idToken
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive() // a gone caller stops; a cancelled task is no token
             null
         }
     }

@@ -84,7 +84,7 @@ class ShortsPageDpadTest {
         val video = holder.itemView.findViewById<View>(R.id.shortTapTarget).apply { setOnClickListener {} }
         shadowOf(Looper.getMainLooper()).idle()
 
-        holder.takeDpadFocus { false } // a lone Short, or a swipe still settling
+        holder.takeDpadFocus { false } // a lone Short, or either end of the queue
         assertFalse(video.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
         assertFalse(video.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)))
     }

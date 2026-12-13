@@ -635,4 +635,20 @@ class ProfileBootstrapViewModelTest {
         assertNull(viewModel.ui.value.error)
         verify(user, times(1)).updatePassword(any()) // only the first, refused attempt
     }
+
+    @Test fun `a cancelled Google task is a password failure, not a stuck screen`() = runTest(dispatcher) {
+        val user = googleUserSignedInLongAgo()
+        googleAccount.stub { onBlocking { silentIdToken() } doReturn null }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        whenever(user.reauthenticate(any())).thenReturn(Tasks.forCanceled()) // the task, not our screen, is cancelled
+
+        viewModel.consumeNav()
+        viewModel.onGoogleConfirmed("google-id-token")
+        advanceUntilIdle()
+
+        assertEquals(BootstrapError.PASSWORD_SET_FAILED, viewModel.ui.value.error)
+        assertFalse(viewModel.ui.value.isLoading)
+    }
 }

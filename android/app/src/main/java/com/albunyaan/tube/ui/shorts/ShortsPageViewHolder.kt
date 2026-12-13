@@ -107,7 +107,7 @@ class ShortsPageViewHolder(
         val towardColumn = if (rtl) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
         video.setOnKeyListener { _, keyCode, event ->
             event.action == KeyEvent.ACTION_DOWN && when (keyCode) {
-                // Nowhere to step (a lone Short, a swipe settling): not handled, so focus search goes on.
+                // Nowhere to step (a lone Short, either end of the queue): not handled, so focus search goes on.
                 KeyEvent.KEYCODE_DPAD_DOWN -> step(1)
                 KeyEvent.KEYCODE_DPAD_UP -> step(-1)
                 towardColumn -> binding.shortActionRail.requestFocus()

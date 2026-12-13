@@ -638,8 +638,10 @@ class ShortsPlayerFragment : Fragment(R.layout.fragment_shorts_player) {
         }
     }
 
-    /** Remote Down/Up on a Short: the next/previous one, as a swipe would; a Short playing alone has none. */
-    /** False when there is nowhere to step, so the key goes on to focus search. */
+    /**
+     * Remote Down/Up on a Short: the next/previous one, as a swipe would; a Short playing alone has none. False when
+     * there is nowhere to step, so the key goes on to focus search.
+     */
     private fun stepShort(delta: Int): Boolean {
         val pager = binding?.shortsPager ?: return false
         if (!pager.isUserInputEnabled) return false
