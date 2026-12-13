@@ -659,6 +659,23 @@ struct OfflineManagerTests {
         await waitUntil { rig.persisted(id: id)?.status == OfflineStatus.completed.rawValue }
     }
 
+    /// The user's Resume starts the count over: two strikes, Pause, Resume, and three more before the row fails.
+    @Test func aResumeStartsTheInterruptionCountOver() async throws {
+        let rig = makeRig(.hls, join: { _, _, _ in throw AVError(.operationInterrupted) },
+                          rejoinDelay: .seconds(30)); defer { rig.cleanUp() }
+        let id = await save(rig, audioOnly: false)
+        try Data(count: 500).write(to: rig.directory.appending(path: "\(id).m4a"))
+        try Data(count: 4_000).write(to: rig.directory.appending(path: "\(id).tmp"))
+        for _ in 0..<2 { await rig.manager.handle(.finished(id: id)) }
+        await rig.manager.pause(id)
+        await rig.manager.resume(id)                                    // joins from disk: strike one of three
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue, "the Resume kept the old strikes")
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.running.rawValue)
+        await rig.manager.handle(.finished(id: id))
+        #expect(rig.persisted(id: id)?.status == OfflineStatus.failed.rawValue)
+    }
+
     /// Paused inside the wait: the re-run does nothing, and the Resume joins from disk.
     @Test func aPauseInsideTheRejoinWaitLeavesTheJoinToTheResume() async throws {
         let calls = Counter()

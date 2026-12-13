@@ -187,7 +187,7 @@ actor OfflineManager: OfflineSaving {
     /// How long an interrupted join waits before it runs again (a test seam too).
     private let rejoinDelay: Duration
     /// Joins interrupted in a row, per save: an export that is always interrupted must end somewhere. Only a join that
-    /// began in the foreground counts; one in the background (a lecture playing) is expected to be interrupted.
+    /// is interrupted in the foreground counts; in the background (a lecture playing) an interruption is expected.
     private var interruptions: [String: Int] = [:]
     /// Whether the app is in the foreground (a test seam too).
     private let isActive: @MainActor @Sendable () -> Bool
@@ -677,7 +677,6 @@ actor OfflineManager: OfflineSaving {
             // (on disk, or the 416) and joins again with no download: on a near-full phone it is the join's space that
             // is short, not the walks'. A half that cannot be read is the exception (`unreadable`, below).
             let keep = row.audioOnly ? nil : row.resumeData
-            let startedActive = await isActive()
             do {
                 if row.audioOnly {
                     try? FileManager.default.removeItem(at: destination)
@@ -706,8 +705,8 @@ actor OfflineManager: OfflineSaving {
                     // Nothing is wrong with the halves: the app ran out of background time or was suspended. The
                     // row stays running and claimed, and the join runs again once the app is in the foreground;
                     // killed first, the relaunch joins it from disk (`begin`). The wait counts suspended time too.
-                    // The third foreground join in a row interrupted fails the row, halves and token kept, for Retry.
-                    if startedActive { interruptions[id, default: 0] += 1 }
+                    // The third foreground interruption in a row fails the row, halves and token kept, for Retry.
+                    if await isActive() { interruptions[id, default: 0] += 1 }
                     guard interruptions[id, default: 0] < 3 else {
                         await fail(id, .unknown, resumeData: keep)
                         return
@@ -1289,8 +1288,11 @@ actor OfflineManager: OfflineSaving {
     private func rejoin(_ id: String, _ attempt: Int?) async {
         // In the background but alive (a lecture playing), the export would only be interrupted again.
         // ponytail: polls at the rejoin delay while backgrounded; observe didBecomeActive if that ever costs.
-        while !(await isActive()) { try? await Task.sleep(for: rejoinDelay) }
-        guard let attempt, await read(id: id)?.status == .running, stillCurrent(id, attempt) else { return }
+        guard let attempt else { return }
+        while !(await isActive()) {
+            guard stillCurrent(id, attempt), (try? await Task.sleep(for: rejoinDelay)) != nil else { return }
+        }
+        guard await read(id: id)?.status == .running, stillCurrent(id, attempt) else { return }
         await handle(.finished(id: id))
     }
 
