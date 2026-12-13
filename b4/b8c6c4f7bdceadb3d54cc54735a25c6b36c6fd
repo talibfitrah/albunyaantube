@@ -1,0 +1,21 @@
+ios/FitrahTube/Features/Offline/OfflineManager.swift
+  s_38b4d722a47913::t_dffd2414615921 189-190,192-193,220-221,236,332-335,680,683,707,709-710,1290-1293
+ios/FitrahTubeTests/OfflineManagerTests.swift
+  s_38b4d722a47913::t_07ca4c9163d73c 174-175,224-225,627,636-681,4022-4031
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4b8c6c4f7bdceadb3d54cc54735a25c6b36c6fd",
+  "prompts": {},
+  "sessions": {
+    "s_38b4d722a47913": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcc5ce91-f757-4c81-8061-5030ebaff6e8",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
