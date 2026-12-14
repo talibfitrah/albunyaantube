@@ -8,11 +8,11 @@ import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AgeIneligibleError
 import com.albunyaan.tube.auth.InvalidDisplayNameError
 import com.albunyaan.tube.auth.InvalidPasswordError
-import com.albunyaan.tube.auth.PasswordNotSetError
 import com.albunyaan.tube.auth.ProfileAlreadyCompletedError
 import com.albunyaan.tube.util.PhoneFormat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseUser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import retrofit2.HttpException
+import java.io.IOException
 
 import java.time.Clock
 import java.time.LocalDate
@@ -100,6 +102,12 @@ class ProfileBootstrapViewModel @Inject constructor(
      */
     private class SignInStep(val uid: String, val email: String?, val password: String)
     private var signInStep: SignInStep? = null
+
+    /**
+     * The form's account, pinned by the first submit (nobody can change accounts on this screen before it): every later
+     * submit acts for it, even after Firebase signs its revoked session out. Memory only; a restored screen re-reads it.
+     */
+    private var formOwner: FirebaseUser? = null
 
     /**
      * Returns the first validation error in field-order, or null when the
@@ -243,16 +251,13 @@ class ProfileBootstrapViewModel @Inject constructor(
             return
         }
         // The form's owner, before anything suspends: the sign-in below must still be for this user.
-        val owner = firebaseAuth.currentUser
+        val owner = formOwner ?: firebaseAuth.currentUser.also { formOwner = it }
         val password = s.password.takeIf { s.passwordRequired }  // the validated password, whatever is typed later
         viewModelScope.launch {
             // Skip completeProfile if a screen lost to process death already saved it: re-sent, it would 409.
             if (!profileSavedFor(owner?.uid)) {
                 var e = accountRepository.completeProfile(name, dob, phoneE164, password).exceptionOrNull()
-                // Refusals that come before the server sets anything, and its own "set failed": no sign-in owed.
-                val nothingSet = e is AgeIneligibleError || e is InvalidDisplayNameError || e is InvalidPasswordError ||
-                    e is PasswordNotSetError
-                if (e != null && !nothingSet && password != null && owner != null) {
+                if (e != null && mayHaveSetPassword(e) && password != null && owner != null) {
                     // The server sets the password before it saves the profile, and that revokes this session: an
                     // answer lost after the set (5xx, timeout, 401, 409) means the password works. A sign-in with it
                     // proves that; the profile is then re-sent on the new session (the server keeps the password).
@@ -292,6 +297,15 @@ class ProfileBootstrapViewModel @Inject constructor(
      * means nothing.
      */
     private fun profileSavedFor(uid: String?) = uid != null && savedState.get<String>(KEY_PROFILE_SAVED_FOR) == uid
+
+    /**
+     * The answers a password POST can give after the server set the password: none (I/O), a 401 on the session the set
+     * revoked, a 5xx (not its own PASSWORD_SET_FAILED, a separate type), and the 409 of a POST whose answer was lost.
+     * Every other refusal comes before anything is set: probing then only feeds Firebase's lockout (429), or signs a
+     * blocked account (403) back in.
+     */
+    private fun mayHaveSetPassword(e: Throwable) = e is IOException || e is ProfileAlreadyCompletedError ||
+        (e is HttpException && (e.code() == 401 || e.code() >= 500))
 
     /** After a 200 that carried [step]'s password. */
     private suspend fun signInAgain(step: SignInStep) {

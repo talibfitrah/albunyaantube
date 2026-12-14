@@ -586,6 +586,56 @@ class ProfileBootstrapViewModelTest {
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
+    private fun httpError(code: Int) = retrofit2.HttpException(retrofit2.Response.error<Any>(code, "".toResponseBody()))
+
+    /** 403 (unverified email, blocked envelope), 404, 429, a plain 400: refused before anything was set. */
+    @Test fun `a refusal that sets nothing tries no sign-in`() = runTest(dispatcher) {
+        googleOwner()
+        signInAnswers(signedInAs("uid-1"))
+        for (code in listOf(400, 403, 404, 429)) {
+            profileAnswers(Result.failure(httpError(code)))
+            fillGoogleSignUpForm()
+            viewModel.submit()
+            advanceUntilIdle()
+            assertEquals("$code", BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        }
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any())
+    }
+
+    @Test fun `a 503 save may have set the password, so it signs in first`() = runTest(dispatcher) {
+        googleOwner()
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull())).thenReturn(Result.failure(httpError(503)), saved())
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth).signInWithEmailAndPassword("a@b.com", "longenough1")
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `the form keeps its owner after Firebase signs the revoked session out`() = runTest(dispatcher) {
+        googleOwner()
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
+            .thenReturn(Result.failure(java.io.IOException("timeout")), Result.failure(httpError(401)), saved())
+        whenever(firebaseAuth.signInWithEmailAndPassword(any(), any())).thenAnswer {
+            whenever(firebaseAuth.currentUser).thenReturn(null) // the set revoked the session; Firebase signed it out
+            Tasks.forException<AuthResult>(java.io.IOException("offline"))
+        }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+
+        signInAnswers(signedInAs("uid-1"))
+        viewModel.submit() // the unsigned POST 401s; the owner's password is still tried
+        advanceUntilIdle()
+
+        verify(firebaseAuth, times(2)).signInWithEmailAndPassword("a@b.com", "longenough1")
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
     @Test fun `a 500 PASSWORD_SET_FAILED tries no sign-in, and the retry re-sends the profile`() = runTest(dispatcher) {
         googleOwner()
         whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
