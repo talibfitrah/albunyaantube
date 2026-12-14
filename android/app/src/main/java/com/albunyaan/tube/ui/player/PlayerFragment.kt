@@ -239,8 +239,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var castContext: com.google.android.gms.cast.framework.CastContext? = null
     private var exoNextButton: View? = null
     private var exoPrevButton: View? = null
-    /** Saved shell root background before fullscreen (restored on exit for light mode compat) */
-    private var savedShellBackground: android.graphics.drawable.Drawable? = null
     /**
      * A/V sync: when non-null, audio is muted until onRenderedFirstFrame() fires
      * so the user doesn't hear audio before the first video frame is visible.
@@ -914,12 +912,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     override fun onDestroyView() {
-        // NOTE: do NOT null savedShellBackground here. restoreShellRootView() below
-        // is what restores it, and on the back-while-fullscreen path the saved
-        // background (the shell's @color/background_gray) is still needed — nulling it
-        // first made the restore set the shell root background to null, which revives
-        // the white dead-band behind the transparent system nav. restoreShellRootView()
-        // clears the field itself once it has restored.
         val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
         pendingFullscreenExit = false
         pendingExitSafetyRunnable?.let { binding?.root?.removeCallbacks(it) }
@@ -3827,12 +3819,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // Without this, the MainShellFragment's CoordinatorLayout (fitsSystemWindows=true)
             // adds status bar padding, creating a visible gap at the top in fullscreen.
             findShellRootView()?.let { shellRoot ->
-                // Only save on first entry — prevents double-save when updateFullscreenUi()
-                // fires twice (toggleFullscreen + onConfigurationChanged) which would
-                // overwrite the original light background with the already-applied black.
-                if (savedShellBackground == null) {
-                    savedShellBackground = shellRoot.background
-                }
                 shellRoot.fitsSystemWindows = false
                 shellRoot.setPadding(0, 0, 0, 0)
                 shellRoot.setBackgroundColor(android.graphics.Color.BLACK)
@@ -4159,21 +4145,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun restoreShellRootView() {
         findShellRootView()?.let { shellRoot ->
             shellRoot.fitsSystemWindows = true
-            // Only restore a background we actually captured on fullscreen-enter
-            // (which swaps the shell root to black). When nothing was saved — the
-            // common case where the user never entered fullscreen, or it was already
-            // restored — leave the shell's own XML @color/background_gray in place.
-            // Setting it to null here previously revived the white dead-band behind
-            // the transparent system nav on light mode / Samsung One UI.
-            savedShellBackground?.let { saved -> shellRoot.background = saved }
+            // The shell's own XML background (all three fragment_main_shell layouts), never a saved copy: fullscreen's
+            // setBackgroundColor recolours that very ColorDrawable in place, so a saved reference came back black and
+            // every later screen without its own background (Channels, Playlists, Videos) showed black. Never null:
+            // that revives the white dead-band behind the transparent system nav.
+            shellRoot.setBackgroundResource(R.color.background_gray)
             shellRoot.requestApplyInsets()
         }
-        // Always clear the capture — even if the shell root could not be found during
-        // teardown (parent shell already detached) — so a stale drawable from a prior
-        // view instance can't be re-applied on a later fullscreen cycle (cubic P3).
-        // PlayerFragment isn't retained, so this is belt-and-suspenders, but it keeps
-        // the save/restore contract airtight.
-        savedShellBackground = null
     }
 
     private fun loadMediaToCast() {
