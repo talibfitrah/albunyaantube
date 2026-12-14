@@ -1,4 +1,9 @@
 {
+  "1.0.13": {
+    "en": "Signing up with Google: your password is saved with your profile, with no time limit and no extra Google step.",
+    "ar": "التسجيل عبر Google: تُحفظ كلمة المرور مع ملفك الشخصي، دون حد زمني ودون خطوة Google إضافية.",
+    "nl": "Aanmelden met Google: je wachtwoord wordt met je profiel opgeslagen, zonder tijdslimiet en zonder extra Google-stap."
+  },
   "1.0.12": {
     "en": "Signing up with Google: setting your password works again, however long the form takes. TV remote: Shorts and lists.",
     "ar": "التسجيل عبر Google: تعيين كلمة المرور يعمل مجددًا مهما طال ملء النموذج. جهاز التحكم: المقاطع القصيرة والقوائم.",

@@ -5,6 +5,8 @@ stable release.
 
 ## [Unreleased]
 
+- Google sign-up password, no time limit (backend, Android, iOS): the password typed on the sign-up form is now sent with the profile and set by the server, so it works however long the form takes and never asks to re-confirm Google. The app signs in again with that password right after (setting it ends the old session). Staff and Apple accounts never get a password this way; an existing password is never overwritten. Backend live 2026-12-14; Android 1.0.13, iOS 1.0.12 build 16.
+
 - Google sign-up password (Android, iOS): a new Google account could not set its password when the sign-up form took more than about 5 minutes (every password got "try a different one"; Firebase allows a password change only shortly after sign-in). The app now re-confirms the same Google account and sets the password; it never switches accounts. The message now says "Please try again".
 - TV remote (Android): Down/Up step between Shorts and Left/Right reach the Short's buttons and the side menu; Back after the app was closed in the background still returns to the video you picked (same video even if the list changed); the first Up over a "not available" or reconnecting player reaches Fullscreen.
 - Shorts Save (iOS): the Shorts screen has a Save button, with the same rules as the regular player.
