@@ -23,7 +23,7 @@ public class CompleteProfileRequest {
     private String phoneNumber;
 
     /**
-     * Optional first password for a Google/Apple sign-up (null = none). Length is checked by the
+     * Optional first password for a Google sign-up; Apple and staff accounts never get one (null = none). Length is checked by the
      * controller so a bad one answers invalid_password. Never logged; no toString on purpose.
      */
     private String password;
