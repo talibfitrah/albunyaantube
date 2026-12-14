@@ -161,6 +161,24 @@ class AccountRepositoryImplTest {
         assertTrue(result.exceptionOrNull() is ProfileAlreadyCompletedError)
     }
 
+    @Test fun `completeProfile maps a 500 PASSWORD_SET_FAILED to PasswordNotSetError`() = runTest(dispatcher) {
+        val errJson = """{"code":"PASSWORD_SET_FAILED","message":"Could not set the password."}"""
+        whenever(service.completeProfile(any())).thenThrow(
+            HttpException(Response.error<Any>(500, errJson.toResponseBody("application/json".toMediaTypeOrNull())))
+        )
+
+        val result = repository.completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        assertTrue(result.exceptionOrNull() is PasswordNotSetError)
+    }
+
+    @Test fun `the profile request sends its password but never prints it`() {
+        val request = CompleteProfileRequestDto("Alice", "2000-01-01", null, "longenough1")
+        val json = com.albunyaan.tube.di.NetworkModule.provideMoshi()
+            .adapter(CompleteProfileRequestDto::class.java).toJson(request)
+        assertEquals("""{"displayName":"Alice","dateOfBirth":"2000-01-01","password":"longenough1"}""", json)
+        assertFalse(request.toString().contains("longenough1"))
+    }
+
     @Test fun `completeProfile leaves a 400 on another field as the raw HttpException`() = runTest(dispatcher) {
         val errJson = """{"code":"VALIDATION","message":"dateOfBirth: must not be in the future"}"""
         whenever(service.completeProfile(any())).thenThrow(

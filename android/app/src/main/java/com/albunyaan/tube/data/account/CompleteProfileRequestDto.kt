@@ -11,4 +11,8 @@ data class CompleteProfileRequestDto(
     val phoneNumber: String?,
     /** A Google sign-up's new password, set by the backend with the profile; null = none (not sent). */
     val password: String? = null,
-)
+) {
+    /** Never the password: a logged request must not carry it. */
+    override fun toString() =
+        "CompleteProfileRequestDto(displayName=$displayName, dateOfBirth=$dateOfBirth, phoneNumber=$phoneNumber, password=${password?.let { "***" }})"
+}

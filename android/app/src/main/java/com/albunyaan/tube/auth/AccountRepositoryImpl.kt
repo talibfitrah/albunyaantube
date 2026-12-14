@@ -223,6 +223,8 @@ class AccountRepositoryImpl(
                 Result.failure(InvalidPasswordError())
             } else if (e.code() == 409) {
                 Result.failure(ProfileAlreadyCompletedError())
+            } else if (e.code() == 500 && bodyHasCode(e, "PASSWORD_SET_FAILED")) {
+                Result.failure(PasswordNotSetError())
             } else {
                 Result.failure(e)
             }

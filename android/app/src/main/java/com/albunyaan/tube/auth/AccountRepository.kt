@@ -37,7 +37,8 @@ interface AccountRepository {
      * `Result.failure(AgeIneligibleError)`, on a 400 refusing the display name
      * `Result.failure(InvalidDisplayNameError)`, on a 400 refusing [password]
      * `Result.failure(InvalidPasswordError)`, on a 409 (already completed)
-     * `Result.failure(ProfileAlreadyCompletedError)`; on other failures returns
+     * `Result.failure(ProfileAlreadyCompletedError)`, on a 500 PASSWORD_SET_FAILED
+     * `Result.failure(PasswordNotSetError)`; on other failures returns
      * the underlying exception. A sent [password] is set by the backend, which
      * revokes this device's session: the caller signs in again with it.
      */
@@ -86,6 +87,9 @@ class InvalidPasswordError : RuntimeException("invalid-password")
 
 /** 409: the profile is already completed, e.g. by a first request whose response was lost. */
 class ProfileAlreadyCompletedError : RuntimeException("profile-already-completed")
+
+/** 500 PASSWORD_SET_FAILED: Firebase refused the set, so nothing was set or saved. */
+class PasswordNotSetError : RuntimeException("password-not-set")
 
 /**
  * Plan D T26 — synchronous read of the current uid for sync writes.

@@ -11,6 +11,8 @@ import com.albunyaan.tube.auth.AccountState
 import com.albunyaan.tube.auth.AccountStatus
 import com.albunyaan.tube.auth.AgeIneligibleError
 import com.albunyaan.tube.auth.InvalidPasswordError
+import com.albunyaan.tube.auth.PasswordNotSetError
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.albunyaan.tube.auth.ProfileAlreadyCompletedError
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.AuthResult
@@ -560,7 +562,8 @@ class ProfileBootstrapViewModelTest {
         advanceUntilIdle()
 
         verify(firebaseAuth, times(1)).signInWithEmailAndPassword("a@b.com", "longenough1")
-        verify(repository, times(2)).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        verify(repository).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, "longenough1")
+        verify(repository).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, null) // it has its password now
         verify(firebaseAuth, never()).signOut()
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
@@ -583,6 +586,84 @@ class ProfileBootstrapViewModelTest {
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
+    @Test fun `a 500 PASSWORD_SET_FAILED tries no sign-in, and the retry re-sends the profile`() = runTest(dispatcher) {
+        googleOwner()
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
+            .thenReturn(Result.failure(PasswordNotSetError()), saved())
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        verify(firebaseAuth, never()).signInWithEmailAndPassword(any(), any())
+
+        viewModel.submit()
+        advanceUntilIdle()
+        verify(repository, times(2)).completeProfile(any(), any(), anyOrNull(), anyOrNull())
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `once the password signs in, a failed re-send is retried without a password`() = runTest(dispatcher) {
+        googleOwner()
+        val revoked = retrofit2.HttpException(retrofit2.Response.error<Any>(401, "".toResponseBody()))
+        whenever(repository.completeProfile(any(), any(), anyOrNull(), anyOrNull()))
+            .thenReturn(Result.failure(revoked), Result.failure(java.io.IOException("offline")), saved())
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals(BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+        assertFalse("the account has its password now", viewModel.ui.value.passwordRequired)
+
+        viewModel.submit()
+        advanceUntilIdle()
+        verify(repository, times(2)).completeProfile("Alice", LocalDate.of(2000, 1, 1), null, null) // the re-send and the retry
+        verify(firebaseAuth, times(1)).signInWithEmailAndPassword(any(), any())
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    // --- a 200 that set no password (one existed, or a backend that ignores the field) ---
+
+    private fun wrongPassword(): Task<AuthResult> =
+        Tasks.forException(FirebaseAuthInvalidCredentialsException("ERROR_WRONG_PASSWORD", "wrong password"))
+
+    @Test fun `a 200 whose password is refused goes to Main as the owner, refreshed`() = runTest(dispatcher) {
+        googleOwner()
+        profileAnswers(saved())
+        signInAnswers(wrongPassword())
+        fillGoogleSignUpForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(repository).fetchMe()
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
+    @Test fun `a refused password does not lock the retry to it`() = runTest(dispatcher) {
+        val owner = googleOwner()
+        profileAnswers(saved())
+        whenever(firebaseAuth.signInWithEmailAndPassword(any(), any())).thenAnswer {
+            whenever(firebaseAuth.currentUser).thenReturn(null) // the owner's session is gone meanwhile
+            wrongPassword()
+        }
+        fillGoogleSignUpForm()
+        viewModel.submit()
+        advanceUntilIdle()
+        assertEquals("the password was never set", BootstrapError.SAVE_FAILED, viewModel.ui.value.error)
+
+        whenever(firebaseAuth.currentUser).thenReturn(owner)
+        signInAnswers(signedInAs("uid-1"))
+        fillGoogleSignUpForm(password = "typed-again")
+        viewModel.submit()
+        advanceUntilIdle()
+
+        verify(firebaseAuth).signInWithEmailAndPassword("a@b.com", "typed-again")
+        assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
+    }
+
     // --- 409: the profile was already committed (e.g. the first response was lost) ---
 
     @Test fun `a 409 with a password signs in with it and goes to Main`() = runTest(dispatcher) {
@@ -595,6 +676,7 @@ class ProfileBootstrapViewModelTest {
         advanceUntilIdle()
 
         verify(firebaseAuth).signInWithEmailAndPassword("a@b.com", "longenough1")
+        verify(repository).fetchMe() // the PENDING_PROFILE record is replaced before Main
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 
@@ -607,6 +689,7 @@ class ProfileBootstrapViewModelTest {
         viewModel.submit()
         advanceUntilIdle()
 
+        verify(repository).fetchMe()
         assertEquals(BootstrapNav.NavigateToMain, viewModel.nav.value)
     }
 

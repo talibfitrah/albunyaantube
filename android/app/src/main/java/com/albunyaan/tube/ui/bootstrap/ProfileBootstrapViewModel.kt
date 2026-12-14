@@ -8,9 +8,11 @@ import com.albunyaan.tube.auth.AccountRepository
 import com.albunyaan.tube.auth.AgeIneligibleError
 import com.albunyaan.tube.auth.InvalidDisplayNameError
 import com.albunyaan.tube.auth.InvalidPasswordError
+import com.albunyaan.tube.auth.PasswordNotSetError
 import com.albunyaan.tube.auth.ProfileAlreadyCompletedError
 import com.albunyaan.tube.util.PhoneFormat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -94,9 +96,9 @@ class ProfileBootstrapViewModel @Inject constructor(
     /**
      * The owner's uid and email and the password a committed profile carried: all a retry needs, since the profile is
      * never re-sent. Memory only, never saved state: a screen restored after process death signs in with the password
-     * typed again.
+     * typed again. Not a data class: its toString would print the password.
      */
-    private data class SignInStep(val uid: String, val email: String?, val password: String)
+    private class SignInStep(val uid: String, val email: String?, val password: String)
     private var signInStep: SignInStep? = null
 
     /**
@@ -247,17 +249,21 @@ class ProfileBootstrapViewModel @Inject constructor(
             // Skip completeProfile if a screen lost to process death already saved it: re-sent, it would 409.
             if (!profileSavedFor(owner?.uid)) {
                 var e = accountRepository.completeProfile(name, dob, phoneE164, password).exceptionOrNull()
-                val validation = e is AgeIneligibleError || e is InvalidDisplayNameError || e is InvalidPasswordError
-                if (e != null && !validation && password != null && owner != null) {
+                // Refusals that come before the server sets anything, and its own "set failed": no sign-in owed.
+                val nothingSet = e is AgeIneligibleError || e is InvalidDisplayNameError || e is InvalidPasswordError ||
+                    e is PasswordNotSetError
+                if (e != null && !nothingSet && password != null && owner != null) {
                     // The server sets the password before it saves the profile, and that revokes this session: an
                     // answer lost after the set (5xx, timeout, 401, 409) means the password works. A sign-in with it
                     // proves that; the profile is then re-sent on the new session (the server keeps the password).
-                    if (signedInAgain(SignInStep(owner.uid, owner.email, password))) {
-                        if (e !is ProfileAlreadyCompletedError) e = accountRepository.completeProfile(name, dob, phoneE164, password).exceptionOrNull()
-                        if (e == null || e is ProfileAlreadyCompletedError) return@launch toMain()
+                    if (signedInAgain(SignInStep(owner.uid, owner.email, password)) == true) {
+                        // The account has its password now: the re-send carries none (the server would skip it).
+                        if (e !is ProfileAlreadyCompletedError) e = accountRepository.completeProfile(name, dob, phoneE164, null).exceptionOrNull()
+                        if (e == null) return@launch toMain()
+                        if (e is ProfileAlreadyCompletedError) return@launch refreshedToMain()
                     } else if (e is ProfileAlreadyCompletedError && firebaseAuth.currentUser?.uid == owner.uid) {
                         // Completed without this password: the account works with Google, so the owner goes on.
-                        return@launch toMain()
+                        return@launch refreshedToMain()
                     }
                 }
                 if (e != null) {
@@ -287,22 +293,44 @@ class ProfileBootstrapViewModel @Inject constructor(
      */
     private fun profileSavedFor(uid: String?) = uid != null && savedState.get<String>(KEY_PROFILE_SAVED_FOR) == uid
 
-    private suspend fun signInAgain(step: SignInStep) = if (signedInAgain(step)) toMain() else passwordSetFailed()
+    /** After a 200 that carried [step]'s password. */
+    private suspend fun signInAgain(step: SignInStep) {
+        when (signedInAgain(step)) {
+            true -> toMain()
+            false -> passwordSetFailed()
+            // The 200 set no password (one existed, or the backend ignored it), so it revoked nothing: the owner's
+            // session still works; without one, the user signs in again.
+            null -> if (firebaseAuth.currentUser?.uid == step.uid) refreshedToMain() else surfaceError(BootstrapError.SAVE_FAILED)
+        }
+    }
 
     /**
-     * Signs [step]'s owner in with its password. Never acts on another account: false when someone else is signed in,
-     * and a sign-in that lands on another uid is signed out again.
+     * Signs [step]'s owner in with its password: true when it did, null when Firebase refused the password (the backend
+     * never set it), false on any other failure (still owed). Either answer but false settles [signInStep]. Never acts
+     * on another account: false when someone else is signed in, and a sign-in that lands on another uid is signed out.
      */
-    private suspend fun signedInAgain(step: SignInStep): Boolean {
+    private suspend fun signedInAgain(step: SignInStep): Boolean? {
         val current = firebaseAuth.currentUser
         if (step.email == null || (current != null && current.uid != step.uid)) return false
         return try {
             val user = firebaseAuth.signInWithEmailAndPassword(step.email, step.password).await().user
-            (user?.uid == step.uid).also { if (!it) firebaseAuth.signOut() }
+            if (user?.uid != step.uid) return false.also { firebaseAuth.signOut() }
+            _ui.update { it.copy(passwordRequired = false) }
+            signInStep = null
+            true
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            signInStep = null
+            null
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive() // a gone screen stops; a cancelled task is a failure
             false
         }
+    }
+
+    /** Main after a 409 or a 200 the sign-in didn't follow: re-read /me so the PENDING_PROFILE record goes. */
+    private suspend fun refreshedToMain() {
+        accountRepository.fetchMe()
+        toMain()
     }
 
     private fun toMain() {
