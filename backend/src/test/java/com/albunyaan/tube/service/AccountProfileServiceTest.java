@@ -436,19 +436,22 @@ class AccountProfileServiceTest {
         verify(userRepository, never()).save(any(User.class));
     }
 
-    /** Lazy-create re-mints PENDING_PROFILE rows with the token's role: staff never get one here. */
+    /** Lazy-create re-mints PENDING_PROFILE rows with the token's role: staff never get a password
+     *  here, but still finish the profile (the form always sends one for a Google-only account). */
     @Test
-    void staffPendingProfileNeverGetsAPassword() throws Exception {
+    void staffPendingProfileCompletesWithoutGettingAPassword() throws Exception {
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
         for (String role : new String[] {"admin", "moderator"}) {
             User existing = new User("uid-1", "a@b.com", null, role);
             existing.setStatusEnum(UserStatus.PENDING_PROFILE);
             when(userRepository.findByUid("uid-1")).thenReturn(Optional.of(existing));
 
-            assertThrows(ProfileAlreadyCompletedException.class,
-                () -> service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass"));
+            User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass");
+
+            assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
         }
-        verifyNoInteractions(firebaseAuth);
-        verify(userRepository, never()).save(any(User.class));
+        verifyNoInteractions(firebaseAuth, auditLogService);
+        verify(userRepository, times(2)).save(any(User.class));
     }
 
     /** A first password set this way leaves an audit row naming the uid, never the password. */

@@ -103,10 +103,10 @@ public class AccountProfileService {
         }
         // A first password is only for an unfinished plain-user sign-up (it replaces Firebase's
         // recent-login rule): an ACTIVE account without profileCompletedAt (legacy/admin-made) is
-        // refused, and so is staff, whose missing doc lazy-create re-mints as PENDING_PROFILE.
-        if (password != null && (!user.isPendingProfile() || !"user".equals(user.getRole()))) {
-            throw new ProfileAlreadyCompletedException(uid);
-        }
+        // refused. Staff, whose missing doc lazy-create re-mints as PENDING_PROFILE, finish the
+        // profile but never get a password here (the form always sends one for Google-only).
+        if (password != null && !user.isPendingProfile()) throw new ProfileAlreadyCompletedException(uid);
+        if (!"user".equals(user.getRole())) password = null;
 
         enforceAgeOrReject(uid, dateOfBirth);
 

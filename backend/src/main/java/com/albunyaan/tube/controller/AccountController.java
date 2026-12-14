@@ -131,7 +131,9 @@ public class AccountController {
             saved = accountProfileService.completeProfile(
                     principal.getUid(), req.getDisplayName(), req.getDateOfBirth(), req.getPhoneNumber(), password);
         } catch (FirebaseAuthException e) {
-            // Only the first-password step calls Firebase Auth here; nothing was committed.
+            // Only the first-password step calls Firebase Auth here; the profile was not committed.
+            // The password was probably not set either (a transport timeout may still have applied
+            // it, in which case the retry's provider check skips the step).
             if (e.getErrorCode() == ErrorCode.INVALID_ARGUMENT) {
                 logger.warn("complete-profile password refused uid={}", principal.getUid());
                 return ResponseEntity.badRequest()
