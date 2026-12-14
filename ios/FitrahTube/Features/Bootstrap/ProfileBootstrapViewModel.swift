@@ -282,7 +282,8 @@ import Observation
     }
 
     /// The answers a password POST can give after the server already set the password: no answer, a server error
-    /// (5xx; a 401 on a session an earlier set revoked), and the 409 of a POST whose answer was lost.
+    /// (5xx; a 401 on a session an earlier set revoked), and the 409 of a POST whose answer was lost. Not 500
+    /// `PASSWORD_SET_FAILED` (`.passwordNotSet`): nothing was set, and a certain refusal draws Firebase's throttle.
     private static func mayHaveSetPassword(_ error: AccountError) -> Bool {
         switch error {
         case .network, .unknown, .profileAlreadyCompleted: true
@@ -298,7 +299,11 @@ import Observation
         guard let formOwner, let formOwnerEmail else { return false }
         if let current = await auth.currentUser(), current.uid != formOwner { return false }
         do {
-            guard try await auth.signIn(email: formOwnerEmail, password: password).uid == formOwner else { return false }
+            // Another account behind the form's email: not kept signed in (Android signs it out too).
+            guard try await auth.signIn(email: formOwnerEmail, password: password).uid == formOwner else {
+                try? auth.signOut()
+                return false
+            }
             state.passwordRequired = false
             sentPassword = nil
             return true

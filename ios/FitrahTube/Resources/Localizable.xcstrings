@@ -1503,19 +1503,19 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تعذّر تعيين كلمة المرور. يُرجى المحاولة مرة أخرى."
+            "value": "تم تعيين كلمة المرور، لكن تعذّر تسجيل دخولك. يُرجى المحاولة مرة أخرى."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn’t set your password. Please try again."
+            "value": "Your password is set, but we couldn’t sign you in. Please try again."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kon je wachtwoord niet instellen. Probeer het opnieuw."
+            "value": "Je wachtwoord is ingesteld, maar inloggen lukte niet. Probeer het opnieuw."
           }
         }
       }

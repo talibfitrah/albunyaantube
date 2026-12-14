@@ -498,6 +498,7 @@ struct ProfileBootstrapViewModelTests {
 
         #expect(fixture.model.state.error == .passwordSetFailed)
         #expect(fixture.model.nav == .idle)
+        #expect(await auth.currentUser() == nil, "the other account the sign-in landed on stayed signed in")
     }
 
     /// Another account is signed in when the sign-in is due: the form's account is never signed in over it.
@@ -537,7 +538,7 @@ struct ProfileBootstrapViewModelTests {
     /// A refused sign-in says the failed POST set no password: the usual retryable error, and the retry re-sends.
     @Test func aFailedPasswordPostWhosePasswordWasNotSetIsRetryable() async {
         let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
-        let fixture = make(auth: auth, responses: [.json(500, #"{"code":"PASSWORD_SET_FAILED"}"#),
+        let fixture = make(auth: auth, responses: [.json(503, "{}"),
                                                    .json(200, Self.meJSON), .json(200, Self.meJSON)])
         await fixture.model.load()
         fill(fixture.model, password: "hunter2hunter2")
@@ -552,6 +553,25 @@ struct ProfileBootstrapViewModelTests {
         #expect(profilePosts(fixture.transport).count == 2)
         #expect(body(profilePosts(fixture.transport)[1])["password"] == "hunter2hunter2")
         #expect(auth.passwordSignIns.count == 2, "a settled refusal was asked again, toward Firebase's throttle")
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// 500 `PASSWORD_SET_FAILED` says nothing was set: no sign-in (a certain refusal, and repeats draw Firebase's
+    /// throttle), the retryable save error, and the retry re-sends.
+    @Test func aPasswordSetFailedPostAsksNoSignIn() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(500, #"{"code":"PASSWORD_SET_FAILED"}"#),
+                                                   .json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        await fixture.model.submit()
+        #expect(auth.passwordSignIns.isEmpty)
+        #expect(fixture.model.state.error == .saveFailed)
+
+        await fixture.model.submit()
+        #expect(body(profilePosts(fixture.transport)[1])["password"] == "hunter2hunter2")
+        #expect(auth.passwordSignIns == [["student@fitrah.test", "hunter2hunter2"]])
         #expect(fixture.model.nav == .main)
     }
 

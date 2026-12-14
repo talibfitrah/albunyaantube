@@ -52,6 +52,7 @@ nonisolated enum AccountError: Error, Equatable {
     case rateLimited(retryAfterSeconds: Int)    // 429; body retryAfterSeconds -> Retry-After -> 60
     case validation(field: String?, message: String)   // 400/422 "<field>: <reason>"
     case emailNotVerified                       // 403 {"code":"EMAIL_NOT_VERIFIED"} on POST /profile
+    case passwordNotSet                         // 500 {"code":"PASSWORD_SET_FAILED"} on POST /profile
     case blocked, deletedAccount                // the 403 account-lifecycle envelope
     case lastAdmin                              // 409 on DELETE /me
     /// A 409 whose meaning belongs to the ENDPOINT, not to this table (Task 25): on the submitter's
@@ -138,6 +139,7 @@ nonisolated struct AccountClient: Sendable {
                 case 403 where ApiErrorEnvelope.hasCode("EMAIL_NOT_VERIFIED", in: peek): .emailNotVerified
                 case 400 where ApiErrorEnvelope.hasCode("invalid_password", in: peek):
                     .validation(field: "password", message: "invalid_password")
+                case 500 where ApiErrorEnvelope.hasCode("PASSWORD_SET_FAILED", in: peek): .passwordNotSet
                 case 409: .profileAlreadyCompleted
                 default: nil
                 }

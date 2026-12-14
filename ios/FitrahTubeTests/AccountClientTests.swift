@@ -104,6 +104,15 @@ struct AccountClientTests {
                                                          "password": "hunter2hunter2"])
     }
 
+    /// 500 `PASSWORD_SET_FAILED`: Firebase refused the set and nothing was committed, unlike any other 5xx.
+    @Test func completeProfileMapsPasswordSetFailed() async throws {
+        let (client, _) = self.client([.json(500, #"{"code":"PASSWORD_SET_FAILED","message":"x"}"#)])
+        await #expect(throws: AccountError.passwordNotSet) {
+            _ = try await client.completeProfile(displayName: "a", dateOfBirth: "2001-04-09", phoneNumber: nil,
+                                                 password: "hunter2hunter2")
+        }
+    }
+
     /// The backend's own password rule (8..4096) is the form's password error.
     @Test func completeProfileMapsInvalidPasswordToThePasswordField() async throws {
         let (client, _) = self.client([.json(400, #"{"code":"invalid_password","message":"8 to 4096 characters"}"#)])
