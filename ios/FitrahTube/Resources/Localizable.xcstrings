@@ -3043,19 +3043,19 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "هذا المحتوى لم يعد متاحًا. ربما تمت إزالته بواسطة المسؤول أو بواسطة يوتيوب."
+            "value": "هذا المحتوى لم يعد متاحًا. ربما تمت إزالته بواسطة المسؤول أو بواسطة المصدر."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This content is no longer available. It may have been removed by an admin or by YouTube."
+            "value": "This content is no longer available. It may have been removed by an admin or by the source."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deze inhoud is niet meer beschikbaar. Mogelijk is deze verwijderd door een beheerder of door YouTube."
+            "value": "Deze inhoud is niet meer beschikbaar. Mogelijk is deze verwijderd door een beheerder of door de bron."
           }
         }
       }
