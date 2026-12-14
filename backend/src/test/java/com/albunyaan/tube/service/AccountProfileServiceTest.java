@@ -394,6 +394,21 @@ class AccountProfileServiceTest {
         order.verify(userRepository).save(any(User.class));
     }
 
+    /** No real client sends a password for an Apple account; only a stolen token would. */
+    @Test
+    void appleAccountCompletesWithoutGettingAPassword() throws Exception {
+        pendingUser();
+        firebaseProviders("apple.com");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User result = service.completeProfile("uid-1", "Alice", LocalDate.of(2000, 1, 1), null, "s3cret-pass");
+
+        assertEquals(UserStatus.ACTIVE, result.getStatusEnum());
+        verify(userRepository).save(any(User.class));
+        verify(firebaseAuth, never()).updateUser(any());
+        verifyNoInteractions(auditLogService);
+    }
+
     @Test
     void completeProfileNeverOverwritesAnExistingPassword() throws Exception {
         pendingUser();
