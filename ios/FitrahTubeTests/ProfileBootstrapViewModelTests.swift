@@ -486,6 +486,51 @@ struct ProfileBootstrapViewModelTests {
                 "the retry signed in with a password the backend never set")
     }
 
+    /// A wrong-password answer after a 200 says the server set nothing (a staff account whose password it skips, one
+    /// that already existed, an older backend), so the session was never revoked: the form's account moves on.
+    @Test func aRefusedSignInAfterA200MovesOnForTheFormsAccount() async {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON), .json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        auth.nextError = .wrongPassword
+        await fixture.model.submit()
+
+        #expect(fixture.model.state.error == nil, "a password the server never set read as set")
+        #expect(fixture.model.nav == .main)
+    }
+
+    /// …but only while the form's account is still signed in: with nobody left, it is the existing failure.
+    @Test func aRefusedSignInAfterA200WithNobodySignedInIsPasswordSetFailed() async throws {
+        let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+        let fixture = make(auth: auth, responses: [.json(200, Self.meJSON)])
+        await fixture.model.load()
+        fill(fixture.model, password: "hunter2hunter2")
+
+        try auth.signOut()
+        auth.nextError = .invalidCredential
+        await fixture.model.submit()
+
+        #expect(fixture.model.state.error == .passwordSetFailed)
+        #expect(fixture.model.nav == .idle)
+    }
+
+    /// Refusals that mean nothing was set (a 403 with no lifecycle code, a 404) ask no sign-in.
+    @Test func aRefusalThatSetNothingAsksNoSignIn() async {
+        for status in [403, 404] {
+            let auth = FakeAuthClient(state: .signedIn(Self.googleUser))
+            let fixture = make(auth: auth, responses: [.json(status, "{}")])
+            await fixture.model.load()
+            fill(fixture.model, password: "hunter2hunter2")
+
+            await fixture.model.submit()
+
+            #expect(auth.passwordSignIns.isEmpty, "a \(status) was probed with a sign-in")
+            #expect(fixture.model.state.error == .saveFailed)
+        }
+    }
+
     /// The sign-in lands on the form's own account or the form does not move on.
     @Test func aSignInAsAnotherAccountIsPasswordSetFailed() async {
         let auth = FakeAuthClient(state: .signedIn(Self.googleUser))

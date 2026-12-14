@@ -195,7 +195,7 @@ import Observation
             // the account out. Signing in with it first is how to tell; on success the profile is re-sent on the fresh
             // session (the server skips a password once one exists), unless the 409 already says it is done.
             if let error = failure, Self.mayHaveSetPassword(error), let password = sentPassword,
-               await signIn(with: password), error != .profileAlreadyCompleted {
+               await signIn(with: password) == true, error != .profileAlreadyCompleted {
                 failure = await postProfile(dob)
             }
             if let error = failure {
@@ -253,11 +253,17 @@ import Observation
             state.profileSaved = true
         }
 
-        // Still owed after a 200: the set revoked this session, and `/me` below must go out on a fresh one.
-        if let password = sentPassword, await !signIn(with: password) {
-            state.isLoading = false
-            state.error = .passwordSetFailed
-            return
+        // Still owed after a 200: the set revoked this session, and `/me` below must go out on a fresh one. A
+        // wrong-password refusal says the server set nothing (a staff account it skips, a password that already
+        // existed, an older backend), so the session was never revoked: the form's account moves on as it is.
+        if let password = sentPassword {
+            let signedIn = await signIn(with: password)
+            let holder = await auth.currentUser()?.uid
+            guard signedIn == true || (signedIn == false && holder == formOwner) else {
+                state.isLoading = false
+                state.error = .passwordSetFailed
+                return
+            }
         }
 
         // `RootView` routes off `AccountSession.state.me?.status` and NOTHING else re-reads `/me`, so
@@ -286,23 +292,27 @@ import Observation
     /// `PASSWORD_SET_FAILED` (`.passwordNotSet`): nothing was set, and a certain refusal draws Firebase's throttle.
     private static func mayHaveSetPassword(_ error: AccountError) -> Bool {
         switch error {
-        case .network, .unknown, .profileAlreadyCompleted: true
+        case .network, .profileAlreadyCompleted: true
+        // 200 here is an answer that did not decode. Any other status (a 403 without a lifecycle code, a 404) is a
+        // refusal before anything was set.
+        case .unknown(let status): status == 401 || status >= 500 || status == 200
         default: false
         }
     }
 
     /// Signs the form's account back in with the password the backend set. Refused while ANOTHER account is signed
     /// in (the task outlives the screen); nobody signed in is allowed, because Firebase itself signs the account out
-    /// when a revoked session's refresh is refused. Signed in, the account has its password; a wrong-password answer
-    /// says the backend never set it. Either settles `sentPassword`; any other failure leaves it owed.
-    private func signIn(with password: String) async -> Bool {
-        guard let formOwner, let formOwnerEmail else { return false }
-        if let current = await auth.currentUser(), current.uid != formOwner { return false }
+    /// when a revoked session's refresh is refused. True: signed in, the account has its password. False: refused
+    /// with a wrong password, so the backend never set it. Either settles `sentPassword`; nil (any other failure)
+    /// leaves it owed.
+    private func signIn(with password: String) async -> Bool? {
+        guard let formOwner, let formOwnerEmail else { return nil }
+        if let current = await auth.currentUser(), current.uid != formOwner { return nil }
         do {
             // Another account behind the form's email: not kept signed in (Android signs it out too).
             guard try await auth.signIn(email: formOwnerEmail, password: password).uid == formOwner else {
                 try? auth.signOut()
-                return false
+                return nil
             }
             state.passwordRequired = false
             sentPassword = nil
@@ -311,7 +321,7 @@ import Observation
             sentPassword = nil
             return false
         } catch {
-            return false
+            return nil
         }
     }
 
