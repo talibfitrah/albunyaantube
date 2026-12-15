@@ -3607,6 +3607,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         if (mini) exitFullscreenIfActive()
         if (mini == isMini) return
         isMini = mini
+        requireActivity().invalidateMenu() // onPrepareMenu hides the mini's items; a panel prepared before is stale
         binding.playerScrollView.isVisible = !mini
         binding.playerView.useController = !mini
         binding.playerOverlayControls.isVisible = !mini
