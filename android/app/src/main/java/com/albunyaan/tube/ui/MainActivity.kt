@@ -88,6 +88,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** This instance was not the task's root and went at once: its finish is not the app's. */
+    private var handedOff = false
+
     // Track initial theme/locale applied at startup for correction check
     private var startupTheme: String? = null
     private var startupLocale: String? = null
@@ -99,6 +102,25 @@ class MainActivity : AppCompatActivity() {
         startupTheme = applyStoredThemeWithResult()
 
         super.onCreate(savedInstanceState)
+        // One MainActivity, the root of the app's task: a second one would render the one player twice, and its finish
+        // would close it. Not the root, go before any shell exists:
+        // - a link tapped in another app (a messenger) lands in that app's task: hand it to the app's own task (its
+        //   root gets it in onNewIntent, or a fresh one starts);
+        // - the launcher icon (or a plain open) over a task that a link started, with a screen above the root (a
+        //   sign-in): the system has already brought that task forward, so just go.
+        // Not singleTask: that clears the screens above the root on every return to the app.
+        if (!isTaskRoot) {
+            handedOff = true
+            if (intent?.action == Intent.ACTION_VIEW) {
+                startActivity(
+                    Intent(intent).addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                )
+            }
+            finish()
+            return
+        }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         configureSystemBars()
@@ -512,7 +534,7 @@ class MainActivity : AppCompatActivity() {
         pendingNavigationListener = null
         // NowPlaying outlives the activity: backing out of the app must not bring the player back at the next launch.
         // A recreate (not finishing) keeps it.
-        if (isFinishing) nowPlaying.close()
+        if (isFinishing && !handedOff) nowPlaying.close()
         super.onDestroy()
     }
 

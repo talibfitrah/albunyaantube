@@ -24,7 +24,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -385,16 +384,66 @@ class DeepLinkNavigationTest {
             instrumentation.runOnMainSync { other.startActivity(createDeepLinkIntent("albunyaantube://channel/test_channel_456")) }
             instrumentation.waitForIdleSync()
             assertOpenedInPlace(activity)
-            var mains = emptySet<MainActivity>()
-            instrumentation.runOnMainSync {
-                mains = (Stage.values().toSet() - Stage.DESTROYED)
-                    .flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
-                    .filterIsInstance<MainActivity>().toSet()
+            // The instance started in the other task hands the link on and finishes.
+            eventually {
+                var mains = emptySet<MainActivity>()
+                instrumentation.runOnMainSync {
+                    mains = (Stage.values().toSet() - Stage.DESTROYED)
+                        .flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
+                        .filterIsInstance<MainActivity>().toSet()
+                }
+                assertEquals(setOf(activity), mains)
             }
-            assertEquals(setOf(activity), mains)
+            // Its finish is not the app's: the player stays (stepped aside for the channel).
+            assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
             assertEquals(openId, nowPlaying.state.value.openId)
         } finally {
             instrumentation.runOnMainSync { other.finish() }
+        }
+    }
+
+    /**
+     * The launcher icon over a task that a link started, with another screen above MainActivity (a sign-in): the task
+     * comes forward as it was. No second MainActivity on top, and the screen above is kept.
+     */
+    @Test
+    fun launcherIconOverAScreenAbove_keepsItAndTheOneMainActivity() {
+        val activity = launchWithPlayer("test_video_launcher")
+        val openId = nowPlaying.state.value.openId
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(HiltTestActivity::class.java.name, null, false)
+        instrumentation.runOnMainSync { activity.startActivity(Intent(activity, HiltTestActivity::class.java)) }
+        val above = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
+        assertNotNull(above)
+        val second = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+        try {
+            instrumentation.targetContext.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(instrumentation.targetContext, MainActivity::class.java.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            )
+            // Over a task a link started the system makes a new instance: wait for it, so the check below is not early.
+            assertNotNull(instrumentation.waitForMonitorWithTimeout(second, 5_000))
+            instrumentation.waitForIdleSync()
+            eventually {
+                var mains = emptySet<MainActivity>()
+                var aboveResumed = false
+                instrumentation.runOnMainSync {
+                    val registry = ActivityLifecycleMonitorRegistry.getInstance()
+                    mains = (Stage.values().toSet() - Stage.DESTROYED)
+                        .flatMap { registry.getActivitiesInStage(it) }
+                        .filterIsInstance<MainActivity>().toSet()
+                    aboveResumed = above in registry.getActivitiesInStage(Stage.RESUMED)
+                }
+                assertEquals(setOf(activity), mains)
+                assertTrue(aboveResumed)
+            }
+            assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+            assertEquals(openId, nowPlaying.state.value.openId)
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            instrumentation.removeMonitor(second)
+            instrumentation.runOnMainSync { above?.finish() }
         }
     }
 
@@ -410,12 +459,20 @@ class DeepLinkNavigationTest {
 
     /** The channel in the same activity, not a restarted one, with a screen under it for Back. */
     private fun assertOpenedInPlace(activity: MainActivity) {
-        waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        scenario?.onActivity {
-            assertSame(activity, it)
-            assertFalse(it.isFinishing)
-            assertNotNull(getNestedNavController(it)?.previousBackStackEntry)
+        // On this activity itself: the scenario may track an instance that only passed the link on.
+        eventually(timeoutMs = 10_000) {
+            var finishing = true
+            var destination: Int? = null
+            var under: Any? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                finishing = activity.isFinishing
+                val nav = getNestedNavController(activity)
+                destination = nav?.currentDestination?.id
+                under = nav?.previousBackStackEntry
+            }
+            assertFalse(finishing)
+            assertEquals(R.id.channelDetailFragment, destination)
+            assertNotNull(under)
         }
     }
 
