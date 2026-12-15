@@ -682,6 +682,8 @@ class PlaybackService : MediaSessionService() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycleObserver)
         // In onDestroy, always release - the service is going away regardless
         doReleaseSession()
+        // A DETACHed (paused) notification outlives the service unless cancelled here.
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
         // Clear static field when service is destroyed
         activeVideoId = null
         super.onDestroy()
