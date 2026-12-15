@@ -140,8 +140,8 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
 - iOS: the expanded player has no navigation bar of its own any more (it is outside every `NavigationStack`).
   Its leading button becomes a ⌄ "minimize" chevron (YouTube's), and the edge swipe is disabled while expanded so
   it can't pop the hidden tab stack underneath.
-- Casting: minimizing during a cast still shows the mini window (thumbnail + cast state, play/pause drives the
-  TV). On iOS, the shell's existing cast strip is hidden while the mini window exists, so they never stack.
+- Casting: minimizing during a cast still shows the mini window. Its play/pause is hidden while casting (the
+  remote and the expanded player drive the TV), so a tap can never start local audio. On iOS, the shell's existing cast strip is hidden while the mini window exists, so they never stack.
 - TV: the player uses the same overlay host but never minimizes. A navigation from inside the player (channel
   row) closes the player, then navigates. Back from that channel no longer returns to the player (today it does,
   rebuilt). Owner: TV doesn't need the feature; this keeps a single hosting path.
