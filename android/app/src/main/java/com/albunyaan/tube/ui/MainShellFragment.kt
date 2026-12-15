@@ -63,6 +63,14 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     val tabNavController: NavController
         get() = (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as NavHostFragment).navController
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // After process death the player comes back with the saved fragments while NowPlaying starts at NONE: drop it
+        // now, before it builds a view (which loads the stream and binds the service). A rotation keeps both.
+        val stale = childFragmentManager.findFragmentById(R.id.playerOverlay)
+        if (stale != null && nowPlaying.state.value.mode == NowPlaying.Mode.NONE) childFragmentManager.commitNow { remove(stale) }
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

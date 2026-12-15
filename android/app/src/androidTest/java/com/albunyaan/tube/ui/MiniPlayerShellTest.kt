@@ -1,9 +1,12 @@
 package com.albunyaan.tube.ui
 
+import android.app.Activity
+import android.app.Application
 import android.app.LocaleManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Bundle
 import android.os.LocaleList
 import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
@@ -16,6 +19,9 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -650,6 +656,52 @@ class MiniPlayerShellTest {
         assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
         activity.onActivity { it.finish() }
         eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
+    }
+
+    /**
+     * After process death the tabs' FragmentManager brings the player back while NowPlaying starts at NONE. That stale
+     * player must go before it builds a view (which loads the stream and binds the service).
+     */
+    @Test
+    fun aStalePlayerIsDroppedBeforeItsView() {
+        launchAndOpen()
+        playerShown()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        var saved = false
+        var staleViewBuilt = false
+        val watch = object : Application.ActivityLifecycleCallbacks {
+            // Saved with the player in it: now forget it, as a new process would (the old shell has stopped rendering).
+            override fun onActivitySaveInstanceState(a: Activity, out: Bundle) {
+                saved = true
+                nowPlaying.close()
+            }
+            override fun onActivityPreCreated(a: Activity, state: Bundle?) {
+                if (!saved) return
+                (a as FragmentActivity).supportFragmentManager.registerFragmentLifecycleCallbacks(
+                    object : FragmentManager.FragmentLifecycleCallbacks() {
+                        override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, s: Bundle?) {
+                            if (f is PlayerFragment) staleViewBuilt = true
+                        }
+                    },
+                    true,
+                )
+            }
+            override fun onActivityCreated(a: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(a: Activity) = Unit
+            override fun onActivityResumed(a: Activity) = Unit
+            override fun onActivityPaused(a: Activity) = Unit
+            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivityDestroyed(a: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(watch)
+        try {
+            scenario!!.recreate()
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(watch)
+        }
+        assertTrue(saved)
+        assertFalse(staleViewBuilt)
+        onShell { assertNull(it.childFragmentManager.findFragmentById(R.id.playerOverlay)) }
     }
 
     private fun launchAndOpen() {
