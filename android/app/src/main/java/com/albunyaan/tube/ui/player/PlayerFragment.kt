@@ -529,8 +529,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         val durationSeconds = arguments?.getInt("durationSeconds", 0) ?: 0
         val viewCount = arguments?.getLong("viewCount", -1L)?.takeIf { it >= 0 }
         val sourceChannelId = arguments?.getString("channelId")?.takeIf { it.isNotBlank() }
-        val liveChannelId = arguments?.getString("liveChannelId")?.takeIf { it.isNotBlank() }
-        val liveLink = arguments?.getBoolean("liveLink", false) ?: false
+        val liveChannelId = arguments?.getString(ARG_LIVE_CHANNEL_ID)?.takeIf { it.isNotBlank() }
+        val liveLink = arguments?.getBoolean(ARG_LIVE_LINK, false) ?: false
         // Set by the channel Videos tab only (the Live tab passes channelId too): Up next is that channel's videos.
         val channelQueue = arguments?.getBoolean("channelQueue", false) ?: false
 
@@ -2054,7 +2054,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             else -> null
         }
         val parentId = playlistId ?: channelId
-        val contentSubType = arguments?.getString("contentSubType")?.let {
+        val contentSubType = arguments?.getString(ARG_CONTENT_SUBTYPE)?.let {
             runCatching { com.albunyaan.tube.data.report.ReportContentSubType.valueOf(it) }.getOrNull()
         }
         com.albunyaan.tube.ui.report.ContentReportBottomSheet
@@ -4604,6 +4604,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         /** Nav arg: id of a completed download to play from its local file (see [PlayerViewModel.loadDownload]). */
         const val ARG_DOWNLOAD_ID = "downloadId"
+
+        /** Nav args of a live play: the live heartbeat and recovery ([ARG_LIVE_CHANNEL_ID], [ARG_LIVE_LINK]) and the
+         * report bucket ([ARG_CONTENT_SUBTYPE], LIVESTREAM from a channel's Live tab). */
+        const val ARG_LIVE_CHANNEL_ID = "liveChannelId"
+        const val ARG_LIVE_LINK = "liveLink"
+        const val ARG_CONTENT_SUBTYPE = "contentSubType"
 
         /**
          * Nav args that open a list's [video] in the player: Home, Search, Featured and the Videos tab.

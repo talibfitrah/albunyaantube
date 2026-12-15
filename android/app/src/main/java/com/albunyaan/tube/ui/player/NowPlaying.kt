@@ -35,11 +35,13 @@ class NowPlaying @Inject constructor() {
         val cur = _state.value
         val videoId = args.getString("videoId")
         val downloadId = args.getString(PlayerFragment.ARG_DOWNLOAD_ID)
-        // A download is the same only as itself, a video only as the one playing now (not a download of it). A
-        // playlist play names neither and always opens anew.
+        // A download is the same only as itself, a video only as the one playing now (not a download of it) in the
+        // same live context (a live open sets up its heartbeat, recovery and report bucket). A playlist play names
+        // neither and always opens anew.
         val same = cur.mode != Mode.NONE && when {
             downloadId != null -> downloadId == cur.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID)
-            videoId != null -> videoId == playingVideoId && cur.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID) == null
+            videoId != null -> videoId == playingVideoId && cur.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID) == null &&
+                args.liveContext() == cur.args.liveContext()
             else -> false
         }
         if (same) {
@@ -77,6 +79,12 @@ class NowPlaying @Inject constructor() {
         storedClearancePx = px
         publishClearance()
     }
+
+    private fun Bundle?.liveContext() = Triple(
+        this?.getString(PlayerFragment.ARG_LIVE_CHANNEL_ID),
+        this?.getBoolean(PlayerFragment.ARG_LIVE_LINK) == true,
+        this?.getString(PlayerFragment.ARG_CONTENT_SUBTYPE),
+    )
 
     private fun move(from: Mode, to: Mode) {
         if (_state.value.mode != from) return

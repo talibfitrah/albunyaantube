@@ -43,6 +43,16 @@ class NowPlayingTest {
         assertEquals(1L, s.openId)
         player.cancel()
     }
+    /** The live context (heartbeat, recovery, report bucket) is part of "the same": opened live, the video opens anew. */
+    @Test fun theLiveContextIsPartOfTheSameVideo() {
+        fun live() = bundleOf("videoId" to "a", PlayerFragment.ARG_LIVE_CHANNEL_ID to "c", PlayerFragment.ARG_CONTENT_SUBTYPE to "LIVESTREAM")
+        n.open(v("a")); n.minimize(); n.open(live())
+        assertEquals(2L, s.openId); assertEquals("c", s.args!!.getString(PlayerFragment.ARG_LIVE_CHANNEL_ID))
+        n.minimize(); n.open(live())
+        assertEquals(EXPANDED, s.mode); assertEquals(2L, s.openId)
+        n.open(bundleOf("videoId" to "a", PlayerFragment.ARG_LIVE_LINK to true))
+        assertEquals(3L, s.openId)
+    }
     @Test fun minimizeAndExpandOnlyFromTheOtherMode() { n.minimize(); assertEquals(NONE, s.mode); n.open(v("a")); n.expand(); assertEquals(EXPANDED, s.mode) }
     @Test fun stepAsideMinimizesOnPhone() { n.open(v("a")); assertTrue(n.stepAside(isTv = false)); assertEquals(MINIMIZED, s.mode); assertFalse(n.stepAside(false)) }
     @Test fun stepAsideClosesOnTv() { n.open(v("a")); assertTrue(n.stepAside(isTv = true)); assertEquals(NONE, s.mode) }
