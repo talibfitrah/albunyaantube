@@ -25,6 +25,11 @@ class NowPlayingTest {
     @Test fun sameVideoButDownloadReplaces() { n.open(v("a")); n.open(bundleOf("videoId" to "a", "downloadId" to "d")); assertEquals(2L, s.openId) }
     /** A playlist play names no video (playlistId, targetVideoId, startIndex): each one is a new open. */
     @Test fun aPlayWithNoVideoAlwaysReplaces() { n.open(bundleOf("playlistId" to "p")); n.minimize(); n.open(bundleOf("playlistId" to "q")); assertEquals(EXPANDED, s.mode); assertEquals(2L, s.openId) }
+    /** Up next or auto-advance moved the player on: the video it opened with is now a new open, the one playing is not. */
+    @Test fun openingTheOriginalAfterThePlayerMovedOnReplaces() { n.open(v("a")); n.playing(1L, "b"); n.minimize(); n.open(v("a")); assertEquals(2L, s.openId) }
+    @Test fun openingTheVideoNowPlayingOnlyExpands() { n.open(v("a")); n.playing(1L, "b"); n.minimize(); n.open(v("b")); assertEquals(EXPANDED, s.mode); assertEquals(1L, s.openId) }
+    @Test fun aReplacedPlayersReportIsIgnored() { n.open(v("a")); n.open(v("b")); n.playing(1L, "c"); n.open(v("b")); assertEquals(2L, s.openId) }
+    @Test fun aDownloadStaysItselfAfterItsReport() { n.open(bundleOf("downloadId" to "d")); n.playing(1L, "x"); n.minimize(); n.open(bundleOf("downloadId" to "d")); assertEquals(1L, s.openId); n.open(v("x")); assertEquals(2L, s.openId) }
     @Test fun minimizeAndExpandOnlyFromTheOtherMode() { n.minimize(); assertEquals(NONE, s.mode); n.open(v("a")); n.expand(); assertEquals(EXPANDED, s.mode) }
     @Test fun stepAsideMinimizesOnPhone() { n.open(v("a")); assertTrue(n.stepAside(isTv = false)); assertEquals(MINIMIZED, s.mode); assertFalse(n.stepAside(false)) }
     @Test fun stepAsideClosesOnTv() { n.open(v("a")); assertTrue(n.stepAside(isTv = true)); assertEquals(NONE, s.mode) }

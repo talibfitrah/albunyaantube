@@ -28,17 +28,32 @@ class NowPlaying @Inject constructor() {
     val miniClearancePx: StateFlow<Int> = _miniClearancePx.asStateFlow()
     private var storedClearancePx = 0
 
+    /** The video the open player is on: the one it opened with, until it reports another (Up next, auto-advance). */
+    private var playingVideoId: String? = null
+
     fun open(args: Bundle) {
         val cur = _state.value
-        // Only a named video or download can be the same one: a playlist play names neither and always opens anew.
-        val named = args.getString("videoId") != null || args.getString("downloadId") != null
-        val same = named && cur.mode != Mode.NONE && cur.args?.let {
-            it.getString("videoId") == args.getString("videoId") &&
-                it.getString("downloadId") == args.getString("downloadId")
-        } == true
-        _state.value = if (same) cur.copy(mode = Mode.EXPANDED)
-        else State(Mode.EXPANDED, args, cur.openId + 1)
+        val videoId = args.getString("videoId")
+        val downloadId = args.getString("downloadId")
+        // A download is the same only as itself, a video only as the one playing now (not a download of it). A
+        // playlist play names neither and always opens anew.
+        val same = cur.mode != Mode.NONE && when {
+            downloadId != null -> downloadId == cur.args?.getString("downloadId")
+            videoId != null -> videoId == playingVideoId && cur.args?.getString("downloadId") == null
+            else -> false
+        }
+        if (same) {
+            _state.value = cur.copy(mode = Mode.EXPANDED)
+        } else {
+            _state.value = State(Mode.EXPANDED, args, cur.openId + 1)
+            playingVideoId = videoId
+        }
         publishClearance()
+    }
+
+    /** The player of open [openId] moved on to [videoId]. A replaced player's late report changes nothing. */
+    fun playing(openId: Long, videoId: String) {
+        if (openId == _state.value.openId && _state.value.mode != Mode.NONE) playingVideoId = videoId
     }
 
     fun minimize() = move(Mode.EXPANDED, Mode.MINIMIZED)

@@ -4563,6 +4563,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         // Update PlaybackService with current video ID for notification tap intent
         playbackService?.setCurrentVideoId(item.streamId)
+        // And to NowPlaying, so a later open of this video expands it rather than restarting it.
+        nowPlaying.playing(arguments?.getLong(NowPlaying.KEY_OPEN_ID) ?: 0L, item.streamId)
 
         lastMetadataSyncedItemId = item.id
         lastMetadataSyncedArtist = item.channelName
