@@ -1157,7 +1157,7 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(rows[1].frame.minY, rows[0].frame.maxY - 1, "b5t4 en: rows must stack vertically")
         }
         XCTAssertTrue(app.tabBars.firstMatch.exists, "b5t4 en portrait: tab bar missing")
-        XCTAssertTrue(app.navigationBars.firstMatch.exists, "b5t4 en portrait: navigation bar missing")
+        XCTAssertTrue(app.buttons["player.minimize"].exists, "b5t4 en portrait: minimize control missing")
         XCTAssertFalse(app.buttons["player.fullscreenExit"].exists, "b5t4 en portrait: no fullscreen exit outside fullscreen")
         let order = playerA11yOrder(app)
         notes.append("iphone-en a11y order=\(order)")
@@ -1254,7 +1254,7 @@ final class ScreenshotTests: XCTestCase {
         notes.append("iphone-en after rotate-back tabBar=\(tabBar) window=\(portraitWindow) hittable=\(app.tabBars.firstMatch.isHittable)")
         XCTAssertTrue(app.tabBars.firstMatch.isHittable, "b5t4 en: tab bar is back but not hittable")
         XCTAssertLessThanOrEqual(tabBar.maxY, portraitWindow.maxY + 1, "b5t4 en: tab bar is off-screen")
-        XCTAssertTrue(app.navigationBars.firstMatch.exists)
+        XCTAssertTrue(app.buttons["player.minimize"].exists)
         XCTAssertTrue(header.waitForExistence(timeout: 5), "b5t4 en: Up Next did not return")
         XCTAssertFalse(exit.exists)
 
@@ -1277,7 +1277,7 @@ final class ScreenshotTests: XCTestCase {
         // Step one: the exit control drops to the normal landscape column, bar back, no orientation forced.
         exit.tap()
         XCTAssertTrue(exit.waitForNonExistence(timeout: 5), "b5t4 ruling 45: exit control did not leave")
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5), "b5t4 ruling 45: navigation bar did not return on exit")
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "b5t4 ruling 45: minimize control did not return on exit")
         XCTAssertTrue(app.buttons["player.favoriteButton"].waitForExistence(timeout: 5), "b5t4 ruling 45: toolbar missing in the landscape column")
         XCTAssertFalse(app.staticTexts["player.metadata.title"].exists, "b5t4: metadata stays hidden at compact height (B1 rule)")
         var w = app.windows.firstMatch.frame
@@ -1296,7 +1296,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(rearmed, "b5t4 latch: rotating out and back must re-enter fullscreen")
         // Step two: exit, then the edge swipe pops.
         exit.tap()
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5))
         edgeStart.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         let popped = box.waitForNonExistence(timeout: 5)
         notes.append("iphone-en edge swipe after exit: popped=\(popped)")

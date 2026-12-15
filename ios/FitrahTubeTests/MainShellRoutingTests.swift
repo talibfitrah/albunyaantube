@@ -44,8 +44,8 @@ struct MainShellRoutingTests {
     // (`RootViewDestinationTests.everySplashDestinationRendersItsScreen`), the third as the full
     // screen cover R7-P1 #3 presents on `AccountSession.isAgeIneligible`.
 
-    /// 1.0.4 I10 (review m3): every `.player` push reaches the player through this one arm, and a
-    /// video saved in full opens its file. Reverting the arm to `PlayerScreen(args: args)` fails it.
+    /// 1.0.4 I10 (review m3): every player open reaches the player through `playerScreen(for:)`, and
+    /// a video saved in full opens its file. Reverting it to `PlayerScreen(args: args)` fails this.
     /// Round 5 (N6): on its own fake container (its own in-memory store, a temp base), never the
     /// shared one.
     @Test func thePlayerRouteOpensAFullySavedVideoLocally() throws {
@@ -63,10 +63,8 @@ struct MainShellRoutingTests {
             try? container.offlineStore.delete(item)
         }
 
-        let leaf = leafValue(of: MainShellView().destination(for: .player(PlayerArgs(videoId: item.videoId)),
-                                                             container: container))
-        let args = Mirror(reflecting: leaf).children.first { $0.label == "args" }?.value as? PlayerArgs
-        #expect(args?.offlineItemId == item.id, "the player route opened a saved video streaming")
+        let screen = MainShellView.playerScreen(for: PlayerArgs(videoId: item.videoId), container: container)
+        #expect(screen.args.offlineItemId == item.id, "the player route opened a saved video streaming")
     }
 
     /// Owner 2026-12-13: a Short opened from any list arrives as a lone `.shorts` route (`Router.openVideo`); saved in

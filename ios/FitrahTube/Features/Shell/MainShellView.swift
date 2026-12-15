@@ -27,6 +27,8 @@ struct MainShellView: View {
     @State private var mountedTabs: Set<Tab> = []
     /// The offline banner's height, which every stack is inset by while it shows (`RailInset`): it lies over their bars.
     @State private var bannerHeight: CGFloat = 0
+    /// The selected tab's bottom bar height (its root's bottom safe area), which the player layer ends above.
+    @State private var tabBarInset: CGFloat = 0
     private var bannerInset: CGFloat { container.network.isOnline ? 0 : bannerHeight }
 
     private var shellLayout: ShellLayout { ShellLayout(widthClass) }
@@ -48,8 +50,15 @@ struct MainShellView: View {
                 // `navigateUp()` in the same gesture) -- not on a screen that's about to disappear.
                 .transientBanner(bannerBinding)
                 .safeAreaPadding(.leading, railInset)
+                // VoiceOver must not reach what the fullscreen player covers (the banners; the tab bar is hidden below).
+                .accessibilityHidden(router.isFullscreen)
             if railInset > 0 {
                 NavigationRailView(selectedTab: router.selectedTab, onSelect: router.select)
+            }
+            // Outside `layoutBody`, so crossing 600 pt or switching tabs never rebuilds the one player.
+            if let nowPlaying = router.nowPlaying {
+                PlayerLayer(nowPlaying: nowPlaying, tabBarInset: tabBarInset)
+                    .padding(.leading, railInset)
             }
         }
         .tint(.brand) // shell-home.md:A2 — selected tab/rail item is tint-only, brand green, no pill indicator.
@@ -125,9 +134,21 @@ struct MainShellView: View {
             rootView(for: tab)
                 .navigationDestination(for: Route.self) {
                     destination(for: $0).background(RailInset(leading: railInset, top: bannerInset))
+                        .toolbar(router.isFullscreen ? .hidden : .visible, for: .tabBar)
                 }
                 .background(RailInset(leading: railInset, top: bannerInset))
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+                    if tab == router.selectedTab { tabBarInset = $0 }
+                }
+                // The fullscreen layer covers the bar, but only hiding it (from the stack's top screen, so on every
+                // screen) takes it from VoiceOver: `accessibilityHidden` on the `TabView` does not reach the UIKit bar
+                // (measured 2026-12-15, `testPlayerB5Task4IPhone`).
+                .toolbar(router.isFullscreen ? .hidden : .visible, for: .tabBar)
         }
+        // The expanded player covers the stack but not the tab bar, so only the stack goes, from sight and VoiceOver:
+        // the player ends at the bar's top, and the stack would show beside the floating bar.
+        .opacity(router.nowPlaying?.minimized == false ? 0 : 1)
+        .accessibilityHidden(router.nowPlaying?.minimized == false)
         // Task 8 (spec §10): the mini controller pinned above the tab bar while a session is
         // active. `safeAreaInset` INSIDE the tab's stack, not an overlay on the shell: the stack's
         // content area ends above the tab bar, so this is what "above the tab bar" means in both
@@ -145,8 +166,9 @@ struct MainShellView: View {
         // does not define — can no longer have the outgoing wrapper's teardown pull a SHARED view
         // controller out of its new parent.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if container.castController.isSessionActive, tab == router.selectedTab,
-               !router.isFullscreen {
+            if Self.showsCastStrip(sessionActive: container.castController.isSessionActive,
+                                   isSelected: tab == router.selectedTab, fullscreen: router.isFullscreen,
+                                   playerOpen: router.nowPlaying != nil) {
                 castStrip
                     .frame(height: container.castController.miniControlsActive ? nil : 0)
                     // Needed, and not because of the shared instance —
@@ -158,6 +180,11 @@ struct MainShellView: View {
                     .accessibilityHidden(!container.castController.miniControlsActive)
             }
         }
+    }
+
+    /// The player hides the strip while it exists: expanded it covers it, and minimized the two would stack.
+    static func showsCastStrip(sessionActive: Bool, isSelected: Bool, fullscreen: Bool, playerOpen: Bool) -> Bool {
+        sessionActive && isSelected && !fullscreen && !playerOpen
     }
 
     @ViewBuilder
@@ -215,10 +242,7 @@ struct MainShellView: View {
         case .playlist(let id, let title, let category, let count, let thumbnailURL):
             PlaylistDetailScreen(id: id, title: title, category: category, count: count, thumbnailURL: thumbnailURL)
         case .player(let args):
-            // 1.0.4 I10: local-first -- every entry point reaches the player through here.
-            let source = injected ?? container
-            PlayerScreen(args: args.preferringSavedCopy(store: source.offlineStore, base: source.offlineBase,
-                                                        isOnline: source.network.isOnline))
+            Self.playerScreen(for: args, container: injected ?? container)
         case .shorts(let args):
             // Owner 2026-12-13: a lone Short (opened from a list, `Router.openVideo`) is local-first like `.player`; a
             // Shorts tab's or Me's keeps streaming, for its swipe queue (the offline path has none).
@@ -251,6 +275,12 @@ struct MainShellView: View {
         case .importFromYouTube:
             ImportFromYouTubeScreen()
         }
+    }
+
+    /// 1.0.4 I10: local-first -- every entry point reaches the player through here (`PlayerLayer`).
+    static func playerScreen(for args: PlayerArgs, container: AppContainer) -> PlayerScreen {
+        PlayerScreen(args: args.preferringSavedCopy(store: container.offlineStore, base: container.offlineBase,
+                                                    isOnline: container.network.isOnline))
     }
 
     // Tab roots. The shell mounts only with an account record (`RootView.outcome`, owner ruling

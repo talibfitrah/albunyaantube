@@ -54,10 +54,6 @@ struct PlayerScreen: View {
             }
         }
         .statusBarHidden(fullscreen)
-        // `.tabBar` here, not (only) in the shell: a tab-bar hide takes effect on the PUSHED view
-        // inside the tab's `NavigationStack`; the shell's `.toolbar(.hidden, for: .tabBar)` outside
-        // the `TabView` is inert on this SDK (verified on iPhone 17 / iOS 26.3, B5 Task 3).
-        .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar, .tabBar)
         // Ruling 42/CF-B2-10: the shell reads this to hide the navigation rail (regular) --
         // `Router.swift:33-34`, `MainShellView.swift:62`. B5 is the plan its doc comment was
         // waiting for. `avKitFullscreen` is folded in so the iPad's stock
