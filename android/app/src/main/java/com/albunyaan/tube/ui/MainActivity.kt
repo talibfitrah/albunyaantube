@@ -109,13 +109,15 @@ class MainActivity : AppCompatActivity() {
         // - the launcher icon (or a plain open) over a task that a link started, with a screen above the root (a
         //   sign-in): the system has already brought that task forward, so just go.
         // Not singleTask: that clears the screens above the root on every return to the app.
+        // Only our flags go with it (a caller's MULTIPLE_TASK would make a second root), and only once: if no root takes
+        // it, the instance it makes is not the root either and must not pass it on again.
         if (!isTaskRoot) {
             handedOff = true
-            if (intent?.action == Intent.ACTION_VIEW) {
+            if (intent?.action == Intent.ACTION_VIEW && !intent.getBooleanExtra(EXTRA_HANDED_OFF, false)) {
                 startActivity(
-                    Intent(intent).addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
+                    Intent(intent)
+                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(EXTRA_HANDED_OFF, true)
                 )
             }
             finish()
@@ -693,3 +695,4 @@ class MainActivity : AppCompatActivity() {
 }
 
 private const val KEY_PENDING_DEEP_LINK = "pendingDeepLink"
+private const val EXTRA_HANDED_OFF = "com.albunyaan.tube.HANDED_OFF"

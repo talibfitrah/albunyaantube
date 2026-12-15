@@ -372,7 +372,14 @@ class DeepLinkNavigationTest {
      * one MainActivity: a second one would render the same player twice, and either one's finish would close it.
      */
     @Test
-    fun linkFromAnotherTask_reachesTheOneMainActivity() {
+    fun linkFromAnotherTask_reachesTheOneMainActivity() = linkFromAnotherTask(callerFlags = 0)
+
+    /** The caller's own flags stay behind: its MULTIPLE_TASK, once NEW_TASK is added, would make a second root. */
+    @Test
+    fun linkFromAnotherTaskWithMultipleTask_reachesTheOneMainActivity() =
+        linkFromAnotherTask(callerFlags = Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+
+    private fun linkFromAnotherTask(callerFlags: Int) {
         val activity = launchWithPlayer("test_video_other_task")
         val openId = nowPlaying.state.value.openId
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -381,7 +388,9 @@ class DeepLinkNavigationTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         )
         try {
-            instrumentation.runOnMainSync { other.startActivity(createDeepLinkIntent("albunyaantube://channel/test_channel_456")) }
+            instrumentation.runOnMainSync {
+                other.startActivity(createDeepLinkIntent("albunyaantube://channel/test_channel_456").addFlags(callerFlags))
+            }
             instrumentation.waitForIdleSync()
             assertOpenedInPlace(activity)
             // The instance started in the other task hands the link on and finishes.
