@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.media3.datasource.cache.SimpleCache
@@ -438,6 +439,51 @@ class MiniPlayerShellTest {
         eventually {
             onShell { assertNotEquals(R.id.shortsPlayerFragment, it.tabNavController.currentDestination?.id) }
             assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+        }
+    }
+
+    /** Expanded, the player hides the tabs: no remote focus or TalkBack in them. Shrunk, they are reachable again. */
+    @Test
+    fun expandedPlayerKeepsFocusAndTalkBackOffTheTabs() {
+        launchAndOpen()
+        playerShown()
+        fun assertTabs(focus: Int, a11y: Int) = onShell { shell ->
+            val host = shell.requireView().findViewById<ViewGroup>(R.id.main_shell_nav_host)
+            assertEquals(focus, host.descendantFocusability)
+            assertEquals(a11y, host.importantForAccessibility)
+        }
+        assertTabs(ViewGroup.FOCUS_BLOCK_DESCENDANTS, View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+        onShell { nowPlaying.minimize() }
+        eventually { assertTabs(ViewGroup.FOCUS_BEFORE_DESCENDANTS, View.IMPORTANT_FOR_ACCESSIBILITY_AUTO) }
+        onShell { nowPlaying.expand() }
+        eventually { assertTabs(ViewGroup.FOCUS_BLOCK_DESCENDANTS, View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) }
+        onShell { nowPlaying.close() }
+        eventually { assertTabs(ViewGroup.FOCUS_BEFORE_DESCENDANTS, View.IMPORTANT_FOR_ACCESSIBILITY_AUTO) }
+    }
+
+    /** Remote: the tab screen is not rebuilt under the player, so closing it gives focus back to the view that had it. */
+    @Test
+    fun closingThePlayerReturnsRemoteFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+            var picked: View? = null
+            eventually {
+                onShell { shell ->
+                    val host = shell.requireView().findViewById<ViewGroup>(R.id.main_shell_nav_host)
+                    val view = host.getFocusables(View.FOCUS_DOWN).first { it.isShown }
+                    assertTrue(view.requestFocus())
+                    picked = view
+                }
+            }
+            onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
+            playerShown()
+            eventually { onShell { assertFalse(picked!!.isFocused) } }
+            onShell { nowPlaying.close() }
+            eventually { onShell { assertTrue(picked!!.isFocused) } }
+        } finally {
+            instrumentation.setInTouchMode(true)
         }
     }
 

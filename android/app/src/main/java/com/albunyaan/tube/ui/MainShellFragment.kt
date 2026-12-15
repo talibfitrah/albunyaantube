@@ -43,6 +43,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     private var navHostFragment: View? = null
     private var offlineBanner: View? = null
     private var playerOverlay: PlayerOverlayLayout? = null
+    /** The remote's focus in the tabs when the player covered them. */
+    private var focusUnderPlayer: View? = null
 
     /** A Short plays in its own player, never beside this one. Not on the first call (the destination already shown). */
     private var shownDestinationSeen = false
@@ -189,6 +191,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         navHostFragment = null
         offlineBanner = null
         playerOverlay = null
+        focusUnderPlayer = null
         super.onDestroyView()
     }
 
@@ -220,6 +223,24 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         syncDrag()
         TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds())
         layOutPlayer(s.mode)
+        coverTabs(s.mode == NowPlaying.Mode.EXPANDED)
+    }
+
+    /**
+     * Expanded, the player hides the tabs, which stay resumed under it: keep remote focus and TalkBack out of them.
+     * The tab screen is not rebuilt, so its own return-focus never runs: the remote's focus goes back where it was.
+     */
+    private fun coverTabs(covered: Boolean) {
+        val host = navHostFragment as? ViewGroup ?: return
+        host.descendantFocusability = if (covered) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        host.importantForAccessibility =
+            if (covered) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (covered) {
+            if (!host.isInTouchMode) host.findFocus()?.let { focusUnderPlayer = it; it.clearFocus() }
+        } else {
+            focusUnderPlayer?.takeIf { it.isAttachedToWindow && !it.isInTouchMode }?.requestFocus()
+            focusUnderPlayer = null
+        }
     }
 
     /** No drag on TV, nor in fullscreen (the only time the nav is hidden): a swipe there is not a minimize. */
