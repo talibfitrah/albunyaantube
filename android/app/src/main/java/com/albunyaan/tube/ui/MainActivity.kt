@@ -352,15 +352,12 @@ class MainActivity : AppCompatActivity() {
         if (videoId.isNullOrBlank()) return openDeepLink(uri) { nav -> if (nav.graph.hasDeepLink(uri)) nav.navigate(uri) }
         lifecycleScope.launch {
             val isShort = shortsDetector.isShort(videoId) == true
-            if (isShort) {
-                openDeepLink(uri) { nav ->
-                    nav.navigate(
-                        R.id.action_global_shortsPlayerFragment,
-                        com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(videoId),
-                    )
+            openDeepLink(uri) { nav ->
+                if (isShort) {
+                    nav.navigate(R.id.action_global_shortsPlayerFragment, com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(videoId))
+                } else {
+                    nowPlaying.open(bundleOf("videoId" to videoId))
                 }
-            } else {
-                openDeepLink(uri) { nowPlaying.open(bundleOf("videoId" to videoId)) }
             }
         }
     }
