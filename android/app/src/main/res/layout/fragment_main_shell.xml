@@ -53,6 +53,14 @@
 
     </LinearLayout>
 
+    <!-- The player, above the tabs; drawn under the nav (same elevation, earlier in order). -->
+    <com.albunyaan.tube.ui.player.PlayerOverlayLayout
+        android:id="@+id/playerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="@dimen/elevation_lg"
+        android:visibility="gone" />
+
     <!-- itemActiveIndicatorStyle=@null matches the sw600dp/sw720dp rails, which
          disable the M3 pill indicator "to match phone BottomNav behavior". The
          phone layout never set it, so the active tab drew Material's baseline

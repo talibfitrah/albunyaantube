@@ -1,15 +1,28 @@
 package com.albunyaan.tube.ui
 
 import android.os.Bundle
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.commit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
+import androidx.navigation.fragment.findNavController
 import androidx.navigation.ui.setupWithNavController
 import com.albunyaan.tube.R
+import com.albunyaan.tube.ui.player.MiniDrag
+import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.PlayerFragment
+import com.albunyaan.tube.ui.player.PlayerOverlayLayout
+import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.NetworkMonitor
 import com.google.android.material.navigation.NavigationBarView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -23,9 +36,17 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     @Inject
     lateinit var networkMonitor: NetworkMonitor
 
+    @Inject
+    lateinit var nowPlaying: NowPlaying
+
     private var navigationView: NavigationBarView? = null
     private var navHostFragment: View? = null
     private var offlineBanner: View? = null
+    private var playerOverlay: PlayerOverlayLayout? = null
+
+    /** The tabs' controller: screens under the shell navigate with this, not the one the player sits beside. */
+    val tabNavController: NavController
+        get() = (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as NavHostFragment).navController
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -34,6 +55,25 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         navigationView = view.findViewById(R.id.mainBottomNav)
         navHostFragment = view.findViewById(R.id.main_shell_nav_host)
         offlineBanner = view.findViewById(R.id.offlineBanner)
+        playerOverlay = view.findViewById<PlayerOverlayLayout>(R.id.playerOverlay).apply {
+            onRelease = {
+                when (it) {
+                    MiniDrag.Outcome.MINIMIZE -> nowPlaying.minimize()
+                    MiniDrag.Outcome.EXPAND -> nowPlaying.expand()
+                    MiniDrag.Outcome.CLOSE -> nowPlaying.close()
+                    MiniDrag.Outcome.STAY -> Unit
+                }
+            }
+        }
+        // The mini window's phone width follows the shell's (first layout, rotation without recreate).
+        view.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) v.post { layOutPlayer(nowPlaying.state.value.mode) }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                nowPlaying.state.collect(::render)
+            }
+        }
 
         // Defensive inset listener on the banner itself: the parent CoordinatorLayout's
         // `fitsSystemWindows=true` should dispatch insets here, but if a sibling
@@ -130,7 +170,55 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         navigationView = null
         navHostFragment = null
         offlineBanner = null
+        playerOverlay = null
         super.onDestroyView()
+    }
+
+    /** Back while the player is up: shrink it (close it on TV). False when there is nothing to step aside. */
+    fun handleBack(): Boolean = nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
+
+    private fun render(s: NowPlaying.State) {
+        val overlay = playerOverlay ?: return
+        val current = childFragmentManager.findFragmentById(R.id.playerOverlay)
+        if (s.mode == NowPlaying.Mode.NONE) {
+            if (current != null) childFragmentManager.commit { remove(current) }
+            overlay.visibility = View.GONE
+        } else {
+            if (current == null || current.arguments?.getLong(NowPlaying.KEY_OPEN_ID) != s.openId) {
+                val args = bundleOf(NowPlaying.KEY_OPEN_ID to s.openId).apply { s.args?.let(::putAll) }
+                childFragmentManager.commit { replace(R.id.playerOverlay, PlayerFragment().apply { arguments = args }) }
+            }
+            overlay.visibility = View.VISIBLE
+        }
+        overlay.mode = s.mode
+        overlay.dragEnabled = !DeviceConfig.isTV(requireContext())
+        TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds())
+        layOutPlayer(s.mode)
+    }
+
+    /** Full size beside the nav, or the mini window in the end corner above the bottom nav. */
+    private fun layOutPlayer(mode: NowPlaying.Mode) {
+        val overlay = playerOverlay ?: return
+        val params = overlay.layoutParams as CoordinatorLayout.LayoutParams
+        if (mode == NowPlaying.Mode.MINIMIZED) {
+            val gap = resources.getDimensionPixelSize(R.dimen.spacing_md)
+            params.width = overlay.miniWidth
+            params.height = params.width * 9 / 16
+            params.gravity = Gravity.BOTTOM or Gravity.END
+            params.marginStart = 0
+            params.marginEnd = gap
+            params.bottomMargin = resources.getDimensionPixelSize(R.dimen.bottom_nav_height) + gap
+            nowPlaying.setMiniClearance(params.height + gap)
+        } else {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.NO_GRAVITY
+            // Beside the rail like the tabs, or over it in fullscreen (setBottomNavVisibility moves the tabs).
+            params.marginStart = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+            params.marginEnd = 0
+            params.bottomMargin = 0
+        }
+        overlay.layoutParams = params
     }
 
     /**
@@ -155,6 +243,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
                 }
                 host.layoutParams = params
             }
+            if (nowPlaying.state.value.mode == NowPlaying.Mode.EXPANDED) layOutPlayer(NowPlaying.Mode.EXPANDED)
         }
 
         // When showing navigation after fullscreen exit, reset any padding that
@@ -169,3 +258,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         }
     }
 }
+
+/** The tabs' controller from anywhere under the shell (the player sits beside the tabs, not in them). */
+fun Fragment.tabNavController(): NavController =
+    generateSequence(parentFragment) { it.parentFragment }.filterIsInstance<MainShellFragment>().firstOrNull()
+        ?.tabNavController ?: findNavController()

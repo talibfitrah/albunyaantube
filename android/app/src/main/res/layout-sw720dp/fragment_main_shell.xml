@@ -39,6 +39,15 @@
         app:navGraph="@navigation/main_tabs_nav"
         app:defaultNavHost="false" />
 
+    <!-- The player, above the tabs and beside the rail. -->
+    <com.albunyaan.tube.ui.player.PlayerOverlayLayout
+        android:id="@+id/playerOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginStart="@dimen/navigation_rail_width"
+        android:elevation="@dimen/elevation_lg"
+        android:visibility="gone" />
+
     <!-- Non-blocking offline banner — shown when NetworkMonitor reports no connectivity.
          Offset by NavigationRail width so it does not overlap the rail. -->
     <LinearLayout

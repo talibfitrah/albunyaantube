@@ -24,6 +24,7 @@
 
     <!-- Bottom Navigation (Design Spec: 72dp) -->
     <dimen name="bottom_nav_height">72dp</dimen>
+    <dimen name="mini_player_width_tablet">320dp</dimen>
     <!-- Bottom padding for the My Submissions list specifically.
          bottom_nav_height (72dp) alone leaves the last item flush with the nav
          top — no breathing room — and the screen's FAB anchored at nav_top eats
