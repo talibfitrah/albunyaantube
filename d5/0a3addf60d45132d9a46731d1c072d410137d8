@@ -1,0 +1,21 @@
+android/app/src/androidTest/java/com/albunyaan/tube/navigation/DeepLinkNavigationTest.kt
+  s_4e621dc54a08bd::t_39127f5aeb49bf 25-26,342-388
+android/app/src/main/java/com/albunyaan/tube/ui/MainActivity.kt
+  s_4e621dc54a08bd::t_79c0537883d86d 350-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d50a3addf60d45132d9a46731d1c072d410137d8",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
