@@ -34,12 +34,12 @@ class NowPlaying @Inject constructor() {
     fun open(args: Bundle) {
         val cur = _state.value
         val videoId = args.getString("videoId")
-        val downloadId = args.getString("downloadId")
+        val downloadId = args.getString(PlayerFragment.ARG_DOWNLOAD_ID)
         // A download is the same only as itself, a video only as the one playing now (not a download of it). A
         // playlist play names neither and always opens anew.
         val same = cur.mode != Mode.NONE && when {
-            downloadId != null -> downloadId == cur.args?.getString("downloadId")
-            videoId != null -> videoId == playingVideoId && cur.args?.getString("downloadId") == null
+            downloadId != null -> downloadId == cur.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID)
+            videoId != null -> videoId == playingVideoId && cur.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID) == null
             else -> false
         }
         if (same) {
