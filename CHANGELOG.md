@@ -5,6 +5,8 @@ stable release.
 
 ## [Unreleased]
 
+- Mini player (Android): drag a playing video down (or press Back) and it shrinks into a small window in the bottom corner (bottom-left in Arabic) that keeps playing while you browse; tap it to bring it back, ✕ or a swipe closes it, and Up next carries on. Opening another video replaces it; Shorts close it. Lists leave room at their end so the last item scrolls clear of it. Links from other apps open inside the running app instead of a second copy; the screen stays on only while a video plays (or buffers); signing out leaves no player notification. TV is unchanged. Android 1.0.14.
+
 - Unavailable-content message (Android, iOS): says the content may have been removed "by the source" (ar: المصدر, nl: de bron) instead of naming the video platform.
 - Google sign-up password, no time limit (backend, Android, iOS): the password typed on the sign-up form is now sent with the profile and set by the server, so it works however long the form takes and never asks to re-confirm Google. The app signs in again with that password right after (setting it ends the old session). Staff and Apple accounts never get a password this way; an existing password is never overwritten. Backend live 2026-12-14; Android 1.0.13, iOS 1.0.12 build 16.
 

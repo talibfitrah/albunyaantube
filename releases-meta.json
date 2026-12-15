@@ -1,4 +1,9 @@
 {
+  "1.0.14": {
+    "en": "Mini player: drag a video down to keep watching in a small window while you browse. Tap ✕ to close.",
+    "ar": "المشغل المصغّر: اسحب الفيديو للأسفل لتتابع المشاهدة في نافذة صغيرة أثناء التصفح. اضغط ✕ للإغلاق.",
+    "nl": "Miniplayer: sleep een video omlaag en kijk verder in een klein venster terwijl je bladert. Tik op ✕ om te sluiten."
+  },
   "1.0.13": {
     "en": "Signing up with Google: your password is saved with your profile, with no time limit and no extra Google step.",
     "ar": "التسجيل عبر Google: تُحفظ كلمة المرور مع ملفك الشخصي، دون حد زمني ودون خطوة Google إضافية.",
