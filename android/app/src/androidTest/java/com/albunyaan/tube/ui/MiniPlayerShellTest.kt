@@ -553,6 +553,36 @@ class MiniPlayerShellTest {
         }
     }
 
+    /**
+     * Remote: focus the user moved out of the player (to the nav) stays there when the player closes. Only focus left
+     * in the player goes back to the view it came from.
+     */
+    @Test
+    fun closingThePlayerLeavesFocusTheUserMoved() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+            eventually {
+                onShell { shell ->
+                    val host = shell.requireView().findViewById<ViewGroup>(R.id.main_shell_nav_host)
+                    assertTrue(host.getFocusables(View.FOCUS_DOWN).first { it.isShown }.requestFocus())
+                }
+            }
+            onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
+            playerShown()
+            eventually { onShell { assertTrue(it.requireView().findViewById<View>(R.id.playerOverlay).hasFocus()) } }
+            val tab = onShell { shell ->
+                shell.requireView().findViewById<View>(R.id.channelsFragment).also { assertTrue(it.requestFocus()) }
+            }
+            onShell { nowPlaying.close() }
+            instrumentation.waitForIdleSync()
+            onShell { assertTrue(tab.isFocused) }
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
     /** The window keeps the screen on while a player is up, mini included, and lets it sleep once it closes. */
     @Test
     fun thePlayerKeepsTheScreenOnWhileUp() {

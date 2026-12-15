@@ -231,6 +231,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
 
     private fun render(s: NowPlaying.State) {
         val overlay = playerOverlay ?: return
+        // Before the player goes: focus the user moved out of it (to the rail) is theirs, not to be taken back.
+        val focusLeftInPlayer = overlay.hasFocus() || overlay.rootView.findFocus() == null
         val current = childFragmentManager.findFragmentById(R.id.playerOverlay)
         if (s.mode == NowPlaying.Mode.NONE) {
             if (current != null) childFragmentManager.commitNow { remove(current) }
@@ -255,14 +257,15 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         syncDrag()
         TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds().excludeTarget(R.id.main_shell_nav_host, true))
         layOutPlayer(s.mode)
-        coverTabs(s.mode == NowPlaying.Mode.EXPANDED)
+        coverTabs(s.mode == NowPlaying.Mode.EXPANDED, focusLeftInPlayer)
     }
 
     /**
      * Expanded, the player hides the tabs, which stay resumed under it: keep remote focus and TalkBack out of them.
-     * The tab screen is not rebuilt, so its own return-focus never runs: the remote's focus goes back where it was.
+     * The tab screen is not rebuilt, so its own return-focus never runs: the remote's focus goes back where it was, if
+     * it was still in the player ([restoreFocus]).
      */
-    private fun coverTabs(covered: Boolean) {
+    private fun coverTabs(covered: Boolean, restoreFocus: Boolean) {
         val host = navHostFragment as? ViewGroup ?: return
         host.descendantFocusability = if (covered) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
         host.importantForAccessibility =
@@ -271,7 +274,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             // Into the player: a plain clear lets Android refocus the first view in order, the rail on tablets.
             if (!host.isInTouchMode) host.findFocus()?.let { focusUnderPlayer = it; if (playerOverlay?.requestFocus() != true) it.clearFocus() }
         } else {
-            focusUnderPlayer?.takeIf { it.isAttachedToWindow && !it.isInTouchMode }?.requestFocus()
+            focusUnderPlayer?.takeIf { restoreFocus && it.isAttachedToWindow && !it.isInTouchMode }?.requestFocus()
             focusUnderPlayer = null
         }
     }
