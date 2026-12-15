@@ -30,6 +30,7 @@
 2. **Crossing 600 pt (iPad Split View resize) while playing.** The same `AVPlayer` must keep playing, with no second player and no restart. That is the whole point of putting the layer outside `layoutBody`. UI check in Task 4.
 3. **The edge swipe on the expanded player.** It must not pop the hidden tab stack underneath. UI test in Task 4, with the fix decided there.
 4. **Cast while minimized.** The shell's cast strip must not stack with the mini window; the strip hides while `nowPlaying != nil`. Test in Task 2.
+6. **Lists under the mini window** (Android 1.0.14 lesson): the last item of every vertical list must scroll clear of the mini; lists that already end behind the tab bar on iPhone are the same bug. Task 3 + Task 4 check 7.
 5. **A Short opened from any path** (Up next, channel Shorts tab, deep link, Shorts overlay). Every `.shorts` goes through `Router.show`, which clears the slot. Test in Task 1.
 
 ---
@@ -215,6 +216,10 @@ Expected: build FAIL (`nowPlaying` undefined).
 
       All of these are ≥ 44 pt.
   - **`PlayerHostView`:** in `updateUIViewController`, `controller.showsPlaybackControls = !context.environment.playerMinimized`.
+  - **List end room (owner 2026-12-15, "same as YouTube"; Android shipped it in 1.0.14):** while the mini window shows, every vertically scrolling list in the tab area gets extra room at its end, so its last item scrolls fully clear of the window with about `Spacing.md` to spare. Nothing moves when the window appears (it still floats over content); with no window the lists are exactly as today. Horizontal rows (Home sections) are never changed, and the player's own lists are not touched.
+    - Prefer one shell-level change over editing each screen: e.g. `.contentMargins(.bottom, miniRoom, for: .scrollContent)` on each tab's stack root in `navigationStack(for:)`, with `miniRoom = nowPlaying?.minimized == true ? miniHeight + Spacing.md : 0`. Verify it does not change horizontal `ScrollView`s' heights; if it does, scope it to vertical axes.
+    - Load-more / pagination that fires "when the list fits" must not count this room as content (Android hit exactly this).
+    - Test: a `PlayerLayerTests` case for the `miniRoom` value (0 when expanded or closed), and Task 4 check 7.
 
 - [ ] **Step 5: Run the tests.** `IPAD_SIM="" ios/scripts/test.sh`. Expected: PASS.
 
@@ -234,6 +239,7 @@ Expected: build FAIL (`nowPlaying` undefined).
   3. `testMiniCloseStops`: tap `player.mini.close`. `player.mini` is gone and the probe shows nothing playing.
   4. `testEdgeSwipeOnExpandedPlayerDoesNotPopTab`: push a channel, open the player, edge-swipe from the leading edge over the player, then tap `player.minimize`. The channel screen is still showing. Run in en and ar.
   5. `testTapMiniExpands`: tap `player.mini`; `player.minimize` exists.
+  7. `testListEndsAboveMini`: minimize, open a finite list (Favorites or a channel's Playlists tab), scroll to the end; the last cell's frame ends above `player.mini`'s frame. Close the mini; the extra room is gone.
   6. `testIPadSplitResizeKeepsOnePlayer`: iPad only (skip on iPhone). Open, then change the window size across 600 pt with the same mechanism the rail checks in `ShortsGestureChecks` use. Exactly one player playing, no restart.
 
 - [ ] **Step 2: Run them.**
