@@ -346,6 +346,13 @@ class MiniPlayerShellTest {
         try {
             turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
             assertStillMini()
+            // As wide as in portrait: 45% of the short edge, not of the landscape width.
+            eventually {
+                onShell { shell ->
+                    val root = shell.requireView()
+                    assertEquals(minOf(root.width, root.height) * 45 / 100, root.findViewById<View>(R.id.playerOverlay).width)
+                }
+            }
             scenario!!.recreate() // the restored player's own landscape check
             assertStillMini()
         } finally {

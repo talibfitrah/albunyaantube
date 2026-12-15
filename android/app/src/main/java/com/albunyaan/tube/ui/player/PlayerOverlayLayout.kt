@@ -36,10 +36,10 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
     var dragEnabled = true
     var onRelease: (MiniDrag.Outcome) -> Unit = {}
 
-    /** Width of the mini window: fixed on tablets, 45% of the shell on phones. */
+    /** Width of the mini window: fixed on tablets, 45% of the shell's short edge on phones (the same size turned). */
     val miniWidth: Int
         get() = if (context.isTablet()) resources.getDimensionPixelSize(R.dimen.mini_player_width_tablet)
-        else ((parent as? View)?.width ?: 0) * 45 / 100
+        else (parent as? View)?.let { minOf(it.width, it.height) * 45 / 100 } ?: 0
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val fling = 1000 * resources.displayMetrics.density
