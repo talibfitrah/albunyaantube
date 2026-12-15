@@ -607,9 +607,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.authorName.setOnClickListener {
             val item = viewModel.state.value.currentItem ?: return@setOnClickListener
             val channelId = item.approvedChannelId ?: return@setOnClickListener
-            // The channel opens in the tabs under the player, which steps aside for it.
+            // The channel opens in the tabs under the player, which steps aside for it. The tabs' controller first: on TV
+            // stepping aside closes the player, which detaches this fragment at once.
+            val nav = tabNavController()
             nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
-            tabNavController().navigate(
+            nav.navigate(
                 R.id.action_global_channelDetailFragment,
                 Bundle().apply {
                     putString(com.albunyaan.tube.ui.detail.ChannelDetailFragment.ARG_CHANNEL_ID, channelId)
@@ -717,7 +719,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             binding.minimizeButton.setImageResource(R.drawable.ic_expand_more)
             binding.minimizeButton.contentDescription = getString(R.string.player_action_minimize)
         }
-        binding.minimizeButton.setOnClickListener { nowPlaying.stepAside(isTv) }
+        // In fullscreen it acts as Back: fullscreen first (a mini window can't hold the fullscreen layout).
+        binding.minimizeButton.setOnClickListener { if (!exitFullscreenIfActive()) nowPlaying.stepAside(isTv) }
         binding.miniControls.setOnClickListener { nowPlaying.expand() }
         binding.miniClose.setOnClickListener { nowPlaying.close() }
         binding.miniPlayPause.setOnClickListener { player?.let { androidx.media3.common.util.Util.handlePlayPauseButtonAction(it) } }
@@ -2280,6 +2283,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             binding.playerErrorOverlay.isVisible = false
             binding.playerRecoveryOverlay.isVisible = false
         }
+        showMiniPlayPause()
         // Remote: a panel over the video hides the controls behind it, so they can't take focus. Focus the panel
         // covered (on the video or its controls) moves to the panel's first action (Retry), or to the video itself.
         val panelUp = binding.panelUp()
@@ -3591,8 +3595,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.playerOverlayControls.isVisible = !mini
         if (!mini) binding.playerView.showController()
         binding.miniControls.isVisible = mini
-        showMiniPlayPause()
-        updatePlayerStatus(binding, viewModel.state.value)
+        updatePlayerStatus(binding, viewModel.state.value) // panels and mini play/pause
         binding.appBarLayout.setExpanded(true, false)
         // player_min_height and the collapse would hold or scroll the header past the mini window's 16:9.
         binding.collapsingToolbar.minimumHeight = if (mini) 0 else resources.getDimensionPixelSize(R.dimen.player_min_height)
@@ -3604,9 +3607,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
-    /** During a cast the receiver plays: a tap here must never start local audio. Close and expand stay. */
+    /**
+     * Only over a ready stream, and never during a cast (the receiver plays): a tap must not start local audio, nor
+     * replay a source the player stopped on an error or a removal. Close and expand stay.
+     */
     private fun showMiniPlayPause() {
-        binding?.miniPlayPause?.isVisible = castContext?.sessionManager?.currentCastSession?.isConnected != true
+        binding?.miniPlayPause?.isVisible = viewModel.state.value.streamState is StreamState.Ready &&
+            castContext?.sessionManager?.currentCastSession?.isConnected != true
     }
 
     private fun shareCurrentVideo() {

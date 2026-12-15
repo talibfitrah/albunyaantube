@@ -371,10 +371,47 @@ class MiniPlayerShellTest {
                 assertTrue(it.findViewById<View>(R.id.miniControls).isShown)
                 assertFalse(it.findViewById<View>(R.id.playerErrorOverlay).isVisible)
                 assertFalse(it.findViewById<View>(R.id.playerRecoveryOverlay).isVisible)
+                // The player stopped on the error: play here would replay the old source behind the error.
+                assertFalse(it.findViewById<View>(R.id.miniPlayPause).isShown)
             }
         }
         onShell { nowPlaying.expand() }
         eventually { onPlayer { assertTrue(it.findViewById<View>(R.id.playerErrorOverlay).isVisible) } }
+    }
+
+    /** In fullscreen the minimize button acts as Back: it leaves fullscreen and the player stays expanded. */
+    @Test
+    fun minimizeInFullscreenLeavesFullscreen() {
+        launchAndOpen()
+        playerShown()
+        onView(withId(R.id.fullscreenButton)).perform(click())
+        assertFullscreen()
+        onView(withId(R.id.minimizeButton)).perform(click())
+        eventually(timeoutMs = 10_000) {
+            assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+            onShell { shell ->
+                val root = shell.requireView()
+                assertEquals(View.VISIBLE, root.findViewById<View>(R.id.mainBottomNav).visibility)
+                assertEquals(root.findViewById<View>(R.id.main_shell_nav_host).height, root.findViewById<View>(R.id.playerOverlay).height)
+            }
+        }
+    }
+
+    /** On TV the channel link closes the player, which detaches it: the tabs' controller is taken first. */
+    @Test
+    fun channelLinkOnTvClosesAndOpensChannel() {
+        launchAndOpen()
+        playerShown()
+        onShell { shell ->
+            val nav = playerIn(shell).tabNavController()
+            nowPlaying.stepAside(isTv = true)
+            nav.navigate(
+                R.id.action_global_channelDetailFragment,
+                bundleOf(ChannelDetailFragment.ARG_CHANNEL_ID to "UC_fixture", ChannelDetailFragment.ARG_CHANNEL_NAME to "Fixture"),
+            )
+        }
+        assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode)
+        eventually { onShell { assertEquals(R.id.channelDetailFragment, it.tabNavController.currentDestination?.id) } }
     }
 
     private fun launchAndOpen() {
@@ -405,9 +442,9 @@ class MiniPlayerShellTest {
 
     private fun assertMiniUi(root: View, mini: Boolean) {
         val off = if (mini) View.GONE else View.VISIBLE
-        listOf(R.id.miniControls, R.id.miniPlayPause, R.id.miniClose).forEach {
-            assertEquals(mini, root.findViewById<View>(it).isShown)
-        }
+        listOf(R.id.miniControls, R.id.miniClose).forEach { assertEquals(mini, root.findViewById<View>(it).isShown) }
+        // Play/pause only over a ready stream, which the fixture never reaches.
+        assertFalse(root.findViewById<View>(R.id.miniPlayPause).isShown)
         assertEquals(off, root.findViewById<View>(R.id.playerScrollView).visibility)
         assertEquals(off, root.findViewById<View>(R.id.playerOverlayControls).visibility)
         assertEquals(!mini, root.findViewById<PlayerView>(R.id.playerView).useController)
