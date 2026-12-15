@@ -549,6 +549,22 @@ class MiniPlayerShellTest {
         assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
     }
 
+    /** The mini window follows the shell's short edge even when only the height changes (a split-screen resize). */
+    @Test
+    fun aHeightOnlyResizeResizesTheMini() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        val height = onShell { shell ->
+            val root = shell.requireView()
+            (root.width * 3 / 4).also { h -> root.layoutParams = root.layoutParams.apply { this.height = h } }
+        }
+        eventually {
+            onShell { assertEquals(height * 45 / 100, it.requireView().findViewById<View>(R.id.playerOverlay).width) }
+        }
+    }
+
     /** The Channels tab's floating button rises above the mini window, and settles back when the player closes. */
     @Test
     fun fabsRiseAboveTheMiniWindow() {

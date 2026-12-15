@@ -77,9 +77,11 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
                 }
             }
         }
-        // The mini window's phone width follows the shell's (first layout, rotation without recreate).
-        view.addOnLayoutChangeListener { v, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft) v.post { layOutPlayer(nowPlaying.state.value.mode) }
+        // The mini window's phone width follows the shell's short edge (first layout, rotation without recreate, resize).
+        view.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                v.post { layOutPlayer(nowPlaying.state.value.mode) }
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
