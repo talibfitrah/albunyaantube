@@ -1,0 +1,21 @@
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_4e621dc54a08bd::t_588e4ba0de1749 298-321
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_4e621dc54a08bd::t_115b8a3a86d773 3603-3605,4087-4088,4103-4104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "728f66c0f10fd59ec25cd62986d968f75fe7502b",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
