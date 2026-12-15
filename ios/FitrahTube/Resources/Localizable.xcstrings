@@ -10002,6 +10002,28 @@
         }
       }
     },
+    "player_action_close": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إغلاق المشغل"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close player"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speler sluiten"
+          }
+        }
+      }
+    },
     "player_action_download": {
       "localizations": {
         "ar": {
@@ -10042,6 +10064,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beeld-in-beeld"
+          }
+        }
+      }
+    },
+    "player_action_expand": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تكبير المشغل"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand player"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speler vergroten"
           }
         }
       }
