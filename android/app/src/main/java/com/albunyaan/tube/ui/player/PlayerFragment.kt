@@ -2006,6 +2006,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             menuInflater.inflate(R.menu.player_menu, menu)
         }
 
+        // Minimized, the screen is the tabs': PiP would show them, not the video.
+        override fun onPrepareMenu(menu: Menu) {
+            listOf(R.id.action_captions, R.id.action_enter_pip, R.id.action_report).forEach { menu.findItem(it)?.isVisible = !isMini }
+        }
+
         override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
             return when (menuItem.itemId) {
                 R.id.action_captions -> {

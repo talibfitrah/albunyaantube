@@ -11,6 +11,8 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.widget.PopupMenu
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.media3.datasource.cache.SimpleCache
@@ -375,6 +377,26 @@ class MiniPlayerShellTest {
         } finally {
             turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         }
+    }
+
+    /** Minimized, the screen is the tabs': the MENU key shows none of the player's items (PiP, Report). */
+    @Test
+    fun minimizedPlayerHidesItsMenu() {
+        launchAndOpen()
+        playerShown()
+        fun pipShown() = onShell { shell ->
+            val activity = shell.requireActivity()
+            val menu = PopupMenu(activity, shell.requireView()).menu
+            // As the MENU key does: the activity hands the panel to its menu providers.
+            activity.onCreatePanelMenu(Window.FEATURE_OPTIONS_PANEL, menu)
+            activity.onPreparePanel(Window.FEATURE_OPTIONS_PANEL, null, menu)
+            menu.findItem(R.id.action_enter_pip)?.isVisible == true
+        }
+        eventually { assertTrue(pipShown()) }
+        onShell { nowPlaying.minimize() }
+        eventually { assertFalse(pipShown()) }
+        onShell { nowPlaying.expand() }
+        eventually { assertTrue(pipShown()) }
     }
 
     /** The error panel would cover the mini window's buttons: hidden while minimized, back on expand. */
