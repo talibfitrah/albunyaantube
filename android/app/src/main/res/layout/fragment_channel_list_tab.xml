@@ -19,7 +19,7 @@
             android:clipToPadding="false"
             android:nestedScrollingEnabled="true"
             android:paddingTop="@dimen/spacing_sm"
-            android:paddingBottom="@dimen/spacing_sm"
+            android:paddingBottom="@dimen/channel_tab_padding_bottom"
             tools:listitem="@layout/item_video_list" />
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

@@ -11,7 +11,9 @@
         android:id="@+id/aboutScrollView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingBottom="@dimen/bottom_nav_height">
 
         <LinearLayout
             android:id="@+id/aboutContent"
