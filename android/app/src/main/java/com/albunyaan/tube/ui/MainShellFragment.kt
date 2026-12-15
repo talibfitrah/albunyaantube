@@ -221,7 +221,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         }
         overlay.mode = s.mode
         syncDrag()
-        TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds())
+        TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds().addTarget(overlay))
         layOutPlayer(s.mode)
         coverTabs(s.mode == NowPlaying.Mode.EXPANDED)
     }
