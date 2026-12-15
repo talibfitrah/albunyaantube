@@ -433,7 +433,8 @@ class MiniPlayerShellTest {
         launchAndOpen()
         playerShown()
         onShell { nowPlaying.minimize() }
-        onView(withId(R.id.channelsFragment)).perform(click())
+        // Not a tap: the tab tap is selectingATabWhileExpandedMinimizes's job, and an injected tap is lost on a loaded emulator.
+        onShell { it.tabNavController.navigate(R.id.channelsFragment) }
         fun onScreen(v: View) = IntArray(2).also(v::getLocationOnScreen)[1]
         eventually {
             onShell { shell ->
