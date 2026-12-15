@@ -203,9 +203,11 @@ struct RootViewDestinationTests {
     /// The `.onChange` glue itself, not a re-statement of it: tabs popped, the player
     /// stopped, the cast asked to end (a no-op without a cast context).
     @Test @MainActor func theSignOutGluePopsEveryTabAndStopsPlayback() throws {
-        let router = Router()
+        let router = Router(players: NSHashTable<AVPlayer>.weakObjects())
         router.paths[.home] = [.search]
         router.paths[.channels] = [.search]
+        router.push(.player(PlayerArgs(videoId: "a")), playback: true)
+        #expect(router.nowPlaying != nil)
         let url = URL(string: "https://127.0.0.1:9/glue.m3u8")!
         let player = try #require(PlayerHostView.player(
             for: .ready(Resolved(stream: .hls(url: url, isLive: false, audioOnlyURL: nil, captionTracks: []),
@@ -217,6 +219,7 @@ struct RootViewDestinationTests {
         RootView.didRoute(to: .signIn, router: router, container: .fake(), players: table, clearNowPlaying: {})
 
         #expect(Tab.allCases.allSatisfy { router.paths[$0]?.isEmpty ?? true })
+        #expect(router.nowPlaying == nil)
         #expect(player.rate == 0)
         #expect(player.currentItem == nil)
     }

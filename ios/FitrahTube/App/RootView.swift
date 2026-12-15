@@ -141,6 +141,7 @@ struct RootView: View {
         // shell's unmount, `PiPDismantlePolicy`), the cast on the TV ended, the import run ended.
         guard destination == .signIn else { return }
         Tab.allCases.forEach { router.popToRoot($0) }
+        router.closePlayer()
         PlayerHostView.stopAllPlayback(players, clearNowPlaying: clearNowPlaying)
         container.castController.endSession()
         container.endImportRun()

@@ -55,11 +55,13 @@ struct RouterTests {
 
         router.shellDidAppear()
         #expect(router.pendingRoute == nil)
-        #expect(router.paths[.home] == [.player(PlayerArgs(videoId: "abc123"))])
+        #expect(router.nowPlaying?.args == PlayerArgs(videoId: "abc123"))
+        #expect(router.paths[.home] == [])
 
         // A second shellDidAppear() (e.g. the view reappearing) must not re-apply/duplicate it.
         router.shellDidAppear()
-        #expect(router.paths[.home] == [.player(PlayerArgs(videoId: "abc123"))])
+        #expect(router.nowPlaying?.args == PlayerArgs(videoId: "abc123"))
+        #expect(router.paths[.home] == [])
     }
 
     @Test func openAfterShellIsReadyAppliesImmediately() {
@@ -104,6 +106,100 @@ struct RouterTests {
         router.select(.home)
         #expect(router.paths[.home] == [])
         #expect(router.scrollToTopSignal == nil)
+    }
+
+    // MARK: - The now-playing slot
+
+    private static func quietRouter() -> Router { Router(players: NSHashTable<AVPlayer>.weakObjects()) }
+    private static let a = PlayerArgs(videoId: "a")
+    private static let b = PlayerArgs(videoId: "b")
+
+    @Test func openingAVideoFillsTheSlotNotThePath() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: false))
+        #expect(router.paths[.home] == [])
+    }
+
+    @Test func openingAnotherVideoReplacesTheMiniPlayer() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.minimizePlayer()
+        router.push(.player(Self.b), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: Self.b, minimized: false))
+    }
+
+    @Test func openingTheSameVideoOnlyExpands() {
+        let playing = Self.playingPlayer()
+        let players = NSHashTable<AVPlayer>.weakObjects()
+        let router = Router(players: players)
+        router.push(.player(Self.a), playback: true)
+        router.minimizePlayer()
+        players.add(playing)
+        router.push(.player(Self.a), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: false))
+        #expect(playing.rate > 0, "reopening the same video restarted it")
+    }
+
+    @Test func pushingAScreenWhileExpandedMinimizes() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.push(.categories)
+        #expect(router.nowPlaying?.minimized == true)
+        #expect(router.paths[.home] == [.categories])
+    }
+
+    @Test func pushingAScreenWhileMinimizedLeavesItMinimized() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.minimizePlayer()
+        router.push(.categories)
+        #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: true))
+    }
+
+    @Test func selectingATabWhileExpandedMinimizes() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.select(.channels)
+        #expect(router.nowPlaying?.minimized == true)
+        #expect(router.selectedTab == .channels)
+    }
+
+    @Test func reselectingWhileExpandedMinimizesAndKeepsItsAction() {
+        let router = Self.quietRouter()
+        router.paths[.home] = [.categories]
+        router.push(.player(Self.a), playback: true)
+        #expect(router.reselect(.home) == .popToRoot)
+        #expect(router.nowPlaying?.minimized == true)
+    }
+
+    @Test func openingAShortClosesThePlayer() {
+        let router = Self.quietRouter()
+        let s = PlayerArgs(videoId: "s")
+        router.push(.player(Self.a), playback: true)
+        router.push(.shorts(s))
+        #expect(router.nowPlaying == nil)
+        #expect(router.paths[.home] == [.shorts(s)])
+    }
+
+    @Test func expandAndMinimizeAreNoOpsWithoutAMatchingState() {
+        let router = Self.quietRouter()
+        router.minimizePlayer()
+        router.expandPlayer()
+        #expect(router.nowPlaying == nil)
+        router.push(.player(Self.a), playback: true)
+        router.expandPlayer()
+        #expect(router.nowPlaying?.minimized == false)
+        router.minimizePlayer()
+        router.expandPlayer()
+        #expect(router.nowPlaying?.minimized == false)
+    }
+
+    @Test func closeEmptiesTheSlot() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.closePlayer()
+        #expect(router.nowPlaying == nil)
     }
 
     /// 2026-11-03 double audio: a video opened while another plays (a deep link, a tap in another

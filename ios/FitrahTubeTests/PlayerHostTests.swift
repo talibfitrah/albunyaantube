@@ -1122,14 +1122,14 @@ struct PlayerHostTests {
         PlayerScreen.playUpNext(model, at: 1)
         #expect(!model.heldByOpen, "Up Next left the lecture held")
         var calls = resolver.calls.count
-        router.push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))   // before Up Next's task runs
+        router.push(.player(PlayerArgs(videoId: "newer1")))   // before Up Next's task runs; another video: the same one only expands
         await resolver.waitUntilCalled(count: calls + 1)
         #expect(model.heldByOpen, "Up Next's task undid a newer open's hold")
 
         PlayerScreen.retryTapped(model)
         #expect(!model.heldByOpen, "Retry left the lecture held")
         calls = resolver.calls.count
-        router.push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))   // before Retry's task runs
+        router.push(.player(PlayerArgs(videoId: "newer2")))   // before Retry's task runs
         await resolver.waitUntilCalled(count: calls + 1)
         #expect(model.heldByOpen, "Retry's task undid a newer open's hold")
     }

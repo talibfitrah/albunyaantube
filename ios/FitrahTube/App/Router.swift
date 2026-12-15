@@ -10,6 +10,13 @@ nonisolated enum ReselectAction: Equatable {
     case scrollToTop
 }
 
+/// The regular player, held by the router (not pushed on a tab's stack) so the shell can draw it over the
+/// tabs and shrink it to the mini window instead of tearing it down.
+nonisolated struct NowPlaying: Equatable {
+    var args: PlayerArgs
+    var minimized: Bool
+}
+
 /// One `Router` per app, owning a per-tab `NavigationStack` path each (`shell-home.md:A3` -- a
 /// deliberate improvement over Android's single shared back stack) plus the deep-link hold
 /// (RULING 4: a pending deep link is held until the shell has actually appeared, then applied
@@ -26,6 +33,9 @@ nonisolated enum ReselectAction: Equatable {
     var selectedTab: Tab = .home
     var paths: [Tab: [Route]] = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, []) })
     var pendingRoute: Route?
+    /// The one open regular player, expanded or minimized. Opening the same video again only expands it,
+    /// another video replaces it, a Short or sign-out clears it, and any other navigation minimizes it.
+    private(set) var nowPlaying: NowPlaying?
     /// Android's Toast for the category-filter-applied message: a system-level overlay that must
     /// survive the "pop to origin" navigation that happens in the same gesture (`CategoriesView`/
     /// `SubcategoriesView` set this, then immediately `popToRoot`) -- so it lives on the shell,
@@ -116,6 +126,11 @@ nonisolated enum ReselectAction: Equatable {
         // itself: its host's dismantle pauses, but a live PiP window defers that (`PiPDismantlePolicy`).
         // And holds them (review P1): an automatic start already in flight must not restart one under
         // the new video. The opened screen's model is built after this, so it is never held.
+        if case .player(let args) = route, let now = nowPlaying,
+           now.args.videoId == args.videoId, now.args.offlineItemId == args.offlineItemId {
+            nowPlaying?.minimized = false
+            return
+        }
         switch route {
         case .player, .shorts:
             BackgroundPlaybackController.userAskedToPlay()
@@ -123,8 +138,20 @@ nonisolated enum ReselectAction: Equatable {
             PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true }
         default: break
         }
-        paths[tab ?? selectedTab, default: []].append(route)
+        switch route {
+        case .player(let args): nowPlaying = NowPlaying(args: args, minimized: false)
+        case .shorts:
+            nowPlaying = nil
+            paths[tab ?? selectedTab, default: []].append(route)
+        default:
+            minimizePlayer()
+            paths[tab ?? selectedTab, default: []].append(route)
+        }
     }
+
+    func minimizePlayer() { if nowPlaying?.minimized == false { nowPlaying?.minimized = true } }
+    func expandPlayer() { if nowPlaying?.minimized == true { nowPlaying?.minimized = false } }
+    func closePlayer() { nowPlaying = nil }
 
     /// See `submissionsToken`.
     func submissionsChanged() { submissionsToken += 1 }
@@ -137,6 +164,7 @@ nonisolated enum ReselectAction: Equatable {
     /// root, or scroll to top if already there) instead of a no-op. One function so the two bars
     /// can never disagree on reselect semantics.
     func select(_ tab: Tab) {
+        minimizePlayer()
         if tab == selectedTab {
             _ = reselect(tab)
         } else {
@@ -149,6 +177,7 @@ nonisolated enum ReselectAction: Equatable {
     }
 
     func reselect(_ tab: Tab) -> ReselectAction {
+        minimizePlayer()
         if paths[tab]?.isEmpty == false {
             popToRoot(tab)
             return .popToRoot

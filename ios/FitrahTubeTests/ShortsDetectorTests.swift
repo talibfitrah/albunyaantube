@@ -107,14 +107,14 @@ import Testing
         let router = Self.router([Self.redirect("https://www.youtube.com/watch?v=\(Self.regular)")])
         router.push(.player(Self.playlistRow(Self.regular)))
         await router.pendingOpen?.value
-        #expect(router.paths[.home] == [.player(Self.playlistRow(Self.regular))])
+        #expect(router.nowPlaying?.args == Self.playlistRow(Self.regular) && router.paths[.home] == [])
     }
 
     @Test func noAnswerOpensTheRegularPlayer() async {
         let router = Self.router([.failing(URLError(.timedOut))])
         router.push(.player(PlayerArgs(videoId: Self.short)))
         await router.pendingOpen?.value
-        #expect(router.paths[.home] == [.player(PlayerArgs(videoId: Self.short))])
+        #expect(router.nowPlaying?.args == PlayerArgs(videoId: Self.short) && router.paths[.home] == [])
     }
 
     /// Review P2: Back or another tab while YouTube answers leaves the tap's screen; nothing opens late.
@@ -188,7 +188,7 @@ import Testing
         let router = Self.router([])
         router.shorts?.remember(Self.short, isShort: true)
         router.push(.player(PlayerArgs(videoId: Self.short, playlistId: "PLx")), playback: true)
-        #expect(router.paths[.home] == [.player(PlayerArgs(videoId: Self.short, playlistId: "PLx"))])
+        #expect(router.nowPlaying?.args == PlayerArgs(videoId: Self.short, playlistId: "PLx") && router.paths[.home] == [])
     }
 
     /// An Up next tap on a Short opens the Shorts screen; on anything else it runs the queue jump instead.
