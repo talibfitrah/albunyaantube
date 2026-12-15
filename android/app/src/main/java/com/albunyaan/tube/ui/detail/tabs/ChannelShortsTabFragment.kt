@@ -24,6 +24,7 @@ import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.detail.ChannelDetailViewModel
 import com.albunyaan.tube.ui.detail.adapters.ChannelShortsAdapter
 import com.albunyaan.tube.ui.detail.adapters.ListFooterAdapter
+import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.utils.DpadReturnFocus
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
@@ -97,7 +98,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
                     // Marks the player surface as a Short so the kebab's
                     // Report action targets the channel's shorts exclusion
                     // bucket instead of the regular videos bucket.
-                    putString("contentSubType", "SHORT")
+                    putString(PlayerFragment.ARG_CONTENT_SUBTYPE, "SHORT")
                     // Owner request: swipe up to this channel's next Short.
                     putBoolean("channelQueue", true)
                 }

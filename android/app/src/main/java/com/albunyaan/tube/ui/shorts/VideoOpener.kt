@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.shorts.ShortsDetector
 import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.tabNavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,7 +31,7 @@ class VideoOpener @Inject constructor(private val shorts: ShortsDetector, privat
         val videoId = playerArgs.getString("videoId").orEmpty()
         val openRegular = { nowPlaying.open(playerArgs) }
         // A live stream is never a Short, and needs the regular player's live handling (heartbeat, recovery).
-        if (playerArgs.getString("liveChannelId") != null || playerArgs.getBoolean("liveLink")) return openRegular()
+        if (playerArgs.getString(PlayerFragment.ARG_LIVE_CHANNEL_ID) != null || playerArgs.getBoolean(PlayerFragment.ARG_LIVE_LINK)) return openRegular()
         open(fragment, videoId, shortsArgs(videoId, playerArgs), openRegular = openRegular)
     }
 

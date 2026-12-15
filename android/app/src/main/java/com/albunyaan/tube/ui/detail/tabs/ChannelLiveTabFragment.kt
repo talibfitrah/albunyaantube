@@ -14,6 +14,7 @@ import com.albunyaan.tube.player.StreamPrefetchService
 import com.albunyaan.tube.ui.detail.ChannelDetailViewModel
 import com.albunyaan.tube.ui.detail.adapters.ChannelLiveAdapter
 import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.PlayerFragment
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +69,7 @@ class ChannelLiveTabFragment : BaseChannelListTabFragment<ChannelLiveStream>() {
                     putString("channelId", channelId)
                     putString("channelName", stream.uploaderName ?: "")
                     putString("thumbnailUrl", stream.thumbnailUrl ?: "")
-                    putString("contentSubType", "LIVESTREAM")
+                    putString(PlayerFragment.ARG_CONTENT_SUBTYPE, "LIVESTREAM")
                     putLong("viewCount", stream.viewCount ?: -1L)
                 }
             )

@@ -4624,8 +4624,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             "durationSeconds" to video.durationSeconds,
             "viewCount" to (video.viewCount ?: -1L),
             "channelId" to video.liveChannelId,
-            "liveChannelId" to video.liveChannelId,
-            "liveLink" to video.liveLink,
+            ARG_LIVE_CHANNEL_ID to video.liveChannelId,
+            ARG_LIVE_LINK to video.liveLink,
         )
 
         private const val DEFAULT_AUDIO_MIME = "audio/mp4"
