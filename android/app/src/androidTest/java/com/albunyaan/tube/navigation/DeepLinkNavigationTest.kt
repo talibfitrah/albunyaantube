@@ -9,6 +9,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import com.albunyaan.tube.HiltTestActivity
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.shorts.ShortsDetector
 import com.albunyaan.tube.player.PlaybackService
@@ -38,6 +39,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.media3.datasource.cache.SimpleCache
 
 /**
@@ -363,6 +366,36 @@ class DeepLinkNavigationTest {
         assertOpenedInPlace(activity)
         eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
         assertEquals(openId, nowPlaying.state.value.openId)
+    }
+
+    /**
+     * An app link tapped in another app (a messenger) starts us inside that app's task, without NEW_TASK. It reaches the
+     * one MainActivity: a second one would render the same player twice, and either one's finish would close it.
+     */
+    @Test
+    fun linkFromAnotherTask_reachesTheOneMainActivity() {
+        val activity = launchWithPlayer("test_video_other_task")
+        val openId = nowPlaying.state.value.openId
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val other = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, HiltTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        )
+        try {
+            instrumentation.runOnMainSync { other.startActivity(createDeepLinkIntent("albunyaantube://channel/test_channel_456")) }
+            instrumentation.waitForIdleSync()
+            assertOpenedInPlace(activity)
+            var mains = emptySet<MainActivity>()
+            instrumentation.runOnMainSync {
+                mains = (Stage.values().toSet() - Stage.DESTROYED)
+                    .flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
+                    .filterIsInstance<MainActivity>().toSet()
+            }
+            assertEquals(setOf(activity), mains)
+            assertEquals(openId, nowPlaying.state.value.openId)
+        } finally {
+            instrumentation.runOnMainSync { other.finish() }
+        }
     }
 
     private fun launchWithPlayer(videoId: String): MainActivity {
