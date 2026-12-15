@@ -43,22 +43,27 @@ struct MainShellView: View {
         // them the same inset; the rail leaves its edge strip to the edge swipe (`NavigationRailView`).
         ZStack(alignment: .leading) {
             layoutBody
-                .overlay(alignment: .top) { offlineBannerOverlay }
-                // Task 11: the category-filter-applied banner is set by CategoriesView/SubcategoriesView
-                // right before they pop themselves away, so it has to live above the NavigationStacks --
-                // on the shell itself, like Android's Toast (a system overlay that survives the
-                // `navigateUp()` in the same gesture) -- not on a screen that's about to disappear.
-                .transientBanner(bannerBinding)
                 .safeAreaPadding(.leading, railInset)
-                // VoiceOver must not reach what the fullscreen player covers (the banners; the tab bar is hidden below).
-                .accessibilityHidden(router.isFullscreen)
-            if railInset > 0 {
-                NavigationRailView(selectedTab: router.selectedTab, onSelect: router.select)
-            }
-            // Outside `layoutBody`, so crossing 600 pt or switching tabs never rebuilds the one player.
+            // Outside `layoutBody`, so crossing 600 pt or switching tabs never rebuilds the one player. Below the
+            // offline banner, like the stacks' bars (`RailInset`); fullscreen covers everything.
             if let nowPlaying = router.nowPlaying {
                 PlayerLayer(nowPlaying: nowPlaying, tabBarInset: tabBarInset)
                     .padding(.leading, railInset)
+                    .padding(.top, router.isFullscreen ? 0 : bannerInset)
+            }
+            // Above the player layer, so it never hides them; not drawn in fullscreen, which covers everything.
+            if !router.isFullscreen {
+                Color.clear
+                    .overlay(alignment: .top) { offlineBannerOverlay }
+                    // Task 11: the category-filter-applied banner is set by CategoriesView/SubcategoriesView
+                    // right before they pop themselves away, so it has to live above the NavigationStacks --
+                    // on the shell itself, like Android's Toast (a system overlay that survives the
+                    // `navigateUp()` in the same gesture) -- not on a screen that's about to disappear.
+                    .transientBanner(bannerBinding)
+                    .safeAreaPadding(.leading, railInset)
+            }
+            if railInset > 0 {
+                NavigationRailView(selectedTab: router.selectedTab, onSelect: router.select)
             }
         }
         .tint(.brand) // shell-home.md:A2 — selected tab/rail item is tint-only, brand green, no pill indicator.
@@ -146,8 +151,9 @@ struct MainShellView: View {
                 .toolbar(router.isFullscreen ? .hidden : .visible, for: .tabBar)
         }
         // The expanded player covers the stack but not the tab bar, so only the stack goes, from sight and VoiceOver:
-        // the player ends at the bar's top, and the stack would show beside the floating bar.
-        .opacity(router.nowPlaying?.minimized == false ? 0 : 1)
+        // the player ends at the bar's top, and the stack would show beside the floating bar. The player's own
+        // background, so the band around the bar matches it.
+        .overlay { if router.nowPlaying?.minimized == false { Color.background.ignoresSafeArea() } }
         .accessibilityHidden(router.nowPlaying?.minimized == false)
         // Task 8 (spec §10): the mini controller pinned above the tab bar while a session is
         // active. `safeAreaInset` INSIDE the tab's stack, not an overlay on the shell: the stack's

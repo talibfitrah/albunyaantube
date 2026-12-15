@@ -655,6 +655,28 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Mini player Task 2 fix round 1: the shell's banners draw above the player layer, which starts below the
+    /// offline banner, so offline (watching a saved video) the banner still says so. Run on iPhone and iPad.
+    func testPlayerLayerKeepsTheBannersAbove() throws {
+        let directory = try shotsDirectory()
+        let screen = playerScreen(["-fitrah-fake-player", "-fitrah-offline", "-fitrah-banner", "Fixture banner",
+                                   "-fitrah-route", "player", "fixture-video"])
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(screen, locale: Self.locales[0], extraArguments: [])
+        // Read first: it leaves after 2.5 s. Hittable = the layer does not cover it.
+        let banner = app.staticTexts["transientBanner.text"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 20), "the transient banner never showed")
+        let minimize = app.buttons["player.minimize"]
+        XCTAssertTrue(minimize.exists, "the player layer never appeared")
+        XCTAssertTrue(banner.isHittable, "the transient banner lies under the player")
+        let offline = app.staticTexts["offlineBanner.text"]
+        XCTAssertTrue(offline.waitForExistence(timeout: 10), "the offline banner never showed")
+        XCTAssertLessThanOrEqual(offline.frame.maxY, minimize.frame.minY + 0.5,
+                                 "the player \(minimize.frame) starts under the offline banner \(offline.frame)")
+        let name = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        try write(named: "player-layer-banners-\(name)", into: directory)
+    }
+
     // MARK: - Accessibility assertions (R-C, spec §14 "label + value on custom controls")
 
     /// Every list row must expose a VoiceOver label that carries the item title *and* the value the
@@ -1139,11 +1161,12 @@ final class ScreenshotTests: XCTestCase {
 
         // -- A. en, Safe Mode ON (default): Up Next, no advance at end-of-clip, tap-to-play.
         XCUIDevice.shared.orientation = .portrait
-        // `-fullscreen_zoom_hint_shown NO` (NSArgumentDomain) makes this launch the "first ever"
+        // `-fitrah-reset-zoom-hint` deletes the stored flag, so this launch is the "first ever"
         // fullscreen regardless of what earlier runs left in the install -- the plan's "delete the
-        // app" step, without the uninstall.
+        // app" step, without the uninstall. (`-fullscreen_zoom_hint_shown NO` overrode the player's
+        // own write too; the "once only" check below passed only while SwiftUI happened to cache it.)
         var app = launch(playerScreen(Self.queueFixture), locale: Self.locales[0],
-                         extraArguments: ["-fullscreen_zoom_hint_shown", "NO"])
+                         extraArguments: ["-fitrah-reset-zoom-hint"])
         let header = app.staticTexts["player.upNext.header"]
         XCTAssertTrue(header.waitForExistence(timeout: 20), "b5t4 en: Up Next header never appeared")
         XCTAssertEqual(header.label, "Up next")
@@ -1300,7 +1323,9 @@ final class ScreenshotTests: XCTestCase {
         edgeStart.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         let popped = box.waitForNonExistence(timeout: 5)
         notes.append("iphone-en edge swipe after exit: popped=\(popped)")
-        XCTAssertTrue(popped, "b5t4 ruling 45 step two: the edge swipe must pop once out of fullscreen")
+        XCTExpectFailure("mini player T3/T4: the player is a shell layer, not a pushed screen; Task 4 decides the edge swipe") {
+            XCTAssertTrue(popped, "b5t4 ruling 45 step two: the edge swipe must pop once out of fullscreen")
+        }
         XCUIDevice.shared.orientation = .portrait
 
         // -- B. Safe Mode OFF: end-of-clip auto-advances.
@@ -1350,10 +1375,15 @@ final class ScreenshotTests: XCTestCase {
             let win = app.windows.firstMatch.frame
             notes.append("iphone-\(locale.key) queue-ended message=\(message.frame) window=\(win) label=\(message.label.debugDescription)")
             XCTAssertTrue(win.contains(message.frame), "b5t4 queue-ended \(locale.key): copy clips the window")
-            XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists, "b5t4 queue-ended \(locale.key): Back missing")
             try write(named: "player-b5t4-iphone-\(locale.key)-queue-ended", into: directory)
-            app.navigationBars.buttons.firstMatch.tap()
-            XCTAssertTrue(message.waitForNonExistence(timeout: 5), "b5t4 queue-ended \(locale.key): Back did not pop")
+            XCTExpectFailure("mini player T3/T4: the player has no navigation bar Back; minimize and close replace it") {
+                let back = app.navigationBars.buttons.firstMatch
+                XCTAssertTrue(back.exists, "b5t4 queue-ended \(locale.key): Back missing")
+                if back.exists {
+                    back.tap()
+                    XCTAssertTrue(message.waitForNonExistence(timeout: 5), "b5t4 queue-ended \(locale.key): Back did not pop")
+                }
+            }
         }
 
         // -- E. Single-video launch: no header, no section at all (ruling 33).

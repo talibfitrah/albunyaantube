@@ -32,6 +32,11 @@ struct FitrahTubeApp: App {
            freopen(args[i + 1], "a", stdout) != nil {
             setvbuf(stdout, nil, _IOLBF, 0)
         }
+        // A real "first ever fullscreen": the stored flag is deleted, so the player's own write sticks. An
+        // NSArgumentDomain `NO` cannot do this; it overrides every read, the write included.
+        if args.contains("-fitrah-reset-zoom-hint") {
+            UserDefaults.standard.removeObject(forKey: "fullscreen_zoom_hint_shown")
+        }
         #endif
         // Cubic P1: the background-events relaunch seam — see `AppContainer.current`.
         AppContainer.current = container

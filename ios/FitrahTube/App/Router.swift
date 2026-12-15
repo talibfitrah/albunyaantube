@@ -42,7 +42,7 @@ nonisolated struct NowPlaying: Equatable {
     /// shown by `MainShellView.transientBanner`, not on the screen that's about to disappear.
     var pendingBanner: BannerMessage?
     /// Set by the player screen on entering/exiting fullscreen (B5); hides the iPad rail while true
-    /// (the shell's player layer then covers the compact tab bar, `PlayerLayer`).
+    /// (and the stack screens hide the compact tab bar; the shell's player layer covers the rest, `PlayerLayer`).
     var isFullscreen = false
     /// Bumped by `reselect(_:)` when it returns `.scrollToTop` -- carries which tab so only that
     /// tab's own root view reacts (`.onChange(of:)` needs a value that actually changes, which a
