@@ -42,6 +42,7 @@ import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.shorts.VideoOpener
+import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -256,23 +257,25 @@ class MiniPlayerShellTest {
 
     /**
      * Narrower than a click on the channel name: the approved channel comes only from a live resolve plus the registry,
-     * which androidTest cannot fake. This checks what the click does from the overlay: step aside, then navigate the
-     * tabs' controller (the player's own findNavController() is not the tabs' one here).
+     * which androidTest cannot fake. This checks what the click does from the overlay: navigate the tabs' controller (the
+     * player's own findNavController() is not the tabs' one here), whose new destination makes the shell step aside.
      */
     @Test
-    fun channelLinkMinimizesAndOpensChannel() {
+    fun channelLinkStepsAsideAndOpensChannel() {
         launchAndOpen()
         playerShown()
+        var tv = false
         onShell { shell ->
+            tv = DeviceConfig.isTV(shell.requireContext())
             val player = playerIn(shell)
             assertSame(shell.tabNavController, player.tabNavController())
-            nowPlaying.stepAside(isTv = false)
             player.tabNavController().navigate(
                 R.id.action_global_channelDetailFragment,
                 bundleOf(ChannelDetailFragment.ARG_CHANNEL_ID to "UC_fixture", ChannelDetailFragment.ARG_CHANNEL_NAME to "Fixture"),
             )
         }
-        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+        // The shell's destination listener steps the player aside: it shrinks, and on TV (no mini) it closes.
+        assertEquals(if (tv) NowPlaying.Mode.NONE else NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
         eventually { onShell { assertEquals(R.id.channelDetailFragment, it.tabNavController.currentDestination?.id) } }
     }
 
@@ -472,23 +475,6 @@ class MiniPlayerShellTest {
                 assertEquals(root.findViewById<View>(R.id.main_shell_nav_host).height, root.findViewById<View>(R.id.playerOverlay).height)
             }
         }
-    }
-
-    /** On TV the channel link closes the player, which detaches it: the tabs' controller is taken first. */
-    @Test
-    fun channelLinkOnTvClosesAndOpensChannel() {
-        launchAndOpen()
-        playerShown()
-        onShell { shell ->
-            val nav = playerIn(shell).tabNavController()
-            nowPlaying.stepAside(isTv = true)
-            nav.navigate(
-                R.id.action_global_channelDetailFragment,
-                bundleOf(ChannelDetailFragment.ARG_CHANNEL_ID to "UC_fixture", ChannelDetailFragment.ARG_CHANNEL_NAME to "Fixture"),
-            )
-        }
-        assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode)
-        eventually { onShell { assertEquals(R.id.channelDetailFragment, it.tabNavController.currentDestination?.id) } }
     }
 
     /** A Short plays in its own player: opening one from the tabs closes this one. */
