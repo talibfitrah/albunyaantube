@@ -71,7 +71,8 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:layout_gravity="center"
-                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/bg_shorts_play_pause_indicator"
+                        android:foreground="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_play"
                         android:contentDescription="@string/player_action_play"
                         app:tint="@android:color/white" />
@@ -81,7 +82,8 @@
                         android:layout_width="@dimen/touch_target_min"
                         android:layout_height="@dimen/touch_target_min"
                         android:layout_gravity="top|end"
-                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:background="@drawable/bg_shorts_play_pause_indicator"
+                        android:foreground="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_close"
                         android:contentDescription="@string/player_action_close"
                         app:tint="@android:color/white" />
