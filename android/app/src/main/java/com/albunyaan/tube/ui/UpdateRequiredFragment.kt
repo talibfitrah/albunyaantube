@@ -37,8 +37,7 @@ class UpdateRequiredFragment : Fragment(R.layout.fragment_update_required) {
  * Back on a terminal screen sends the app to the background, as Back on a root screen does since Android 12.
  * MainActivity's fallback would call navigateUp(), which from a lone screen that is not the graph's start relaunches
  * the app at splash (NavController.tryRelaunchUpToGeneratedStack) and lands here again. The activity stays alive, so
- * a sideload download started here keeps going. Opened by a deep link inside another app's task, it finishes instead,
- * so Back returns to that app rather than sending its task away too.
+ * a sideload download started here keeps going.
  *
  * Bound to the activity's lifecycle, after MainActivity's own: a callback is re-added on top at each ON_START, in
  * the order its owners start. A view-bound one starts before the activity, so after any stop/start (back from the
@@ -47,7 +46,7 @@ class UpdateRequiredFragment : Fragment(R.layout.fragment_update_required) {
 internal fun Fragment.leaveAppOnBack() {
     val activity = requireActivity()
     val callback = activity.onBackPressedDispatcher.addCallback(activity) {
-        if (activity.isTaskRoot) activity.moveTaskToBack(true) else activity.finish()
+        activity.moveTaskToBack(true)  // MainActivity is always its task's root (see its onCreate)
     }
     viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) = callback.remove()

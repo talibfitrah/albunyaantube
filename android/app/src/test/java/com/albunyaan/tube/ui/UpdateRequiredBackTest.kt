@@ -37,10 +37,9 @@ class UpdateRequiredBackTest {
         override fun onViewCreated(view: View, state: Bundle?) = leaveAppOnBack()
     }
 
-    private fun launch(taskRoot: Boolean): ActivityController<FragmentActivity> {
+    private fun launch(): ActivityController<FragmentActivity> {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).create()
         val activity = controller.get()
-        shadowOf(activity).setIsTaskRoot(taskRoot)
         val nav = NavHostController(activity).apply {
             navigatorProvider.addNavigator("fragment", object : Navigator<NavDestination>() {
                 override fun createDestination() = NavDestination("fragment")
@@ -61,7 +60,7 @@ class UpdateRequiredBackTest {
     }
 
     @Test fun `Back on the update-required screen leaves the app instead of relaunching it`() {
-        val activity = launch(taskRoot = true).get()
+        val activity = launch().get()
         activity.pressBack()
         assertFalse(activity.isFinishing)
         assertTrue(shadowOf(activity).isTaskMovedToBack)
@@ -69,7 +68,7 @@ class UpdateRequiredBackTest {
 
     // Back from the store after tapping Update, or Home and back: the activity stops and starts again.
     @Test fun `Back still leaves the app after the activity stops and starts again`() {
-        val controller = launch(taskRoot = true)
+        val controller = launch()
         controller.pause().stop().restart().start().resume()
         controller.get().pressBack()
         assertTrue(shadowOf(controller.get()).isTaskMovedToBack)
@@ -77,18 +76,10 @@ class UpdateRequiredBackTest {
 
     // The callback is the screen's: once its view is gone, Back is MainActivity's again.
     @Test fun `Back no longer leaves the app once the screen is gone`() {
-        val activity = launch(taskRoot = true).get()
+        val activity = launch().get()
         val fm = activity.supportFragmentManager
         fm.beginTransaction().remove(fm.fragments.single()).commitNow()
         activity.onBackPressedDispatcher.onBackPressed()
-        assertFalse(shadowOf(activity).isTaskMovedToBack)
-    }
-
-    // Opened by a deep link inside another app's task: Back returns to that app, it does not send it away too.
-    @Test fun `Back from inside another app's task finishes this screen only`() {
-        val activity = launch(taskRoot = false).get()
-        activity.pressBack()
-        assertTrue(activity.isFinishing)
         assertFalse(shadowOf(activity).isTaskMovedToBack)
     }
 }
