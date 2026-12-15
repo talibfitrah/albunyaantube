@@ -1,0 +1,31 @@
+package com.albunyaan.tube.ui.player
+
+import android.os.Bundle
+import androidx.core.os.bundleOf
+import com.albunyaan.tube.ui.player.NowPlaying.Mode.*
+import com.albunyaan.tube.ui.player.NowPlaying.State
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class NowPlayingTest {
+    private val n = NowPlaying()
+    private val s get() = n.state.value
+    private fun v(id: String): Bundle = bundleOf("videoId" to id)
+
+    @Test fun openExpandsWithFreshId() { n.open(v("a")); assertEquals(EXPANDED, s.mode); assertEquals(1L, s.openId) }
+    @Test fun openingAnotherVideoReplaces() { n.open(v("a")); n.minimize(); n.open(v("b")); assertEquals(EXPANDED, s.mode); assertEquals(2L, s.openId); assertEquals("b", s.args!!.getString("videoId")) }
+    @Test fun openingTheSameVideoOnlyExpands() { n.open(v("a")); n.minimize(); n.open(v("a")); assertEquals(EXPANDED, s.mode); assertEquals(1L, s.openId) }
+    @Test fun sameVideoButDownloadReplaces() { n.open(v("a")); n.open(bundleOf("videoId" to "a", "downloadId" to "d")); assertEquals(2L, s.openId) }
+    @Test fun minimizeAndExpandOnlyFromTheOtherMode() { n.minimize(); assertEquals(NONE, s.mode); n.open(v("a")); n.expand(); assertEquals(EXPANDED, s.mode) }
+    @Test fun stepAsideMinimizesOnPhone() { n.open(v("a")); assertTrue(n.stepAside(isTv = false)); assertEquals(MINIMIZED, s.mode); assertFalse(n.stepAside(false)) }
+    @Test fun stepAsideClosesOnTv() { n.open(v("a")); assertTrue(n.stepAside(isTv = true)); assertEquals(NONE, s.mode) }
+    @Test fun closeClearsArgsAndClearance() { n.open(v("a")); n.setMiniClearance(300); n.close(); assertEquals(State(openId = 1L), s); assertEquals(0, n.miniClearancePx.value) }
+    @Test fun clearanceIsZeroUnlessMinimized() { n.open(v("a")); n.setMiniClearance(300); assertEquals(0, n.miniClearancePx.value); n.minimize(); assertEquals(300, n.miniClearancePx.value) }
+}
