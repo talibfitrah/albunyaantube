@@ -24,6 +24,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -51,6 +52,7 @@ import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.shorts.VideoOpener
 import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.eventually
+import com.albunyaan.tube.util.playSilence
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.After
@@ -583,15 +585,23 @@ class MiniPlayerShellTest {
         }
     }
 
-    /** The window keeps the screen on while a player is up, mini included, and lets it sleep once it closes. */
+    /** The screen stays on only while the video plays: paused, expanded or mini, it may sleep; closed, too. */
     @Test
-    fun thePlayerKeepsTheScreenOnWhileUp() {
+    fun theScreenStaysOnOnlyWhilePlaying() {
         fun keepsOn() = onShell { it.requireActivity().window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }
         launchAndOpen()
         playerShown()
-        assertTrue(keepsOn())
-        onShell { nowPlaying.minimize() }
-        assertTrue(keepsOn())
+        val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
+        onShell { player.playSilence(it.requireContext()) }
+        eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying }); assertTrue(keepsOn()) }
+        onShell { player.pause() }
+        eventually { assertFalse(keepsOn()) }
+        onShell { nowPlaying.minimize(); player.play() }
+        eventually { assertTrue(keepsOn()) }
+        onShell { player.pause() }
+        eventually { assertFalse(keepsOn()) }
+        onShell { player.play() }
+        eventually { assertTrue(keepsOn()) }
         onShell { nowPlaying.close() }
         assertFalse(keepsOn())
     }

@@ -18,6 +18,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import android.widget.Toast
@@ -941,7 +942,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
+    /**
+     * Only while the video plays: a paused or ended player, mini included, lets the screen sleep. The window's own flag,
+     * not the PlayerView's keepScreenOn: a link resuming the activity makes the platform re-send the window's live
+     * attributes (a view's keep-on included) as the app's own, and that copy outlives the view.
+     */
+    private fun keepScreenOn(on: Boolean) {
+        val window = activity?.window ?: return
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     override fun onDestroyView() {
+        keepScreenOn(false) // The player's listener goes before its last isPlaying=false (releasePlayerAsync).
         val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
         pendingFullscreenExit = false
         pendingExitSafetyRunnable?.let { binding?.root?.removeCallbacks(it) }
@@ -1317,6 +1330,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "onIsPlayingChanged: isPlaying=$isPlaying, hasAutoHidden=$hasAutoHidden")
+                keepScreenOn(isPlaying)
                 binding?.miniPlayPause?.apply {
                     setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
                     contentDescription = getString(if (isPlaying) R.string.player_action_pause else R.string.player_action_play)

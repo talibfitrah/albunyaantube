@@ -41,6 +41,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.albunyaan.tube.util.playSilence
 
 /**
  * Deep-link navigation instrumentation tests (6 tests total).
@@ -385,14 +388,22 @@ class DeepLinkNavigationTest {
     }
 
     /**
-     * The player keeps the screen on only while it is up. A link delivered to the running activity resumes it, and the
+     * The player keeps the screen on only while it plays. A link delivered to the running activity resumes it, and the
      * platform then re-sends the window's live attributes (keep-on included) as the app's own: closing the player after
      * that must still let the screen sleep.
      */
     @Test
     fun aLinkWhilePlayingThenCloseLetsTheScreenSleep() {
-        launchWithPlayer("test_video_keep_on")
-        eventually { assertTrue(keepsScreenOn()) }
+        val activity = launchWithPlayer("test_video_keep_on")
+        // Real playback (the fixture never plays): the screen is kept on only while a video plays.
+        scenario?.onActivity {
+            val shell = (it.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment)
+                .childFragmentManager.primaryNavigationFragment as MainShellFragment
+            val player = shell.childFragmentManager.findFragmentById(R.id.playerOverlay)!!.requireView()
+                .findViewById<PlayerView>(R.id.playerView).player as ExoPlayer
+            player.playSilence(activity)
+        }
+        eventually(timeoutMs = 10_000) { assertTrue(keepsScreenOn()) }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.targetContext.startActivity(outsideLink("albunyaantube://channel/test_channel_456"))
         waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
