@@ -1,0 +1,19 @@
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_4e621dc54a08bd::t_63af0784557d44 3610
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5eaaad72a30416b7ff23bba2813578577379b80",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
