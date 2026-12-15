@@ -1,0 +1,21 @@
+docs/superpowers/specs/2026-12-14-mini-player-design.md
+  s_4e621dc54a08bd::t_6cea559124a9ee 1-76,79-125,128-137,148-167
+  s_4e621dc54a08bd::t_b728c9b4bf9587 77-78,126-127
+  s_4e621dc54a08bd::t_ac912705351284 138-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ead31d9103dfa88f1bb19e97040cc126039ec09",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
