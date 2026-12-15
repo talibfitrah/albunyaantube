@@ -1,0 +1,19 @@
+android/app/src/main/res/layout/fragment_main_shell.xml
+  s_4e621dc54a08bd::t_616b3f69764cee 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "182084f9455e8b8f897d194c7e98d8993f988068",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
