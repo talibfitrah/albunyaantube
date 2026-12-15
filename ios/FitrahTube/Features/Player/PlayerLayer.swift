@@ -2,13 +2,21 @@ import SwiftUI
 
 /// Draws the one `PlayerScreen` for `Router.nowPlaying` over the tabs (`MainShellView.body`), so opening other
 /// screens, switching tabs or crossing 600 pt never tears the player down. Expanded it ends at the tab bar's top
-/// (`tabBarInset`), leaving the bar usable; fullscreen covers everything.
+/// (`tabBarInset`), leaving the bar usable; fullscreen covers everything. Minimized it is the mini window in the bottom
+/// trailing corner, above the bar or rail: the same view, only its frame and modifiers change, so the `AVPlayer` lives on.
 struct PlayerLayer: View {
     let nowPlaying: NowPlaying
     let tabBarInset: CGFloat
 
     @Environment(\.container) private var container
     @Environment(\.router) private var router
+    @Environment(\.widthClass) private var widthClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    /// The layer's area above the tab bar, which the mini window's size and the drag's travel come from.
+    @State private var area: CGSize = .zero
+    /// Where the finger has taken the player while dragging.
+    @State private var dragOffset: CGSize = .zero
 
     /// The mini window: about 45% of a phone's width, a fixed 320 pt on tablets; always 16:9.
     static func miniSize(shellWidth: CGFloat, widthClass: WidthClass) -> CGSize {
@@ -16,31 +24,54 @@ struct PlayerLayer: View {
         return CGSize(width: width, height: width * 9 / 16)
     }
 
-    var body: some View {
-        let fullscreen = router.isFullscreen
-        VStack(spacing: 0) {
-            if !fullscreen { minimizeBar }
-            MainShellView.playerScreen(for: nowPlaying.args, container: container)
-                .id(nowPlaying.args)
-        }
-        .background(Color.background)
-        .padding(.bottom, fullscreen ? 0 : tabBarInset)
-        .ignoresSafeArea(edges: fullscreen ? .all : .bottom)
-        .environment(\.playerMinimized, nowPlaying.minimized)
+    /// The room every list under the tabs leaves at its end while the mini window shows: the window's reach above the
+    /// tab bar (height and bottom gap) plus a gap, so the last item scrolls clear of it (Android `padListEnds`).
+    static func miniRoom(_ nowPlaying: NowPlaying?, shellWidth: CGFloat, widthClass: WidthClass) -> CGFloat {
+        guard nowPlaying?.minimized == true else { return 0 }
+        return miniSize(shellWidth: shellWidth, widthClass: widthClass).height + 2 * Spacing.md(widthClass)
     }
 
-    private var minimizeBar: some View {
-        HStack {
-            Button { router.minimizePlayer() } label: {
-                Image(systemName: "chevron.down")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+    var body: some View {
+        let fullscreen = router.isFullscreen
+        let minimized = nowPlaying.minimized
+        let mini = Self.miniSize(shellWidth: area.width, widthClass: widthClass)
+        let gap = minimized ? Spacing.md(widthClass) : 0
+        MainShellView.playerScreen(for: nowPlaying.args, container: container)
+            .id(nowPlaying.args)
+        .background(Color.background)
+        .frame(width: minimized ? mini.width : nil, height: minimized ? mini.height : nil)
+        .clipShape(RoundedRectangle(cornerRadius: minimized ? 8 : 0))
+        .shadow(color: .black.opacity(minimized ? 0.3 : 0), radius: 8)
+        .offset(dragOffset)
+        .padding([.trailing, .bottom], gap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
+        .padding(.bottom, fullscreen ? 0 : tabBarInset)
+        .ignoresSafeArea(edges: fullscreen ? .all : .bottom)
+        .environment(\.playerMinimized, minimized)
+        .environment(\.playerDrag, fullscreen ? nil : MiniDragRecognizer(
+            minimized: minimized, travel: area.height - mini.height, miniSize: mini,
+            onChange: { follow($0, minimized: minimized) }, onEnd: release))
+        .animation(reduceMotion ? nil : .snappy, value: minimized)
+    }
+
+    /// Expanded the player only follows the finger down; the mini window follows it anywhere. The finger's move is
+    /// UIKit's (x grows rightwards); SwiftUI mirrors `.offset`'s x in Arabic, so it is mirrored back there.
+    private func follow(_ translation: CGSize, minimized: Bool) {
+        let x = layoutDirection == .rightToLeft ? -translation.width : translation.width
+        dragOffset = minimized ? CGSize(width: x, height: translation.height) : CGSize(width: 0, height: max(0, translation.height))
+    }
+
+    private func release(_ outcome: MiniDrag.Outcome) {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            dragOffset = .zero
+            switch outcome {
+            case .minimize: router.minimizePlayer()
+            case .expand: router.expandPlayer()
+            case .close: router.closePlayer()
+            case .stay: break
             }
-            .accessibilityLabel(String(localized: "player_action_minimize"))
-            .accessibilityIdentifier("player.minimize")
-            Spacer()
         }
-        .frame(height: 44)
     }
 }
 

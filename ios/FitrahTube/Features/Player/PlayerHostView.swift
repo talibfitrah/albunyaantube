@@ -105,7 +105,8 @@ struct PlayerHostView: UIViewControllerRepresentable {
                                         interrupted: context.coordinator.background.interrupted || model.heldByOpen,
                                         onRefused: model.hdRefusalHook(for: state.resolved), freshItem: freshItem)
         context.coordinator.lastVideoId = model.hostVideoId
-        controller.showsPlaybackControls = presentation.showsPlaybackControls
+        // The mini window draws its own controls (`MiniControls`).
+        controller.showsPlaybackControls = presentation.showsPlaybackControls && !context.environment.playerMinimized
         // M6 (B4 final review): write only on change -- an unconditional write would churn AVKit's
         // layer every pass. B5: the user's zoom override is folded into the computed value.
         let gravity = Self.videoGravity(zoomed: model.videoZoomed, presentation: presentation)

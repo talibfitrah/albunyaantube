@@ -29,6 +29,8 @@ struct MainShellView: View {
     @State private var bannerHeight: CGFloat = 0
     /// The selected tab's bottom bar height (its root's bottom safe area), which the player layer ends above.
     @State private var tabBarInset: CGFloat = 0
+    /// The shell's width, which the mini window's size, and so the lists' end room, comes from (`PlayerLayer.miniRoom`).
+    @State private var shellWidth: CGFloat = 0
     private var bannerInset: CGFloat { container.network.isOnline ? 0 : bannerHeight }
 
     private var shellLayout: ShellLayout { ShellLayout(widthClass) }
@@ -66,6 +68,7 @@ struct MainShellView: View {
                 NavigationRailView(selectedTab: router.selectedTab, onSelect: router.select)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shellWidth = $0 }
         .tint(.brand) // shell-home.md:A2 — selected tab/rail item is tint-only, brand green, no pill indicator.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: container.network.isOnline)
         .task { router.shellDidAppear() }
@@ -155,6 +158,14 @@ struct MainShellView: View {
         // background, so the band around the bar matches it.
         .overlay { if router.nowPlaying?.minimized == false { Color.background.ignoresSafeArea() } }
         .accessibilityHidden(router.nowPlaying?.minimized == false)
+        // The mini window floats over the stack, so every list on it, pushed screens included, leaves room at its end
+        // for the last item to scroll clear of the window (owner 2026-12-15, "same as YouTube"). Nothing moves when it
+        // appears; with no window the room is 0. A horizontal row inside a vertical scroll view is left alone (the outer
+        // one takes the margin); one outside it would grow by the room, so those two zero it (`ChannelTabsView.strip`,
+        // `SuggestContentScreen.chips`). `ScrollGeometry.contentSize` leaves the margin out, so autofill's fit check
+        // (`onContentFits`) never counts the room as content (both measured 2026-12-15).
+        .contentMargins(.bottom, PlayerLayer.miniRoom(router.nowPlaying, shellWidth: shellWidth, widthClass: widthClass),
+                        for: .scrollContent)
         // Task 8 (spec §10): the mini controller pinned above the tab bar while a session is
         // active. `safeAreaInset` INSIDE the tab's stack, not an overlay on the shell: the stack's
         // content area ends above the tab bar, so this is what "above the tab bar" means in both

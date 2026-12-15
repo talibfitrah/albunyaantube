@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import InnerTubeKit
 import SwiftUI
@@ -21,6 +22,9 @@ struct PlayerScreen: View {
     /// T0-1: the rail layout's own visibility signal (`MainShellView.railStacks`). Always true in
     /// the compact `TabView`, which publishes nothing.
     @Environment(\.tabIsSelected) private var tabIsSelected
+    /// The mini window (`PlayerLayer`): only the video shows, under `MiniControls`.
+    @Environment(\.playerMinimized) private var minimized
+    @Environment(\.playerDrag) private var drag
     @State private var model: PlayerViewModel?
     /// R7-P1 #1: whether this screen is the visible content of its stack, tracked on the ONE seam
     /// that already distinguishes it -- `.onAppear`/`.onDisappear` fire on a push-over and a pop,
@@ -45,14 +49,19 @@ struct PlayerScreen: View {
     @State private var retryingUpNext = false
 
     var body: some View {
-        let fullscreen = model.map(isFullscreen) ?? false
+        // The mini window is never fullscreen, whatever the device's orientation.
+        let fullscreen = !minimized && (model.map(isFullscreen) ?? false)
         Group {
             if let model {
                 stateView(model.state, model: model, fullscreen: fullscreen)
             } else {
                 ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) { minimizeButton(fullscreen: false).padding() }
             }
         }
+        // Over every state, not only the video: a mini window that is still loading or shows an error card needs its ✕.
+        .overlay { if minimized { MiniControls(model: model).gesture(drag ?? .off) } }
         .statusBarHidden(fullscreen)
         // Ruling 42/CF-B2-10: the shell reads this to hide the navigation rail (regular) --
         // `Router.swift:33-34`, `MainShellView.swift:62`. B5 is the plan its doc comment was
@@ -347,6 +356,17 @@ struct PlayerScreen: View {
                         #endif
                         // The auto-generated captions are drawn inside the host itself
                         // (`PlayerHostView.HostedCaptions`), so they travel into AVKit's fullscreen.
+                        // Not in the mini window, whose corner is the ✕ (`MiniControls`).
+                        if !minimized {
+                        // Owner 2026-12-15 (Android `minimizeButton`): the ⌄ sits on the video at the top start
+                        // corner, opposite this column; no bar is reserved above the video for it. Just below AVKit's
+                        // own top-start buttons (fullscreen, PiP), which cover the corner itself while its controls
+                        // show (measured 2026-12-15: they end 46 pt down on iPhone, 54 pt on iPad).
+                        minimizeButton(fullscreen: fullscreen)
+                            .padding()
+                            .padding(.top, 44)
+                            .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         VStack(alignment: .trailing, spacing: 8) {
                             // B5 Task 3: FIRST in this same column so it never overlaps the
                             // controls below, which stay available in fullscreen. Ruling 45's first
@@ -392,6 +412,7 @@ struct PlayerScreen: View {
                         // The reader below ignores the safe area in fullscreen, so this column
                         // (exit control first) re-applies the insets to clear the island/corners.
                         .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
+                        }   // !minimized
                     }
                     .aspectRatio(fullscreen && geo.size.height > 0 ? geo.size.width / geo.size.height : 16.0 / 9.0,
                                  contentMode: .fit)
@@ -405,8 +426,9 @@ struct PlayerScreen: View {
                     // element and would overwrite `player.fullscreenExit` / the quality menu's.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("player.videoBox")
+                    .gesture(drag ?? .off)
 
-                    if !fullscreen {
+                    if !fullscreen && !minimized {
 
                     // Task 10 (spec §6.11): compact-height landscape (iPhone landscape) hides the
                     // METADATA panel only -- the toolbar (favorite/share/report) stays available,
@@ -436,7 +458,7 @@ struct PlayerScreen: View {
                             #endif
                         upNextList(model)
                     }
-                    }   // !fullscreen
+                    }   // !fullscreen && !minimized
                 }
                 // Task 10 (`ios-app-design.md` §11 `content_max_width`): the ONE screen where a
                 // tablet content column isn't full width -- nil below the sw600 threshold, 1200/
@@ -445,7 +467,7 @@ struct PlayerScreen: View {
                 .frame(maxWidth: fullscreen ? nil : Size.playerMaxWidth(widthClass))
                 .frame(maxWidth: .infinity)
             }
-            .scrollDisabled(fullscreen)
+            .scrollDisabled(fullscreen || minimized)
             .background(Color.background.ignoresSafeArea())
             }   // GeometryReader
             .ignoresSafeArea(edges: fullscreen ? .all : [])
@@ -462,6 +484,7 @@ struct PlayerScreen: View {
                             thumbnailURL: model.args.thumbnailURL) {
                 Self.retryTapped(model)
             }
+            .overlay(alignment: .topLeading) { if !minimized { minimizeButton(fullscreen: false).padding() } }
         }
     }
 
@@ -578,6 +601,21 @@ struct PlayerScreen: View {
     private static func isRung1(_ state: StreamState) -> Bool {
         if case .ready = state { return true }
         return false
+    }
+
+    /// The ⌄ on the video (Android `minimizeButton`), in `fullscreenExitButton`'s scrim chrome: in fullscreen it leaves
+    /// fullscreen first (a mini window cannot hold the fullscreen layout), otherwise it minimizes the player.
+    private func minimizeButton(fullscreen: Bool) -> some View {
+        Button {
+            if fullscreen { userExitedFullscreen = true } else { router.minimizePlayer() }
+        } label: {
+            Image(systemName: "chevron.down")
+                .foregroundStyle(.white)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(.black.opacity(0.55), in: Circle())
+        }
+        .accessibilityLabel(String(localized: "player_action_minimize"))
+        .accessibilityIdentifier("player.minimize")
     }
 
     /// B5 Task 3: the fullscreen exit control -- ≥44 pt tap target on the same scrim chrome as
@@ -921,3 +959,57 @@ private struct FixtureQueueSource: PlaylistQueueSource {
         .environment(\.container, .sharedFake)
 }
 #endif
+
+/// The mini window's controls over the video (spec: tap to expand, play/pause, ✕ at the top end). Play/pause is hidden
+/// during a cast, so a tap can never start local audio: the TV plays.
+private struct MiniControls: View {
+    let model: PlayerViewModel?
+
+    @Environment(\.container) private var container
+    @Environment(\.router) private var router
+    @State private var playing = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { router.expandPlayer() }
+                .accessibilityLabel(String(localized: "player_action_expand"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { router.expandPlayer() }
+                .accessibilityIdentifier("player.mini")
+            if !container.castController.isSessionActive, let model, let player = model.currentPlayer {
+                Button { toggle(player, model) } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill").shortsGlyph()
+                }
+                .accessibilityLabel(String(localized: playing ? "player_action_pause" : "player_action_play"))
+                .accessibilityIdentifier("player.mini.playPause")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onReceive(player.publisher(for: \.rate).receive(on: RunLoop.main)) { playing = $0 > 0 }
+            }
+            // A smaller disc than play/pause, inset from the corner; the hit target stays 44 pt.
+            Button { router.closePlayer() } label: {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.white)
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .frame(width: 28, height: 28)
+                    .background(.black.opacity(0.55), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(String(localized: "player_action_close"))
+            .accessibilityIdentifier("player.mini.close")
+        }
+    }
+
+    /// As `ShortsOverlay.togglePlayPause`; a Play is the user's, so it lifts the open's hold (`ShortsScreen.swipe`).
+    private func toggle(_ player: AVPlayer, _ model: PlayerViewModel) {
+        if player.rate > 0 {
+            player.pause()
+        } else {
+            model.heldByOpen = false
+            player.play()
+        }
+    }
+}

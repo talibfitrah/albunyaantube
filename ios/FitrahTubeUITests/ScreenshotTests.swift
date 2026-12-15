@@ -206,6 +206,111 @@ final class ScreenshotTests: XCTestCase {
         try write(named: "player-ready", into: directory)
     }
 
+    /// Mini player (Task 3): the mini window in the bottom end corner (right in en, left in ar), clear of the tab bar or
+    /// rail; the Videos list's last row scrolls clear of it; Home's horizontal rows keep their height; tapping it expands
+    /// the same video without a restart; dragging down minimizes and a sideways fling closes. iPhone and iPad.
+    func testMiniPlayer() throws {
+        let directory = try shotsDirectory()
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        var notes: [String] = []
+        defer { try? notes.joined(separator: "\n").write(to: directory.appendingPathComponent("mini-\(device)-measurements.txt"), atomically: true, encoding: .utf8) }
+        let screen = Screen(key: "mini", arguments: ["-fitrah-fake-player", "-fitrah-route-probe", "YES", "-fitrah-tab", "videos",
+                                                     "-fitrah-route", "player", "fixture-video"], anchor: .element("Video"))
+        for locale in Self.locales {
+            XCUIDevice.shared.orientation = .portrait
+            let app = launch(screen, locale: locale, extraArguments: [])
+            let probe = app.descendants(matching: .any)["player.debugRoute"]
+            XCTAssertTrue(probe.waitForExistence(timeout: 20), "mini \(locale.key): player never became ready")
+            // Owner 2026-12-15: the ⌄ is on the video at its top start corner, and no bar sits above the video.
+            let box = app.otherElements["player.videoBox"], arrow = app.buttons["player.minimize"]
+            XCTAssertTrue(box.waitForExistence(timeout: 20), "mini \(locale.key): no video")
+            Thread.sleep(forTimeInterval: 1)
+            try write(named: "arrow-\(device)-\(locale.key)-controls-hidden", into: directory)
+            box.tap()   // AVKit's own controls show
+            Thread.sleep(forTimeInterval: 0.5)
+            try write(named: "arrow-\(device)-\(locale.key)-controls-showing", into: directory)
+            notes.append("\(locale.key): videoBox=\(box.frame) minimize=\(arrow.frame)")
+            XCTAssertTrue(box.frame.contains(arrow.frame), "arrow \(locale.key): the ⌄ is not on the video")
+            XCTAssertLessThan(arrow.frame.minY - box.frame.minY, 64, "arrow \(locale.key): not at the video's top")
+            if locale.key == "en" { XCTAssertLessThan(arrow.frame.midX, box.frame.midX, "arrow en: not top left") }
+            else { XCTAssertGreaterThan(arrow.frame.midX, box.frame.midX, "arrow ar: not top right") }
+            XCTAssertGreaterThanOrEqual(arrow.frame.width, 44, "arrow \(locale.key): under 44 pt")
+            let videoTop = box.frame.minY
+            arrow.tap()
+            let mini = app.descendants(matching: .any)["player.mini"]
+            XCTAssertTrue(mini.waitForExistence(timeout: 5), "mini \(locale.key): no mini window")
+            let playPause = app.buttons["player.mini.playPause"]
+            XCTAssertTrue(app.buttons["player.mini.close"].exists && playPause.waitForExistence(timeout: 5),
+                          "mini \(locale.key): ✕ or play/pause missing")
+            // The 2 s fixture has played to its end (time=2) by now; a rebuilt player would start again from 0.
+            Thread.sleep(forTimeInterval: 3)
+            let before = probe.value as? String ?? ""
+            notes.append("\(locale.key): play/pause label=\(playPause.label.debugDescription)")
+            // No strip above the video: its top is the layer's, the safe-area top, where the tab's navigation bar starts.
+            let safeTop = app.navigationBars.firstMatch.frame.minY
+            notes.append("\(locale.key): video top=\(videoTop) safe-area top (nav bar minY)=\(safeTop)")
+            XCTAssertEqual(videoTop, safeTop, accuracy: 0.5, "arrow \(locale.key): a band is left above the video")
+            let window = app.frame   // `windows.firstMatch` reads zero on iPad
+            let frame = mini.frame
+            let rail = app.descendants(matching: .any)["navigationRail"]
+            let bar = device == "ipad" ? rail.frame : app.tabBars.firstMatch.frame
+            notes.append("\(locale.key): window=\(window) mini=\(frame) bar=\(bar) probe before=\(before)")
+            XCTAssertFalse(frame.intersects(bar), "mini \(locale.key): covers the tab bar or rail")
+            if locale.key == "en" { XCTAssertGreaterThan(frame.minX, window.midX, "mini en: not bottom right") }
+            else { XCTAssertLessThan(frame.maxX, window.midX, "mini ar: not bottom left") }
+            if device == "iphone" { XCTAssertLessThanOrEqual(frame.maxY, bar.minY, "mini \(locale.key): not above the tab bar") }
+            try write(named: "mini-\(device)-\(locale.key)", into: directory)
+
+            // The list's last row scrolls clear of the window.
+            let last = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "p2-19")).firstMatch
+            for _ in 0..<40 where !(last.exists && last.isHittable) { app.swipeUp() }
+            app.swipeUp(); app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+            notes.append("\(locale.key): last row=\(last.frame) mini=\(mini.frame)")
+            XCTAssertTrue(last.exists, "mini \(locale.key): never reached the list's end")
+            XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY, "mini \(locale.key): the last row ends under the window")
+            try write(named: "mini-\(device)-\(locale.key)-list-end", into: directory)
+
+            // Home's horizontal rows are untouched by the end room.
+            (device == "ipad" ? rail.buttons : app.tabBars.buttons).element(boundBy: 0).tap()   // Home
+            let card = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "s1-0")).firstMatch
+            if card.waitForExistence(timeout: 10) {
+                let miniCard = card.frame
+                try write(named: "mini-\(device)-\(locale.key)-home", into: directory)
+                mini.tap()
+                XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "mini \(locale.key): tap did not expand")
+                app.buttons["player.minimize"].tap()
+                _ = mini.waitForExistence(timeout: 5)
+                notes.append("\(locale.key): home card with mini=\(miniCard) after=\(card.frame)")
+                XCTAssertEqual(miniCard.height, card.frame.height, "mini \(locale.key): a horizontal row changed height")
+            } else {
+                notes.append("\(locale.key): home card s1-0 not found")
+            }
+
+            // Tap expands the same video, not restarted.
+            mini.tap()
+            XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "mini \(locale.key): tap did not expand")
+            let after = probe.value as? String ?? ""
+            notes.append("\(locale.key): probe after expand=\(after)")
+            func time(_ probe: String) -> Int { Int(probe.split(separator: ";").first { $0.hasPrefix("time=") }?.dropFirst(5) ?? "") ?? -1 }
+            XCTAssertTrue(after.contains("video=fixture-video"), "mini \(locale.key): another video after expand")
+            XCTAssertGreaterThanOrEqual(time(after), time(before), "mini \(locale.key): playback restarted")
+            try write(named: "mini-\(device)-\(locale.key)-expanded-again", into: directory)
+
+            // The drag: down on the video minimizes, sideways on the mini window closes it.
+            let down = box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: 0, dy: 450)))
+            guard mini.waitForExistence(timeout: 5) else {
+                XCTFail("mini \(locale.key): dragging down did not minimize"); continue
+            }
+            Thread.sleep(forTimeInterval: 1)
+            let side = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            side.press(forDuration: 0.05, thenDragTo: side.withOffset(CGVector(dx: -300, dy: 0)))
+            XCTAssertTrue(mini.waitForNonExistence(timeout: 5), "mini \(locale.key): a sideways fling did not close it")
+            XCTAssertFalse(app.buttons["player.minimize"].exists, "mini \(locale.key): the player is still open")
+        }
+    }
+
     /// Plan B1 task 4: proof the quality menu is FitrahTube's own SwiftUI control, not AVKit chrome
     /// -- it's found and driven purely by `player.qualityMenu.button` / `player.qualityOption.*`
     /// (`PlayerScreen.qualityMenu`), the identifiers this app defines, never an AVKit accessibility
@@ -671,9 +776,15 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(banner.isHittable, "the transient banner lies under the player")
         let offline = app.staticTexts["offlineBanner.text"]
         XCTAssertTrue(offline.waitForExistence(timeout: 10), "the offline banner never showed")
-        XCTAssertLessThanOrEqual(offline.frame.maxY, minimize.frame.minY + 0.5,
-                                 "the player \(minimize.frame) starts under the offline banner \(offline.frame)")
+        // The ⌄ sits on the video (owner 2026-12-15), so the video's own top is where the player starts.
+        let box = app.otherElements["player.videoBox"]
+        XCTAssertLessThanOrEqual(offline.frame.maxY, box.frame.minY + 0.5,
+                                 "the player \(box.frame) starts under the offline banner \(offline.frame)")
+        XCTAssertLessThanOrEqual(offline.frame.maxY, minimize.frame.minY,
+                                 "the video's top controls \(minimize.frame) lie under the offline banner \(offline.frame)")
         let name = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        try? "offline banner text=\(offline.frame) videoBox=\(box.frame) minimize=\(minimize.frame)".write(
+            to: directory.appendingPathComponent("player-layer-banners-\(name).txt"), atomically: true, encoding: .utf8)
         try write(named: "player-layer-banners-\(name)", into: directory)
     }
 
@@ -1376,14 +1487,12 @@ final class ScreenshotTests: XCTestCase {
             notes.append("iphone-\(locale.key) queue-ended message=\(message.frame) window=\(win) label=\(message.label.debugDescription)")
             XCTAssertTrue(win.contains(message.frame), "b5t4 queue-ended \(locale.key): copy clips the window")
             try write(named: "player-b5t4-iphone-\(locale.key)-queue-ended", into: directory)
-            XCTExpectFailure("mini player T3/T4: the player has no navigation bar Back; minimize and close replace it") {
-                let back = app.navigationBars.buttons.firstMatch
-                XCTAssertTrue(back.exists, "b5t4 queue-ended \(locale.key): Back missing")
-                if back.exists {
-                    back.tap()
-                    XCTAssertTrue(message.waitForNonExistence(timeout: 5), "b5t4 queue-ended \(locale.key): Back did not pop")
-                }
-            }
+            // Mini player: the player has no navigation bar Back; minimize, then the mini window's ✕, replace it.
+            app.buttons["player.minimize"].tap()
+            let close = app.buttons["player.mini.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5), "b5t4 queue-ended \(locale.key): minimize showed no mini window")
+            close.tap()
+            XCTAssertTrue(message.waitForNonExistence(timeout: 5), "b5t4 queue-ended \(locale.key): ✕ did not close the player")
         }
 
         // -- E. Single-video launch: no header, no section at all (ruling 33).
