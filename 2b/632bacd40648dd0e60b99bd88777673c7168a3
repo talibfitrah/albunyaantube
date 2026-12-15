@@ -1,0 +1,45 @@
+android/app/src/main/java/com/albunyaan/tube/ui/player/NowPlaying.kt
+  s_4e621dc54a08bd::t_0348b3160a78f1 33-35
+android/app/src/main/java/com/albunyaan/tube/ui/MainShellFragment.kt
+  s_4e621dc54a08bd::t_1b363381a8b41f 65-67
+  s_4e621dc54a08bd::t_c285da6e4ccc44 26,47-52,68,125-128,134,163,186-187
+android/app/src/main/java/com/albunyaan/tube/ui/me/MeFragment.kt
+  s_4e621dc54a08bd::t_ede7c08fd6acc1 686
+  s_4e621dc54a08bd::t_355fa3d9902ce8 641,661
+android/app/src/androidTest/java/com/albunyaan/tube/navigation/DeepLinkNavigationTest.kt
+  s_4e621dc54a08bd::t_bea6b5355f5731 17-18,23-24,36,78-80,113,116,176,185,195,205,243,272-273,277,279-280,286-288,290-293,296-298,376-378,585-594
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_4e621dc54a08bd::t_ee6e346eea5ac7 4,35,39,420-465
+android/app/src/androidTest/java/com/albunyaan/tube/ui/download/DownloadsFragmentTest.kt
+  s_4e621dc54a08bd::t_15c63a1e11c9f2 24,26,39,49-51,133,135,157-161
+android/app/src/main/java/com/albunyaan/tube/ui/MainActivity.kt
+  s_4e621dc54a08bd::t_a69e87064c5e28 32,47,152,154,217-220,296-298,307-308,310-314,316-318,320,322,324,329,345-346,353-354,360-361,503
+android/app/src/main/java/com/albunyaan/tube/ui/detail/PlaylistDetailFragment.kt
+  s_4e621dc54a08bd::t_01b1436da619b6 80-82,728
+android/app/src/main/java/com/albunyaan/tube/ui/detail/tabs/ChannelLiveTabFragment.kt
+  s_4e621dc54a08bd::t_f1cf811052a883 16,35-37,61,64
+android/app/src/main/java/com/albunyaan/tube/ui/download/DownloadsFragment.kt
+  s_4e621dc54a08bd::t_a69db8d8598e0d 53-55,177
+android/app/src/main/java/com/albunyaan/tube/ui/shorts/VideoOpener.kt
+  s_4e621dc54a08bd::t_973602a200e13d 11-12,25,29-30,32,34,40
+android/app/src/test/java/com/albunyaan/tube/ui/player/NowPlayingTest.kt
+  s_4e621dc54a08bd::t_57e62a2565414d 26-27
+android/app/src/test/java/com/albunyaan/tube/ui/shorts/VideoOpenerShortsTest.kt
+  s_4e621dc54a08bd::t_af4f2703ecdaaf 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2b632bacd40648dd0e60b99bd88777673c7168a3",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
