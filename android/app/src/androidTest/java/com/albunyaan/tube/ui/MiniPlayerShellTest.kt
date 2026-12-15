@@ -43,6 +43,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -425,6 +426,19 @@ class MiniPlayerShellTest {
         onShell { nowPlaying.minimize() }
         onShell { it.tabNavController.navigate(R.id.action_global_shortsPlayerFragment, VideoOpener.shortsArgs(FIXTURE)) }
         eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
+    }
+
+    /** A regular video never plays over a Short (two audio tracks): opening one leaves the Shorts player. */
+    @Test
+    fun openingAVideoOverAShortLeavesTheShort() {
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { it.tabNavController.navigate(R.id.action_global_shortsPlayerFragment, VideoOpener.shortsArgs(FIXTURE)) }
+        eventually { onShell { assertEquals(R.id.shortsPlayerFragment, it.tabNavController.currentDestination?.id) } }
+        onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
+        eventually {
+            onShell { assertNotEquals(R.id.shortsPlayerFragment, it.tabNavController.currentDestination?.id) }
+            assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+        }
     }
 
     /** The Channels tab's floating button rises above the mini window, and settles back when the player closes. */

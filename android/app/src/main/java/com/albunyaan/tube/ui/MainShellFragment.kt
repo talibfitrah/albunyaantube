@@ -211,6 +211,10 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
                 childFragmentManager.commitNow { replace(R.id.playerOverlay, PlayerFragment().apply { arguments = args }) }
             }
             overlay.visibility = View.VISIBLE
+            // A Short never plays under it (two audio tracks): leave the Shorts player, as opening a Short closes this.
+            if (tabNavController.currentDestination?.id == R.id.shortsPlayerFragment) {
+                tabNavController.popBackStack(R.id.shortsPlayerFragment, true)
+            }
         }
         overlay.mode = s.mode
         syncDrag()
