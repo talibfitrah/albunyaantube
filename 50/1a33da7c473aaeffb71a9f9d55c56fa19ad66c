@@ -1,0 +1,21 @@
+android/app/src/main/res/layout-sw600dp/fragment_player.xml
+  s_4e621dc54a08bd::t_ae6ff40f900a2c 75-76,86-87
+android/app/src/main/res/layout/fragment_player.xml
+  s_4e621dc54a08bd::t_6ace503721f20f 74-75,85-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "501a33da7c473aaeffb71a9f9d55c56fa19ad66c",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
