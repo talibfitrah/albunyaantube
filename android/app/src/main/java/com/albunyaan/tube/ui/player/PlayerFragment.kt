@@ -796,15 +796,21 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         collectViewState(binding)
         collectUiEvents()
 
-        // Opening the player while the device is already in landscape delivers no
-        // configuration change, so the auto-fullscreen in onConfigurationChanged() never
-        // runs and the bottom nav stays visible over the video. Derive the initial state
-        // from the current orientation instead. Phones only — tablets rest in landscape,
-        // so this would fullscreen every open and hide the sw600dp layout's description and
-        // up-next list. Skipped in multi-window/PiP, where a wide pane reports LANDSCAPE
-        // without a landscape viewing posture; when the user already dismissed fullscreen by
-        // button (this runs again on back-navigation to a retained fragment); and for known
-        // portrait (9:16) sources, which the rotation path keeps out of landscape fullscreen. Nor in the mini window.
+        fullscreenIfLandscape()
+    }
+
+    /**
+     * Opening the player while the device is already in landscape delivers no
+     * configuration change, so the auto-fullscreen in onConfigurationChanged() never
+     * runs and the bottom nav stays visible over the video. Derive the state
+     * from the current orientation instead; expanding the mini window is the same case. Phones only — tablets rest
+     * in landscape, so this would fullscreen every open and hide the sw600dp layout's description and
+     * up-next list. Skipped in multi-window/PiP, where a wide pane reports LANDSCAPE
+     * without a landscape viewing posture; when the user already dismissed fullscreen by
+     * button (this runs again on back-navigation to a retained fragment); and for known
+     * portrait (9:16) sources, which the rotation path keeps out of landscape fullscreen. Nor in the mini window.
+     */
+    private fun fullscreenIfLandscape() {
         if (!requireContext().isTablet() &&
             nowPlaying.state.value.mode != NowPlaying.Mode.MINIMIZED &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
@@ -3605,6 +3611,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
                     com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
         }
+        if (!mini) fullscreenIfLandscape()
     }
 
     /**

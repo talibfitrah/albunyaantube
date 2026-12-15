@@ -360,6 +360,23 @@ class MiniPlayerShellTest {
         }
     }
 
+    /** A phone in landscape expands the mini window to fullscreen, as opening the player there does. */
+    @Test
+    fun expandingInLandscapeGoesFullscreen() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        try {
+            turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+            assertStillMini()
+            onShell { nowPlaying.expand() }
+            assertFullscreen()
+        } finally {
+            turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        }
+    }
+
     /** The error panel would cover the mini window's buttons: hidden while minimized, back on expand. */
     @Test
     fun miniHidesTheErrorPanelAndExpandShowsItAgain() {
