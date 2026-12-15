@@ -126,21 +126,20 @@ nonisolated struct NowPlaying: Equatable {
         // itself: its host's dismantle pauses, but a live PiP window defers that (`PiPDismantlePolicy`).
         // And holds them (review P1): an automatic start already in flight must not restart one under
         // the new video. The opened screen's model is built after this, so it is never held.
-        if case .player(let args) = route, let now = nowPlaying,
-           now.args.videoId == args.videoId, now.args.offlineItemId == args.offlineItemId {
-            nowPlaying?.minimized = false
-            return
-        }
-        switch route {
-        case .player, .shorts:
+        func pauseForOpen() {
             BackgroundPlaybackController.userAskedToPlay()
             players.allObjects.forEach { $0.pause() }
             PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true }
-        default: break
         }
         switch route {
-        case .player(let args): nowPlaying = NowPlaying(args: args, minimized: false)
+        case .player(let args) where nowPlaying?.args.videoId == args.videoId
+                                  && nowPlaying?.args.offlineItemId == args.offlineItemId:
+            expandPlayer()
+        case .player(let args):
+            pauseForOpen()
+            nowPlaying = NowPlaying(args: args, minimized: false)
         case .shorts:
+            pauseForOpen()
             nowPlaying = nil
             paths[tab ?? selectedTab, default: []].append(route)
         default:

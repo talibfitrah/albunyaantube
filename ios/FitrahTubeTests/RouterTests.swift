@@ -141,6 +141,16 @@ struct RouterTests {
         #expect(playing.rate > 0, "reopening the same video restarted it")
     }
 
+    @Test func theSavedCopyOfThePlayingVideoReplacesIt() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a), playback: true)
+        router.minimizePlayer()
+        var saved = Self.a
+        saved.offlineItemId = "item-a"
+        router.push(.player(saved), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: saved, minimized: false))
+    }
+
     @Test func pushingAScreenWhileExpandedMinimizes() {
         let router = Self.quietRouter()
         router.push(.player(Self.a), playback: true)
