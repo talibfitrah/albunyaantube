@@ -489,16 +489,16 @@ class DeepLinkNavigationTest {
             instrumentation.waitForIdleSync()
             eventually {
                 var mains = emptySet<MainActivity>()
-                var aboveResumed = false
+                var aboveStage: Stage? = null
                 instrumentation.runOnMainSync {
                     val registry = ActivityLifecycleMonitorRegistry.getInstance()
                     mains = (Stage.values().toSet() - Stage.DESTROYED)
                         .flatMap { registry.getActivitiesInStage(it) }
                         .filterIsInstance<MainActivity>().toSet()
-                    aboveResumed = above in registry.getActivitiesInStage(Stage.RESUMED)
+                    aboveStage = registry.getLifecycleStageOf(above)
                 }
                 assertEquals(setOf(activity), mains)
-                assertTrue(aboveResumed)
+                assertEquals(Stage.RESUMED, aboveStage)
             }
             assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
             assertEquals(openId, nowPlaying.state.value.openId)
