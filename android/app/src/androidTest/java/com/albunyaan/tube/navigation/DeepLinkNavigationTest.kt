@@ -4,6 +4,8 @@ import android.app.LocaleManager
 import android.content.Intent
 import android.net.Uri
 import android.os.LocaleList
+import android.view.KeyEvent
+import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
@@ -370,6 +372,30 @@ class DeepLinkNavigationTest {
         assertOpenedInPlace(activity)
         eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
         assertEquals(openId, nowPlaying.state.value.openId)
+    }
+
+    /** Back with the remote (no touch mode) goes through the activity's one Back handler: out of fullscreen, then shrink. */
+    @Test
+    fun remoteBackLeavesFullscreenThenMinimizes() {
+        launchWithPlayer("test_video_fullscreen_back")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun navShown(): Boolean {
+            var shown = false
+            scenario?.onActivity { shown = it.findViewById<View>(R.id.mainBottomNav).visibility == View.VISIBLE }
+            return shown
+        }
+        scenario?.onActivity { it.findViewById<View>(R.id.fullscreenButton).performClick() }
+        eventually(timeoutMs = 10_000) { assertFalse(navShown()) }
+        instrumentation.setInTouchMode(false)
+        try {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            eventually(timeoutMs = 10_000) { assertTrue(navShown()) }
+            assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
     }
 
     /** The same link again is not another copy of its screen (Back would walk through each), but it still gets the stage. */

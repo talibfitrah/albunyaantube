@@ -26,10 +26,7 @@ import androidx.annotation.OptIn
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.activity.addCallback
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.media3.common.C
@@ -467,19 +464,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.appBarLayout.followDpadFocus(header = binding.collapsingToolbar, content = binding.playerScrollView)
         view.post { binding.playerView.takeDpadFocusFrom(view) }
         view.keepDpadFocusOn(binding.playerView)
-        // Remote: Back leaves fullscreen first instead of closing the player (touch keeps its current Back). Bound to
-        // the activity so it stays above MainActivity's fallback after a stop/start (see leaveAppOnBack); removed with
-        // the view.
-        val host = requireActivity()
-        val fullscreenBack = host.onBackPressedDispatcher.addCallback(host) {
-            if (isFullscreen && !view.isInTouchMode) return@addCallback toggleFullscreen()
-            isEnabled = false
-            host.onBackPressedDispatcher.onBackPressed()
-            isEnabled = true
-        }
-        viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = fullscreenBack.remove()
-        })
         // Remote: Up from the progress bar goes to Play and Up from the centre controls (previous, rewind, play,
         // forward, next) to Fullscreen in the top bar, not to the nav rail; Down comes back. The top bar sits outside
         // PlayerView, so moving in it must also restart the controls' auto-hide timer or they vanish mid-way.
