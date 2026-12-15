@@ -3614,10 +3614,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // player_min_height and the collapse would hold or scroll the header past the mini window's 16:9.
         binding.collapsingToolbar.minimumHeight = if (mini) 0 else resources.getDimensionPixelSize(R.dimen.player_min_height)
         binding.collapsingToolbar.layoutParams = (binding.collapsingToolbar.layoutParams as com.google.android.material.appbar.AppBarLayout.LayoutParams).apply {
-            scrollFlags = if (mini) 0 else
-                com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
-                    com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
-                    com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+            scrollFlags = if (mini) 0 else COLLAPSE_SCROLL_FLAGS
         }
         if (!mini) fullscreenIfLandscape()
     }
@@ -4101,10 +4098,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 if (params is com.google.android.material.appbar.AppBarLayout.LayoutParams) {
                     params.height = ViewGroup.LayoutParams.WRAP_CONTENT
                     // Restore YouTube-style mini-player collapse behavior in portrait (none in the mini window).
-                    params.scrollFlags = if (isMini) 0 else
-                        com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
-                            com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
-                            com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+                    params.scrollFlags = if (isMini) 0 else COLLAPSE_SCROLL_FLAGS
                 }
                 binding.collapsingToolbar.layoutParams = params
             }
@@ -4648,6 +4642,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 }
 
 private const val CONTROLS_TIMEOUT_MS = 5000
+
+/** The expanded player's collapse on scroll (none in the mini window); the layout XML sets the same. */
+private const val COLLAPSE_SCROLL_FLAGS =
+    com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+        com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
+        com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
 
 /**
  * Remote: a D-pad press that reaches PlayerView while its controls aren't fully shown is spent on showing them. Over a
