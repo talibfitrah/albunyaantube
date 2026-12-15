@@ -98,10 +98,15 @@ class MainActivity : AppCompatActivity() {
     private var startupLocale: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Apply stored locale and theme before super.onCreate to ensure proper settings
-        // These use timeouts to avoid blocking cold start - values may be defaults if DataStore was slow
-        startupLocale = LocaleManager.applyStoredLocaleWithResult(this)
-        startupTheme = applyStoredThemeWithResult()
+        // An instance that hands off (below) changes no app-wide setting on its way out: with the root's delegate alive,
+        // its locale apply is the one that commits after a fresh install, and that relaunches every screen in the task.
+        val root = isTaskRoot
+        if (root) {
+            // Apply stored locale and theme before super.onCreate to ensure proper settings
+            // These use timeouts to avoid blocking cold start - values may be defaults if DataStore was slow
+            startupLocale = LocaleManager.applyStoredLocaleWithResult(this)
+            startupTheme = applyStoredThemeWithResult()
+        }
 
         super.onCreate(savedInstanceState)
         // One MainActivity, the root of the app's task: a second one would render the one player twice, and its finish
@@ -113,7 +118,7 @@ class MainActivity : AppCompatActivity() {
         // Not singleTask: that clears the screens above the root on every return to the app.
         // Only our flags go with it (a caller's MULTIPLE_TASK would make a second root), and only once: if no root takes
         // it, the instance it makes is not the root either and must not pass it on again.
-        if (!isTaskRoot) {
+        if (!root) {
             handedOff = true
             if (intent?.action == Intent.ACTION_VIEW && !intent.getBooleanExtra(EXTRA_HANDED_OFF, false)) {
                 startActivity(

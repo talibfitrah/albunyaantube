@@ -1,7 +1,9 @@
 package com.albunyaan.tube.navigation
 
+import android.app.LocaleManager
 import android.content.Intent
 import android.net.Uri
+import android.os.LocaleList
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
@@ -466,13 +468,17 @@ class DeepLinkNavigationTest {
 
     /**
      * The launcher icon over a task that a link started, with another screen above MainActivity (a sign-in): the task
-     * comes forward as it was. No second MainActivity on top, and the screen above is kept.
+     * comes forward as it was. No second MainActivity on top, and the screen above is kept: from a fresh install too,
+     * with no app locale yet, where a hand-off instance's locale apply would be the first to change the configuration
+     * and relaunch every screen in the task.
      */
     @Test
     fun launcherIconOverAScreenAbove_keepsItAndTheOneMainActivity() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val locales = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
+        locales.applicationLocales = LocaleList.getEmptyLocaleList()
         val activity = launchWithPlayer("test_video_launcher")
         val openId = nowPlaying.state.value.openId
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val monitor = instrumentation.addMonitor(HiltTestActivity::class.java.name, null, false)
         instrumentation.runOnMainSync { activity.startActivity(Intent(activity, HiltTestActivity::class.java)) }
         val above = instrumentation.waitForMonitorWithTimeout(monitor, 5_000)
@@ -506,6 +512,7 @@ class DeepLinkNavigationTest {
             instrumentation.removeMonitor(monitor)
             instrumentation.removeMonitor(second)
             instrumentation.runOnMainSync { above?.finish() }
+            locales.applicationLocales = LocaleList.getEmptyLocaleList()
         }
     }
 
