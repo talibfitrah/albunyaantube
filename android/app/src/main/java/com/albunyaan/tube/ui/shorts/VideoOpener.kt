@@ -5,7 +5,6 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavOptions
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.shorts.ShortsDetector
 import com.albunyaan.tube.ui.player.NowPlaying
@@ -36,11 +35,11 @@ class VideoOpener @Inject constructor(private val shorts: ShortsDetector, privat
     }
 
     /** A tap whose regular route is [openRegular]; a Short opens with [shortsArgs] (see [Companion.shortsArgs]). */
-    fun open(fragment: Fragment, videoId: String, shortsArgs: Bundle, navOptions: NavOptions? = null, openRegular: () -> Unit) {
+    fun open(fragment: Fragment, videoId: String, shortsArgs: Bundle, openRegular: () -> Unit) {
         val nav = fragment.tabNavController()
         val from = nav.currentDestination?.id
         decide(fragment.viewLifecycleOwner.lifecycleScope, videoId, stillHere = { nav.currentDestination?.id == from }) { isShort ->
-            if (isShort) nav.navigate(R.id.action_global_shortsPlayerFragment, shortsArgs, navOptions) else openRegular()
+            if (isShort) nav.navigate(R.id.action_global_shortsPlayerFragment, shortsArgs) else openRegular()
         }
     }
 
