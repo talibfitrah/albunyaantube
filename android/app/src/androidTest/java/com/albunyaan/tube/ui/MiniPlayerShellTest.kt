@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.core.os.bundleOf
@@ -550,6 +551,19 @@ class MiniPlayerShellTest {
         } finally {
             instrumentation.setInTouchMode(true)
         }
+    }
+
+    /** The window keeps the screen on while a player is up, mini included, and lets it sleep once it closes. */
+    @Test
+    fun thePlayerKeepsTheScreenOnWhileUp() {
+        fun keepsOn() = onShell { it.requireActivity().window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }
+        launchAndOpen()
+        playerShown()
+        assertTrue(keepsOn())
+        onShell { nowPlaying.minimize() }
+        assertTrue(keepsOn())
+        onShell { nowPlaying.close() }
+        assertFalse(keepsOn())
     }
 
     /** A playlist play names no video: the one it plays counts as soon as the player shows it, resolved or not. */

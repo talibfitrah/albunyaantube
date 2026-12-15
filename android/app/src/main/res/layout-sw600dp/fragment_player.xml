@@ -36,7 +36,6 @@
                     android:id="@+id/playerView"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
-                    android:keepScreenOn="true"
                     android:contentDescription="@string/player_video_player"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintStart_toStartOf="parent"

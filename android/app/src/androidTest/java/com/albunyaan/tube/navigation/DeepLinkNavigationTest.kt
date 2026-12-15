@@ -368,6 +368,31 @@ class DeepLinkNavigationTest {
     }
 
     /**
+     * The player keeps the screen on only while it is up. A link delivered to the running activity resumes it, and the
+     * platform then re-sends the window's live attributes (keep-on included) as the app's own: closing the player after
+     * that must still let the screen sleep.
+     */
+    @Test
+    fun aLinkWhilePlayingThenCloseLetsTheScreenSleep() {
+        launchWithPlayer("test_video_keep_on")
+        eventually { assertTrue(keepsScreenOn()) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.targetContext.startActivity(outsideLink("albunyaantube://channel/test_channel_456"))
+        waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
+        instrumentation.waitForIdleSync()
+        scenario?.onActivity { nowPlaying.close() }
+        eventually { assertFalse(keepsScreenOn()) }
+    }
+
+    /** As the window manager has it: the app's own copy of its window flags is not what the screen obeys. */
+    private fun keepsScreenOn(): Boolean {
+        val dump = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window windows")
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
+        val window = dump.split("Window #").single { MainActivity::class.java.name in it.lineSequence().first() }
+        return "KEEP_SCREEN_ON" in window
+    }
+
+    /**
      * An app link tapped in another app (a messenger) starts us inside that app's task, without NEW_TASK. It reaches the
      * one MainActivity: a second one would render the same player twice, and either one's finish would close it.
      */

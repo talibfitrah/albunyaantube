@@ -6,6 +6,7 @@ import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.commitNow
@@ -209,7 +210,18 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         offlineBanner = null
         playerOverlay = null
         focusUnderPlayer = null
+        keepScreenOn(false)
         super.onDestroyView()
+    }
+
+    /**
+     * The window's own flag, not a view's keepScreenOn: a link resuming the activity makes the platform re-send the
+     * window's live attributes (a view's keep-on included) as the app's own, and that copy outlives the view.
+     */
+    private fun keepScreenOn(on: Boolean) {
+        val window = requireActivity().window
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /** Back while the player is up: leave fullscreen, else shrink it (close it on TV). False when there is nothing to do. */
@@ -239,6 +251,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             }
         }
         overlay.mode = s.mode
+        keepScreenOn(s.mode != NowPlaying.Mode.NONE)
         syncDrag()
         TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds().excludeTarget(R.id.main_shell_nav_host, true))
         layOutPlayer(s.mode)
