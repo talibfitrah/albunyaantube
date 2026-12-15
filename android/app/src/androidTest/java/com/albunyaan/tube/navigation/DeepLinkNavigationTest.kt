@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import com.albunyaan.tube.R
+import com.albunyaan.tube.data.shorts.ShortsDetector
 import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.ui.MainActivity
@@ -78,6 +79,9 @@ class DeepLinkNavigationTest {
 
     @Inject
     lateinit var nowPlaying: NowPlaying
+
+    @Inject
+    lateinit var shortsDetector: ShortsDetector
 
     // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
     @Inject
@@ -302,6 +306,25 @@ class DeepLinkNavigationTest {
         scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/$secondVideoId")) }
         waitForPlayer(secondVideoId)
         assertNotEquals(openId, nowPlaying.state.value.openId)
+    }
+
+    /** A Short never sits on another Short: a video link after two Short links leaves the one Short and stays open. */
+    @Test
+    fun warmStart_videoLinkAfterTwoShortLinks_keepsTheVideo() {
+        listOf("short_fixture_a", "short_fixture_b").forEach(shortsDetector::remember)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForMainShellReady()
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/short_fixture_a")) }
+        waitForDestination(R.id.shortsPlayerFragment, "shortsPlayerFragment")
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/short_fixture_b")) }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        val videoId = "test_video_after_shorts"
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/$videoId")) }
+        waitForPlayer(videoId)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+        scenario?.onActivity { assertNotEquals(R.id.shortsPlayerFragment, getNestedNavController(it)?.currentDestination?.id) }
     }
 
     // endregion

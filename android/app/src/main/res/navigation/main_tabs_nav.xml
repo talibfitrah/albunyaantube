@@ -293,5 +293,6 @@
 
     <action
         android:id="@+id/action_global_shortsPlayerFragment"
-        app:destination="@id/shortsPlayerFragment"/>
+        app:destination="@id/shortsPlayerFragment"
+        app:launchSingleTop="true"/>
 </navigation>
