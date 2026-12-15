@@ -1,0 +1,23 @@
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_4e621dc54a08bd::t_47f9ca502b99dc 4566-4567
+android/app/src/main/java/com/albunyaan/tube/ui/player/NowPlaying.kt
+  s_4e621dc54a08bd::t_7cfc80b3703de6 31-33,36-50,54-58
+android/app/src/test/java/com/albunyaan/tube/ui/player/NowPlayingTest.kt
+  s_4e621dc54a08bd::t_18015027969938 28-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74e98b42c3059dbee3e6ee15da2daeebd283763a",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
