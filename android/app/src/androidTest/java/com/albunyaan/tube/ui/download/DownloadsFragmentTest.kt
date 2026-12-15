@@ -1,9 +1,6 @@
 package com.albunyaan.tube.ui.download
 
-import android.content.Context
-import android.os.Bundle
 import androidx.navigation.NavController
-import androidx.navigation.NavOptions
 import androidx.navigation.Navigation
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -132,7 +129,7 @@ class DownloadsFragmentTest {
         scenario!!.onActivity { activity ->
             // The opener checks the screen is still the one tapped: it needs a controller, though the player is not in it.
             val fragment = activity.supportFragmentManager.fragments.first { it is DownloadsFragment }
-            Navigation.setViewNavController(fragment.requireView(), RecordingNavController(activity))
+            Navigation.setViewNavController(fragment.requireView(), NavController(activity))
         }
         fakeRepository.emit(
             listOf(
@@ -168,17 +165,5 @@ class DownloadsFragmentTest {
             val target = view.findViewById<View>(viewId)
             target?.performClick()
         }
-    }
-}
-
-/** Records the navigation a screen asks for, instead of performing it. */
-internal class RecordingNavController(context: Context) : NavController(context) {
-    var destination: Int? = null
-    var args: Bundle? = null
-    var navOptions: NavOptions? = null
-    override fun navigate(resId: Int, args: Bundle?, navOptions: NavOptions?) {
-        destination = resId
-        this.args = args
-        this.navOptions = navOptions
     }
 }
