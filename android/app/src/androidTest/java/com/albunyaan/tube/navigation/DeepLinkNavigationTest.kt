@@ -367,6 +367,23 @@ class DeepLinkNavigationTest {
         assertEquals(openId, nowPlaying.state.value.openId)
     }
 
+    /** The same link again is not another copy of its screen (Back would walk through each), but it still gets the stage. */
+    @Test
+    fun theSameLinkAgainOpensNoSecondCopy() {
+        launchWithPlayer("test_video_same_link")
+        val link = "albunyaantube://channel/test_channel_456"
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent(link)) }
+        waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
+        scenario?.onActivity { nowPlaying.expand() }
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent(link)) }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        scenario?.onActivity { activity ->
+            val nav = getNestedNavController(activity)!!
+            assertEquals(1, nav.currentBackStack.value.count { it.destination.id == R.id.channelDetailFragment })
+        }
+        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+    }
+
     /**
      * The player keeps the screen on only while it is up. A link delivered to the running activity resumes it, and the
      * platform then re-sends the window's live attributes (keep-on included) as the app's own: closing the player after

@@ -31,6 +31,7 @@ import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.update.MinVersionGate
+import com.albunyaan.tube.util.DeviceConfig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.AndroidEntryPoint
@@ -373,7 +374,13 @@ class MainActivity : AppCompatActivity() {
         }
         // In place, over the screen shown, so Back returns to it: handleDeepLink restarts the task for a NEW_TASK intent
         // (every link from another app), which finished this activity and the player with it.
-        if (videoId.isNullOrBlank()) return openDeepLink(uri) { nav -> if (nav.graph.hasDeepLink(uri)) nav.navigate(uri) }
+        if (videoId.isNullOrBlank()) return openDeepLink(uri) { nav ->
+            // The same link again is not another copy of the screen it opened (Back would walk through each); it still
+            // gets the stage, as the navigate would give it.
+            val shown = nav.currentBackStackEntry?.arguments
+                ?.let { androidx.core.os.BundleCompat.getParcelable(it, NavController.KEY_DEEP_LINK_INTENT, Intent::class.java) }?.data
+            if (shown == uri) nowPlaying.stepAside(DeviceConfig.isTV(this)) else if (nav.graph.hasDeepLink(uri)) nav.navigate(uri)
+        }
         lifecycleScope.launch {
             val isShort = shortsDetector.isShort(videoId) == true
             openDeepLink(uri) { nav ->
