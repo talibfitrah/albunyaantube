@@ -541,11 +541,15 @@ class MiniPlayerShellTest {
     fun aPlaylistPlaysItsVideoBeforeItResolves() {
         scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
         onShell { nowPlaying.open(bundleOf("playlistId" to "PL_fixture")) }
-        val first = FakePlaylistDetailRepository.createDefaultItems(1).single().videoId
-        eventually { onPlayer { assertEquals("Test Video 1", it.findViewById<TextView>(R.id.videoTitle).text.toString()) } }
+        val titles = FakePlaylistDetailRepository.createDefaultItems(5).associate { it.title to it.videoId }
+        eventually { onPlayer { assertTrue(it.findViewById<TextView>(R.id.videoTitle).text.toString() in titles) } }
         val openId = nowPlaying.state.value.openId
-        onShell { nowPlaying.minimize() }
-        onShell { nowPlaying.open(bundleOf("videoId" to first)) }
+        // In one main-thread turn: the fixtures never resolve, and the player skips on to the next one.
+        onShell { shell ->
+            val shown = titles.getValue(playerIn(shell).requireView().findViewById<TextView>(R.id.videoTitle).text.toString())
+            nowPlaying.minimize()
+            nowPlaying.open(bundleOf("videoId" to shown))
+        }
         assertEquals(openId, nowPlaying.state.value.openId)
         assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
     }

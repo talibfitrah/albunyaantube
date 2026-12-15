@@ -4,6 +4,10 @@ import android.os.Bundle
 import androidx.core.os.bundleOf
 import com.albunyaan.tube.ui.player.NowPlaying.Mode.*
 import com.albunyaan.tube.ui.player.NowPlaying.State
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +34,15 @@ class NowPlayingTest {
     @Test fun openingTheVideoNowPlayingOnlyExpands() { n.open(v("a")); n.playing(1L, "b"); n.minimize(); n.open(v("b")); assertEquals(EXPANDED, s.mode); assertEquals(1L, s.openId) }
     @Test fun aReplacedPlayersReportIsIgnored() { n.open(v("a")); n.open(v("b")); n.playing(1L, "c"); n.open(v("b")); assertEquals(2L, s.openId) }
     @Test fun aDownloadStaysItselfAfterItsReport() { n.open(bundleOf("downloadId" to "d")); n.playing(1L, "x"); n.minimize(); n.open(bundleOf("downloadId" to "d")); assertEquals(1L, s.openId); n.open(v("x")); assertEquals(2L, s.openId) }
+    /** The shell builds the player as the state changes, and the player can report at once: the report stands. */
+    @Test fun aReportDuringTheOpenStands() {
+        val player = CoroutineScope(Dispatchers.Unconfined).launch {
+            n.state.distinctUntilChangedBy { it.openId }.collect { if (it.mode != NONE) n.playing(it.openId, "first") }
+        }
+        n.open(bundleOf("playlistId" to "p")); n.minimize(); n.open(v("first"))
+        assertEquals(1L, s.openId)
+        player.cancel()
+    }
     @Test fun minimizeAndExpandOnlyFromTheOtherMode() { n.minimize(); assertEquals(NONE, s.mode); n.open(v("a")); n.expand(); assertEquals(EXPANDED, s.mode) }
     @Test fun stepAsideMinimizesOnPhone() { n.open(v("a")); assertTrue(n.stepAside(isTv = false)); assertEquals(MINIMIZED, s.mode); assertFalse(n.stepAside(false)) }
     @Test fun stepAsideClosesOnTv() { n.open(v("a")); assertTrue(n.stepAside(isTv = true)); assertEquals(NONE, s.mode) }

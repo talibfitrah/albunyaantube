@@ -45,8 +45,9 @@ class NowPlaying @Inject constructor() {
         if (same) {
             _state.value = cur.copy(mode = Mode.EXPANDED)
         } else {
-            _state.value = State(Mode.EXPANDED, args, cur.openId + 1)
+            // First: the new state can build the player at once, and its report must not be overwritten.
             playingVideoId = videoId
+            _state.value = State(Mode.EXPANDED, args, cur.openId + 1)
         }
         publishClearance()
     }
