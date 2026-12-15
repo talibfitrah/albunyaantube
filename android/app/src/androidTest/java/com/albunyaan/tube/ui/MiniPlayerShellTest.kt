@@ -427,6 +427,28 @@ class MiniPlayerShellTest {
         eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
     }
 
+    /** The Channels tab's floating button rises above the mini window, and settles back when the player closes. */
+    @Test
+    fun fabsRiseAboveTheMiniWindow() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        onView(withId(R.id.channelsFragment)).perform(click())
+        fun onScreen(v: View) = IntArray(2).also(v::getLocationOnScreen)[1]
+        eventually {
+            onShell { shell ->
+                val fab = shell.requireView().findViewById<View>(R.id.categoriesFab)
+                val mini = shell.requireView().findViewById<View>(R.id.playerOverlay)
+                assertTrue(fab.isShown)
+                assertTrue("fab bottom ${onScreen(fab) + fab.height} over mini top ${onScreen(mini)}", onScreen(fab) + fab.height <= onScreen(mini))
+            }
+        }
+        onShell { nowPlaying.close() }
+        eventually {
+            onShell { assertEquals(0f, it.requireView().findViewById<View>(R.id.categoriesFab).translationY, 0f) }
+        }
+    }
+
     @Test
     fun selectingATabWhileExpandedMinimizes() {
         launchAndOpen()

@@ -20,6 +20,8 @@ import com.albunyaan.tube.data.source.ContentService
 import com.albunyaan.tube.databinding.FragmentChannelsNewBinding
 import com.albunyaan.tube.ui.adapters.ChannelAdapter
 import com.albunyaan.tube.ui.detail.ChannelDetailFragment
+import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.liftAboveMiniPlayer
 import com.albunyaan.tube.ui.utils.AutofillPaginationHelper
 import com.albunyaan.tube.ui.utils.isTablet
 import com.albunyaan.tube.ui.utils.updateCategoryFilter
@@ -42,6 +44,9 @@ class ChannelsFragmentNew : Fragment(R.layout.fragment_channels_new) {
 
     @Inject
     lateinit var filterManager: FilterManager
+
+    @Inject
+    lateinit var nowPlaying: NowPlaying
 
     @Inject
     lateinit var lifecycleTracker: AppLifecycleTracker
@@ -87,6 +92,7 @@ class ChannelsFragmentNew : Fragment(R.layout.fragment_channels_new) {
     }
 
     private fun setupCategoriesFab() {
+        binding?.categoriesFab?.liftAboveMiniPlayer(viewLifecycleOwner, nowPlaying)
         binding?.categoriesFab?.setOnClickListener {
             findNavController().navigate(R.id.categoriesFragment)
         }

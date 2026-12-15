@@ -14,12 +14,18 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.approvals.dto.PendingApprovalDto
 import com.albunyaan.tube.databinding.FragmentMySubmissionsBinding
+import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.liftAboveMiniPlayer
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MySubmissionsFragment : Fragment(R.layout.fragment_my_submissions) {
+
+    @Inject
+    lateinit var nowPlaying: NowPlaying
 
     private val viewModel: MySubmissionsViewModel by viewModels()
     private var _binding: FragmentMySubmissionsBinding? = null
@@ -37,6 +43,7 @@ class MySubmissionsFragment : Fragment(R.layout.fragment_my_submissions) {
 
         binding.toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
         binding.swipeRefresh.setOnRefreshListener { viewModel.refresh() }
+        binding.fabSubmit.liftAboveMiniPlayer(viewLifecycleOwner, nowPlaying)
         binding.fabSubmit.setOnClickListener {
             SubmitContentBottomSheet().show(parentFragmentManager, "submit-content")
         }
