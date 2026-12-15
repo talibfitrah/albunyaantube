@@ -242,27 +242,6 @@
     </fragment>
 
     <fragment
-        android:id="@+id/playerFragment"
-        android:name="com.albunyaan.tube.ui.player.PlayerFragment"
-        android:label="Player">
-        <argument
-            android:name="videoId"
-            app:argType="string"
-            android:defaultValue="" />
-        <argument
-            android:name="playlistId"
-            app:argType="string"
-            app:nullable="true"
-            android:defaultValue="@null" />
-        <deepLink
-            app:uri="albunyaantube://video/{videoId}" />
-        <deepLink
-            app:uri="https://app.fitrahtube.com/watch/{videoId}" />
-        <deepLink
-            app:uri="https://app.fitrahtube.com/api/watch/{videoId}" />
-    </fragment>
-
-    <fragment
         android:id="@+id/shortsPlayerFragment"
         android:name="com.albunyaan.tube.ui.shorts.ShortsPlayerFragment"
         android:label="Shorts">
@@ -311,10 +290,6 @@
     <action
         android:id="@+id/action_global_playlistDetailFragment"
         app:destination="@id/playlistDetailFragment" />
-
-    <action
-        android:id="@+id/action_global_playerFragment"
-        app:destination="@id/playerFragment" />
 
     <action
         android:id="@+id/action_global_shortsPlayerFragment"

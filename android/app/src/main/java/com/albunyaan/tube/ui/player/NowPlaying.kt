@@ -30,7 +30,9 @@ class NowPlaying @Inject constructor() {
 
     fun open(args: Bundle) {
         val cur = _state.value
-        val same = cur.mode != Mode.NONE && cur.args?.let {
+        // Only a named video or download can be the same one: a playlist play names neither and always opens anew.
+        val named = args.getString("videoId") != null || args.getString("downloadId") != null
+        val same = named && cur.mode != Mode.NONE && cur.args?.let {
             it.getString("videoId") == args.getString("videoId") &&
                 it.getString("downloadId") == args.getString("downloadId")
         } == true

@@ -21,7 +21,9 @@ import com.albunyaan.tube.di.TestDownloadModule
 import com.albunyaan.tube.download.DownloadEntry
 import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.download.DownloadStatus
+import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
+import com.albunyaan.tube.util.eventually
 import androidx.test.espresso.ViewAction
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.UiController
@@ -34,6 +36,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
@@ -42,6 +45,9 @@ class DownloadsFragmentTest {
 
     @get:Rule
     var hiltRule = HiltAndroidRule(this)
+
+    @Inject
+    lateinit var nowPlaying: NowPlaying
 
     private val fakeRepository get() = TestDownloadModule.fakeRepository
 
@@ -123,11 +129,10 @@ class DownloadsFragmentTest {
 
     @Test
     fun open_passesTheDownloadIdToThePlayer() {
-        lateinit var nav: RecordingNavController
         scenario!!.onActivity { activity ->
-            nav = RecordingNavController(activity)
+            // The opener checks the screen is still the one tapped: it needs a controller, though the player is not in it.
             val fragment = activity.supportFragmentManager.fragments.first { it is DownloadsFragment }
-            Navigation.setViewNavController(fragment.requireView(), nav)
+            Navigation.setViewNavController(fragment.requireView(), RecordingNavController(activity))
         }
         fakeRepository.emit(
             listOf(
@@ -149,8 +154,11 @@ class DownloadsFragmentTest {
             )
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
 
-        assertEquals(R.id.action_global_playerFragment, nav.destination)
-        assertEquals("download-9", nav.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID))
+        // After the Shorts check, a network ask of up to 2 s.
+        eventually {
+            assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+            assertEquals("download-9", nowPlaying.state.value.args!!.getString(PlayerFragment.ARG_DOWNLOAD_ID))
+        }
     }
 
     private class ClickChildViewAction(private val viewId: Int) : ViewAction {

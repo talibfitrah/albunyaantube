@@ -77,6 +77,9 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
     @Inject
     lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
 
+    @Inject
+    lateinit var nowPlaying: com.albunyaan.tube.ui.player.NowPlaying
+
     private var latestPlaylistHeader: com.albunyaan.tube.data.playlist.PlaylistHeader? = null
     private var isPlaylistSavedNow: Boolean = false
     private var prefetchController: PredictivePrefetchController? = null
@@ -722,7 +725,7 @@ class PlaylistDetailFragment : Fragment(R.layout.fragment_playlist_detail) {
             putInt("startIndex", startIndex)
             putBoolean("shuffled", shuffled)
         }
-        findNavController().navigate(R.id.action_global_playerFragment, bundle)
+        nowPlaying.open(bundle)
     }
 
     private fun navigateToChannel(channelId: String, channelName: String?) {

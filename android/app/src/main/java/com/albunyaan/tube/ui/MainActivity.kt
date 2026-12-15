@@ -29,6 +29,7 @@ import com.albunyaan.tube.download.DownloadNotificationPermission
 import com.albunyaan.tube.locale.LocaleManager
 import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.preferences.SettingsPreferences
+import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.update.MinVersionGate
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.firebase.auth.FirebaseAuth
@@ -43,7 +44,7 @@ import javax.inject.Named
  * P3-T2: Main activity with Hilt DI support
  *
  * Handles deep links via albunyaantube:// scheme:
- * - albunyaantube://video/{videoId} → PlayerFragment
+ * - albunyaantube://video/{videoId} → the player (NowPlaying), or the Shorts player for a Short
  * - albunyaantube://channel/{channelId} → ChannelDetailFragment
  * - albunyaantube://playlist/{playlistId} → PlaylistDetailFragment
  */
@@ -148,8 +149,9 @@ class MainActivity : AppCompatActivity() {
                 val currentFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
                     ?.childFragmentManager?.primaryNavigationFragment
 
-                // If we're in MainShellFragment, check the nested navigation
+                // If we're in MainShellFragment, the player takes Back first, then the nested navigation
                 if (currentFragment is MainShellFragment) {
+                    if (currentFragment.handleBack()) return
                     val mainShellNavHost = currentFragment.childFragmentManager
                         .findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment
                     val nestedNavController = mainShellNavHost?.navController
@@ -212,7 +214,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             var previous: AuthState? = null
             authRepository.authState.collect { state ->
-                if (SplashRouter.isSignOut(previous, state)) PlaybackService.stopForSignOut(this@MainActivity)
+                if (SplashRouter.isSignOut(previous, state)) {
+                    PlaybackService.stopForSignOut(this@MainActivity)
+                    nowPlaying.close()
+                }
                 previous = state
             }
         }
@@ -288,9 +293,9 @@ class MainActivity : AppCompatActivity() {
      * Uses PlaybackService.activeVideoId (the actual playing video) to determine behavior.
      *
      * **Behavior:**
-     * - If PlayerFragment is already showing → just bring app to foreground (ViewModel has state)
-     * - If activeVideoId is available → navigate to player with videoId arg
-     * - If activeVideoId is null (process death, race condition) → don't navigate, just bring to foreground
+     * - If the player is open (expanded or minimized) → expand it (its ViewModel has state)
+     * - Else if activeVideoId is available → open the player with videoId arg
+     * - If activeVideoId is null (process death, race condition) → don't open, just bring to foreground
      *
      * **Process death handling:**
      * After process death, activeVideoId will be null since it's in-memory state.
@@ -299,68 +304,29 @@ class MainActivity : AppCompatActivity() {
      * media playback state doesn't survive process death in this architecture.
      */
     private fun handleOpenPlayerIntent() {
-        try {
-            // Get the actual currently playing video from service state
-            val activeVideoId = PlaybackService.activeVideoId
-            if (BuildConfig.DEBUG) {
-                android.util.Log.d("MainActivity", "handleOpenPlayerIntent: hasActiveVideo=${!activeVideoId.isNullOrBlank()}")
-            }
+        // The open player is the one playing: it comes back expanded. The shell shows it whenever it is up.
+        if (nowPlaying.state.value.mode != NowPlaying.Mode.NONE) return nowPlaying.expand()
 
-            // If no active video, don't navigate - just bring app to foreground
-            // This handles process death gracefully (user sees last screen, not empty player)
-            if (activeVideoId.isNullOrBlank()) {
-                if (BuildConfig.DEBUG) {
-                    android.util.Log.d("MainActivity", "No active video, just bringing app to foreground")
-                }
-                return
-            }
-
-            // Create args bundle with the active video ID
-            val args = bundleOf("videoId" to activeVideoId)
-
-            val currentDest = navController.currentDestination?.id
-            if (currentDest == R.id.mainShellFragment) {
-                val nestedNav = getNestedNavController()
-                if (nestedNav != null) {
-                    // Check if already on PlayerFragment
-                    if (nestedNav.currentDestination?.id == R.id.playerFragment) {
-                        // Already on player - ViewModel maintains playback state.
-                        // Just bring to foreground, no navigation needed.
-                        if (BuildConfig.DEBUG) {
-                            android.util.Log.d("MainActivity", "Already on player, bringing to foreground")
-                        }
-                        return
-                    }
-                    // Navigate to player with activeVideoId to resume session
-                    if (BuildConfig.DEBUG) {
-                        android.util.Log.d("MainActivity", "Navigating to player with video")
-                    }
-                    nestedNav.navigate(R.id.playerFragment, args)
-                } else {
-                    // Nested nav not ready yet, wait for it
-                    if (BuildConfig.DEBUG) {
-                        android.util.Log.d("MainActivity", "Nested nav not ready, waiting for controller")
-                    }
-                    waitForNestedNavControllerThenExecute(
-                        action = { controller -> controller.navigate(R.id.playerFragment, args) }
-                    )
-                }
-            } else {
-                // Not on mainShell (splash/onboarding/transition), wait for mainShell then navigate
-                waitForMainShellThenNavigate { nestedNavController ->
-                    nestedNavController.navigate(R.id.playerFragment, args)
-                }
-            }
-        } catch (e: Exception) {
-            if (BuildConfig.DEBUG) {
-                android.util.Log.e("MainActivity", "Failed to navigate to player", e)
-            }
+        // Get the actual currently playing video from service state
+        val activeVideoId = PlaybackService.activeVideoId
+        if (BuildConfig.DEBUG) {
+            android.util.Log.d("MainActivity", "handleOpenPlayerIntent: hasActiveVideo=${!activeVideoId.isNullOrBlank()}")
         }
+
+        // If no active video, don't open - just bring app to foreground
+        // This handles process death gracefully (user sees last screen, not empty player)
+        if (activeVideoId.isNullOrBlank()) {
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d("MainActivity", "No active video, just bringing app to foreground")
+            }
+            return
+        }
+        nowPlaying.open(bundleOf("videoId" to activeVideoId))
     }
 
     /**
      * Handle ACTION_VIEW deep links (albunyaantube:// scheme).
-     * Deep links are defined in main_tabs_nav.xml which is hosted in MainShellFragment.
+     * A video opens in the player (NowPlaying); the other links are defined in main_tabs_nav.xml, hosted in MainShellFragment.
      */
     private fun handleDeepLink(activityIntent: Intent) {
         val uri = activityIntent.data ?: return
@@ -376,22 +342,23 @@ class MainActivity : AppCompatActivity() {
         // A video link (albunyaantube://video/{id}, .../watch/{id}) to a Short opens the Shorts player, as every tap does.
         val segments = uri.pathSegments
         val videoId = when {
-            uri.scheme == "albunyaantube" && uri.host == "video" -> segments.firstOrNull()
+            // Exactly one segment: albunyaantube://video/{id}/extra matched no link before, and opens nothing.
+            uri.scheme == "albunyaantube" && uri.host == "video" -> segments.singleOrNull()
             segments.size >= 2 && segments[segments.size - 2] == "watch" -> segments.last()
             else -> null
         }
         if (videoId.isNullOrBlank()) return openDeepLink(uri) { it.handleDeepLink(intent) }
         lifecycleScope.launch {
             val isShort = shortsDetector.isShort(videoId) == true
-            openDeepLink(uri) { nav ->
-                if (isShort) {
+            if (isShort) {
+                openDeepLink(uri) { nav ->
                     nav.navigate(
                         R.id.action_global_shortsPlayerFragment,
                         com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(videoId),
                     )
-                } else {
-                    nav.handleDeepLink(intent)
                 }
+            } else {
+                openDeepLink(uri) { nowPlaying.open(bundleOf("videoId" to videoId)) }
             }
         }
     }
@@ -533,6 +500,7 @@ class MainActivity : AppCompatActivity() {
     @Inject @Named("applicationScope") lateinit var appScope: CoroutineScope
     @Inject lateinit var minVersionGate: MinVersionGate
     @Inject lateinit var shortsDetector: com.albunyaan.tube.data.shorts.ShortsDetector
+    @Inject lateinit var nowPlaying: NowPlaying
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

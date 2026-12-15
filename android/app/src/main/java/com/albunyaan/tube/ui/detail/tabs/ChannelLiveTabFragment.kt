@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.View
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.channel.ChannelLiveStream
@@ -14,6 +13,7 @@ import com.albunyaan.tube.player.PredictivePrefetchController
 import com.albunyaan.tube.player.StreamPrefetchService
 import com.albunyaan.tube.ui.detail.ChannelDetailViewModel
 import com.albunyaan.tube.ui.detail.adapters.ChannelLiveAdapter
+import com.albunyaan.tube.ui.player.NowPlaying
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +31,9 @@ class ChannelLiveTabFragment : BaseChannelListTabFragment<ChannelLiveStream>() {
 
     @Inject
     lateinit var featureFlags: PlaybackFeatureFlags
+
+    @Inject
+    lateinit var nowPlaying: NowPlaying
 
     private var prefetchController: PredictivePrefetchController? = null
 
@@ -55,11 +58,10 @@ class ChannelLiveTabFragment : BaseChannelListTabFragment<ChannelLiveStream>() {
     private val adapter by lazy {
         ChannelLiveAdapter { stream ->
             prefetchService.triggerPrefetch(stream.id, lifecycleScope)
-            // Navigate to video player for live streams. Pass channelId +
+            // Open the player for live streams. Pass channelId +
             // contentSubType=LIVESTREAM so the player kebab's Report action
             // can target the channel's livestream exclusion bucket.
-            findNavController().navigate(
-                R.id.action_global_playerFragment,
+            nowPlaying.open(
                 android.os.Bundle().apply {
                     putString("videoId", stream.id)
                     putString("title", stream.title)

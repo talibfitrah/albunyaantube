@@ -6,9 +6,10 @@ import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavOptions
-import androidx.navigation.fragment.findNavController
 import com.albunyaan.tube.R
 import com.albunyaan.tube.data.shorts.ShortsDetector
+import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.tabNavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -21,26 +22,22 @@ import javax.inject.Singleton
  * before. Queue playback (Play all, shuffle, auto-advance) is not opening and stays in the regular player.
  */
 @Singleton
-class VideoOpener @Inject constructor(private val shorts: ShortsDetector) {
+class VideoOpener @Inject constructor(private val shorts: ShortsDetector, private val nowPlaying: NowPlaying) {
 
     private var asking: Job? = null
 
-    /** A tap whose regular route is [playerDestination] with [playerArgs] (the regular player's own args). */
-    fun open(
-        fragment: Fragment,
-        playerArgs: Bundle,
-        playerDestination: Int = R.id.action_global_playerFragment,
-    ) {
+    /** A tap whose regular route is the player with [playerArgs] (the regular player's own args). */
+    fun open(fragment: Fragment, playerArgs: Bundle) {
         val videoId = playerArgs.getString("videoId").orEmpty()
-        val openRegular = { fragment.findNavController().navigate(playerDestination, playerArgs) }
+        val openRegular = { nowPlaying.open(playerArgs) }
         // A live stream is never a Short, and needs the regular player's live handling (heartbeat, recovery).
-        if (playerArgs.getString("liveChannelId") != null || playerArgs.getString("liveLink") != null) return openRegular()
+        if (playerArgs.getString("liveChannelId") != null || playerArgs.getBoolean("liveLink")) return openRegular()
         open(fragment, videoId, shortsArgs(videoId, playerArgs), openRegular = openRegular)
     }
 
     /** A tap whose regular route is [openRegular]; a Short opens with [shortsArgs] (see [Companion.shortsArgs]). */
     fun open(fragment: Fragment, videoId: String, shortsArgs: Bundle, navOptions: NavOptions? = null, openRegular: () -> Unit) {
-        val nav = fragment.findNavController()
+        val nav = fragment.tabNavController()
         val from = nav.currentDestination?.id
         decide(fragment.viewLifecycleOwner.lifecycleScope, videoId, stillHere = { nav.currentDestination?.id == from }) { isShort ->
             if (isShort) nav.navigate(R.id.action_global_shortsPlayerFragment, shortsArgs, navOptions) else openRegular()

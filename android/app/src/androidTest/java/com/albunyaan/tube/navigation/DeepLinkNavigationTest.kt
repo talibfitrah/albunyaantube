@@ -14,10 +14,14 @@ import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.ui.MainActivity
 import com.albunyaan.tube.ui.MainShellFragment
+import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,6 +33,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
 import androidx.test.platform.app.InstrumentationRegistry
 
 /**
@@ -70,6 +75,9 @@ class DeepLinkNavigationTest {
     @get:Rule
     var hiltRule = HiltAndroidRule(this)
 
+    @Inject
+    lateinit var nowPlaying: NowPlaying
+
     private var scenario: ActivityScenario<MainActivity>? = null
 
     /** Track registered destination listeners for cleanup */
@@ -102,22 +110,10 @@ class DeepLinkNavigationTest {
 
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
-        // For tests that navigated to playerFragment, navigate away first to trigger
+        // For tests that opened the player, close it first to trigger
         // proper fragment cleanup (onDestroyView -> unbind service).
         try {
-            scenario?.onActivity { activity ->
-                val navController = getNestedNavController(activity)
-                navController?.let {
-                    // Only navigate if we're on playerFragment - prevents loops
-                    if (it.currentDestination?.id == R.id.playerFragment) {
-                        try {
-                            it.popBackStack(R.id.homeFragment, false)
-                        } catch (_: Exception) {
-                            // Navigation may fail if graph is in bad state
-                        }
-                    }
-                }
-            }
+            scenario?.onActivity { nowPlaying.close() }
         } catch (_: Exception) {
             // Scenario may already be closed or activity gone
         }
@@ -177,7 +173,7 @@ class DeepLinkNavigationTest {
      * Test cold start with video deep-link.
      *
      * Launches MainActivity with albunyaantube://video/{id} intent.
-     * Verifies navigation reaches playerFragment destination.
+     * Verifies the player opens expanded with the link's video.
      */
     @Test
     fun coldStart_videoDeepLink_navigatesToPlayer() {
@@ -186,7 +182,7 @@ class DeepLinkNavigationTest {
 
         scenario = ActivityScenario.launch(intent)
 
-        waitForDestination(R.id.playerFragment, "playerFragment")
+        waitForPlayer(videoId)
     }
 
     @Test
@@ -196,7 +192,7 @@ class DeepLinkNavigationTest {
 
         scenario = ActivityScenario.launch(intent)
 
-        waitForDestination(R.id.playerFragment, "playerFragment")
+        waitForPlayer(videoId)
     }
 
     @Test
@@ -206,7 +202,7 @@ class DeepLinkNavigationTest {
 
         scenario = ActivityScenario.launch(intent)
 
-        waitForDestination(R.id.playerFragment, "playerFragment")
+        waitForPlayer(videoId)
     }
 
     /**
@@ -244,7 +240,7 @@ class DeepLinkNavigationTest {
      *
      * First launches the app normally, then simulates a deep-link via onNewIntent
      * (which is what happens when SINGLE_TOP activity receives a new intent).
-     * Verifies navigation reaches playerFragment destination.
+     * Verifies the player opens expanded with the link's video.
      */
     @Test
     fun warmStart_videoDeepLink_navigatesToPlayer() {
@@ -273,39 +269,33 @@ class DeepLinkNavigationTest {
         }
         // scenario.onActivity uses runOnMainSync internally, intent handling is dispatched
 
-        // Wait for navigation to playerFragment
-        waitForDestination(R.id.playerFragment, "playerFragment")
+        // Wait for the player
+        waitForPlayer(videoId)
     }
 
     /**
-     * Test warm start deep-link while on playerFragment.
+     * Test warm start deep-link while the player is open.
      *
-     * Verifies that receiving a new video deep-link while already on playerFragment
-     * still works correctly (should update or re-navigate to player).
+     * The same video again only expands the open player (minimized here, so the wait means something; no new
+     * player); another video replaces it.
      */
     @Test
     fun warmStart_videoDeepLink_whileOnPlayer_handlesCorrectly() {
         // Launch with first video deep-link
         val firstVideoId = "first_video"
-        val firstIntent = createDeepLinkIntent("albunyaantube://video/$firstVideoId")
+        scenario = ActivityScenario.launch(createDeepLinkIntent("albunyaantube://video/$firstVideoId"))
+        waitForPlayer(firstVideoId)
+        val openId = nowPlaying.state.value.openId
 
-        scenario = ActivityScenario.launch(firstIntent)
+        scenario?.onActivity { nowPlaying.minimize() }
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/$firstVideoId")) }
+        waitForPlayer(firstVideoId)
+        assertEquals(openId, nowPlaying.state.value.openId)
 
-        // Wait for player
-        waitForDestination(R.id.playerFragment, "playerFragment (first video)")
-
-        // Simulate receiving second video deep-link via onNewIntent
         val secondVideoId = "second_video"
-        val secondIntent = createDeepLinkIntent("albunyaantube://video/$secondVideoId")
-
-        scenario?.onActivity { activity ->
-            // Directly call onNewIntent to simulate warm start behavior
-            activity.onNewIntent(secondIntent)
-        }
-        // scenario.onActivity uses runOnMainSync internally, intent handling is dispatched
-
-        // Verify we're still on player (navigation handled the new video)
-        waitForDestination(R.id.playerFragment, "playerFragment (second video)")
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/$secondVideoId")) }
+        waitForPlayer(secondVideoId)
+        assertNotEquals(openId, nowPlaying.state.value.openId)
     }
 
     // endregion
@@ -383,6 +373,9 @@ class DeepLinkNavigationTest {
             "Destination should remain unchanged after invalid deep-link (no navigation should occur)",
             verifyResult.get()
         )
+        // Nor does it open the player.
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode)
     }
 
     // endregion
@@ -587,6 +580,16 @@ class DeepLinkNavigationTest {
             "Expected destination $destinationName (id=$expectedDestinationId) but was ${lastSeenDestination.get()}. Setup successful: ${setupSuccessful.get()}",
             reachedDestination
         )
+    }
+
+    /** Wait for the shell, then for the player expanded with [videoId]. */
+    private fun waitForPlayer(videoId: String) {
+        waitForMainShellReady()
+        eventually(timeoutMs = NAVIGATION_TIMEOUT_SECONDS * 1_000) {
+            val state = nowPlaying.state.value
+            assertEquals(NowPlaying.Mode.EXPANDED, state.mode)
+            assertEquals(videoId, state.args?.getString("videoId"))
+        }
     }
 
     /**

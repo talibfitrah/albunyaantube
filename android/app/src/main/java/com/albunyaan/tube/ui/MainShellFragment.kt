@@ -23,6 +23,7 @@ import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.player.PlayerOverlayLayout
 import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.NetworkMonitor
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import dagger.hilt.android.AndroidEntryPoint
@@ -43,6 +44,12 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     private var offlineBanner: View? = null
     private var playerOverlay: PlayerOverlayLayout? = null
 
+    /** A Short plays in its own player, never beside this one. Not on the first call (the destination already shown). */
+    private var shownDestinationSeen = false
+    private val closeOnShorts = NavController.OnDestinationChangedListener { _, destination, _ ->
+        if (shownDestinationSeen && destination.id == R.id.shortsPlayerFragment) nowPlaying.close()
+    }
+
     /** The tabs' controller: screens under the shell navigate with this, not the one the player sits beside. */
     val tabNavController: NavController
         get() = (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as NavHostFragment).navController
@@ -55,6 +62,10 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         navHostFragment = view.findViewById(R.id.main_shell_nav_host)
         offlineBanner = view.findViewById(R.id.offlineBanner)
         playerOverlay = view.findViewById<PlayerOverlayLayout>(R.id.playerOverlay).apply {
+            // Level with the phone's bottom nav, which is later in order and so stays above the player (its tabs stay
+            // tappable). Material's style sets the nav's elevation (3dp), not the layout's android:elevation. A rail
+            // sits beside the player, never over it.
+            (navigationView as? BottomNavigationView)?.let { elevation = it.elevation }
             onRelease = {
                 when (it) {
                     MiniDrag.Outcome.MINIMIZE -> nowPlaying.minimize()
@@ -111,11 +122,16 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         val navHost = childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment
         val navController = navHost?.navController ?: return
 
+        shownDestinationSeen = false
+        navController.addOnDestinationChangedListener(closeOnShorts)
+        shownDestinationSeen = true
+
         // Use setupWithNavController for automatic navigation
         navigationView?.setupWithNavController(navController)
 
         // Override to handle back stack properly
         navigationView?.setOnItemSelectedListener { item ->
+            nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
             android.util.Log.d("MainShellFragment", "Tab selected: ${item.itemId}, current: ${navController.currentDestination?.id}")
 
             when {
@@ -144,6 +160,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
 
         // Re-click same tab to scroll to top OR navigate back if on a sub-screen
         navigationView?.setOnItemReselectedListener { item ->
+            nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
             android.util.Log.d("MainShellFragment", "⚠️ Tab reselected: ${item.itemId}, current dest: ${navController.currentDestination?.id}")
 
             // If current destination is different from the tab, navigate back to the tab
@@ -166,6 +183,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     }
 
     override fun onDestroyView() {
+        (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment)
+            ?.navController?.removeOnDestinationChangedListener(closeOnShorts)
         navigationView = null
         navHostFragment = null
         offlineBanner = null

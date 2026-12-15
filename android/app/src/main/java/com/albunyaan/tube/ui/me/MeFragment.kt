@@ -638,7 +638,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
                     putInt("durationSeconds", (video.durationSeconds ?: 0L).toInt())
                     putLong("viewCount", video.viewCount ?: -1L)
                 }
-                videoOpener.open(this, args, R.id.playerFragment)
+                videoOpener.open(this, args)
             }
         }
     }
@@ -658,7 +658,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
             putLong("viewCount", -1L)
         }
         if (findNavController().currentDestination?.id == R.id.meFragment) {
-            videoOpener.open(this, args, R.id.playerFragment)
+            videoOpener.open(this, args)
         }
     }
 
@@ -683,8 +683,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
     /**
      * T10: "See all" tile → open the existing FavoritesFragment. There is no
      * meFragment-to-favoritesFragment action defined in main_tabs_nav, so
-     * we navigate by destination id (matches how playerFragment is opened
-     * from the same fragment).
+     * we navigate by destination id.
      */
     private fun navigateToFavoritesScreen() {
         if (findNavController().currentDestination?.id == R.id.meFragment) {

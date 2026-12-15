@@ -1,6 +1,7 @@
 package com.albunyaan.tube.ui
 
 import android.app.LocaleManager
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -31,9 +32,11 @@ import com.albunyaan.tube.download.DownloadEntry
 import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.download.DownloadStatus
 import com.albunyaan.tube.launchFragmentInHiltContainer
+import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
+import com.albunyaan.tube.ui.shorts.VideoOpener
 import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -412,6 +415,52 @@ class MiniPlayerShellTest {
         }
         assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode)
         eventually { onShell { assertEquals(R.id.channelDetailFragment, it.tabNavController.currentDestination?.id) } }
+    }
+
+    /** A Short plays in its own player: opening one from the tabs closes this one. */
+    @Test
+    fun openingAShortClosesThePlayer() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        onShell { it.tabNavController.navigate(R.id.action_global_shortsPlayerFragment, VideoOpener.shortsArgs(FIXTURE)) }
+        eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
+    }
+
+    @Test
+    fun selectingATabWhileExpandedMinimizes() {
+        launchAndOpen()
+        playerShown()
+        onView(withId(R.id.channelsFragment)).perform(click())
+        eventually {
+            assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+            onShell { assertEquals(R.id.channelsFragment, it.tabNavController.currentDestination?.id) }
+        }
+        // Reselecting the tab shown under the player shrinks it too.
+        onShell { nowPlaying.expand() }
+        onView(withId(R.id.channelsFragment)).perform(click())
+        eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+    }
+
+    /**
+     * The notification's tap brings back the open player, expanded, not a new one. The activity's own handler, called
+     * as the system does on a singleTop activity; it needs no shell (a signed-out test device never reaches one).
+     * PlaybackService.activeVideoId has a private setter: an open player is expanded whatever it holds.
+     */
+    @Test
+    fun notificationTapExpands() = ActivityScenario.launch(MainActivity::class.java).use { activity ->
+        activity.onActivity {
+            nowPlaying.open(bundleOf("videoId" to FIXTURE))
+            nowPlaying.minimize()
+        }
+        val openId = nowPlaying.state.value.openId
+        activity.onActivity {
+            val launch = it.intent
+            it.onNewIntent(Intent(PlaybackService.ACTION_OPEN_PLAYER))
+            it.intent = launch // onNewIntent sets it; ActivityScenario finds its activity (to close it) by intent.
+        }
+        assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+        assertEquals(openId, nowPlaying.state.value.openId)
     }
 
     private fun launchAndOpen() {

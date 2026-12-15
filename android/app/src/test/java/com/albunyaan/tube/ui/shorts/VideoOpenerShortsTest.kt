@@ -25,7 +25,7 @@ class VideoOpenerShortsTest {
 
     // Mockito answers a boxed Boolean with false, not null: unknown must be said.
     private val detector: ShortsDetector = mock { on { known(org.mockito.kotlin.any()) } doReturn null }
-    private val opener = VideoOpener(detector)
+    private val opener = VideoOpener(detector, com.albunyaan.tube.ui.player.NowPlaying())
     private val opened = mutableListOf<Boolean>()
 
     @Test
