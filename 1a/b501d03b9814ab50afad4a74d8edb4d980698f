@@ -1,0 +1,30 @@
+android/app/src/main/res/values/ids.xml
+  s_4e621dc54a08bd::t_63bd42d3314504 7-8
+android/app/src/main/java/com/albunyaan/tube/ui/player/NowPlaying.kt
+  s_4e621dc54a08bd::t_87f91616664e9a 121
+  s_4e621dc54a08bd::t_2f677934833dd3 16-17
+  s_4e621dc54a08bd::t_d2b8d910784fb6 122-130,132,136-153
+  s_4e621dc54a08bd::t_f132afe19183cd 131,133-135
+  s_4e621dc54a08bd::t_0a6e0071941688 5-11
+android/app/src/test/java/com/albunyaan/tube/ui/player/ListEndsAboveMiniTest.kt
+  s_4e621dc54a08bd::t_159d6116901422 1-66
+  s_4e621dc54a08bd::t_4618b7aa834152 67-68
+android/app/src/main/java/com/albunyaan/tube/ui/MainShellFragment.kt
+  s_4e621dc54a08bd::t_31fdb31bf0db46 11,25,50,146,209-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ab501d03b9814ab50afad4a74d8edb4d980698f",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
