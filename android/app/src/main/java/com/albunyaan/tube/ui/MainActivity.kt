@@ -698,17 +698,6 @@ class MainActivity : AppCompatActivity() {
                 .isAppearanceLightNavigationBars = isLight
         }
     }
-
-    /**
-     * Hide or show the bottom navigation bar (for fullscreen video playback).
-     * This finds the MainShellFragment and hides its bottom nav.
-     */
-    fun setBottomNavVisibility(visible: Boolean) {
-        val mainShellFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
-            ?.childFragmentManager?.primaryNavigationFragment as? MainShellFragment
-
-        mainShellFragment?.setBottomNavVisibility(visible)
-    }
 }
 
 private const val KEY_PENDING_DEEP_LINK = "pendingDeepLink"

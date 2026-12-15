@@ -173,8 +173,10 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         super.onDestroyView()
     }
 
-    /** Back while the player is up: shrink it (close it on TV). False when there is nothing to step aside. */
-    fun handleBack(): Boolean = nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
+    /** Back while the player is up: leave fullscreen, else shrink it (close it on TV). False when there is nothing to do. */
+    fun handleBack(): Boolean =
+        (childFragmentManager.findFragmentById(R.id.playerOverlay) as? PlayerFragment)?.exitFullscreenIfActive() == true ||
+            nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
 
     private fun render(s: NowPlaying.State) {
         val overlay = playerOverlay ?: return
@@ -192,9 +194,14 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             overlay.visibility = View.VISIBLE
         }
         overlay.mode = s.mode
-        overlay.dragEnabled = !DeviceConfig.isTV(requireContext())
+        syncDrag()
         TransitionManager.beginDelayedTransition(requireView() as ViewGroup, ChangeBounds())
         layOutPlayer(s.mode)
+    }
+
+    /** No drag on TV, nor in fullscreen (the only time the nav is hidden): a swipe there is not a minimize. */
+    private fun syncDrag() {
+        playerOverlay?.dragEnabled = !DeviceConfig.isTV(requireContext()) && navigationView?.visibility == View.VISIBLE
     }
 
     /** Full size beside the nav, or the mini window in the end corner above the bottom nav. */
@@ -223,13 +230,14 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     }
 
     /**
-     * Show or hide the navigation bar (called from MainActivity for fullscreen mode).
+     * Show or hide the navigation bar (called from the player for fullscreen mode).
      * Works for both BottomNavigationView and NavigationRailView.
      * On tablets, also adjusts the content margin to fill the space.
      */
     fun setBottomNavVisibility(visible: Boolean) {
         val nav = navigationView ?: return
         nav.visibility = if (visible) View.VISIBLE else View.GONE
+        syncDrag()
 
         // On tablets (NavigationRail), adjust content margin when hiding/showing
         val isTablet = resources.getBoolean(R.bool.is_tablet)

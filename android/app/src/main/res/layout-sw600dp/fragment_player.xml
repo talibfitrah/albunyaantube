@@ -53,6 +53,40 @@
                     app:auto_show="true"
                     app:hide_on_touch="true" />
 
+                <!-- Mini window: tap to expand, play/pause, close. Shown only while minimized. -->
+                <FrameLayout
+                    android:id="@+id/miniControls"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone"
+                    app:layout_constraintTop_toTopOf="@id/playerView"
+                    app:layout_constraintBottom_toBottomOf="@id/playerView"
+                    app:layout_constraintStart_toStartOf="@id/playerView"
+                    app:layout_constraintEnd_toEndOf="@id/playerView">
+
+                    <ImageButton
+                        android:id="@+id/miniPlayPause"
+                        android:layout_width="@dimen/touch_target_min"
+                        android:layout_height="@dimen/touch_target_min"
+                        android:layout_gravity="center"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_play"
+                        android:contentDescription="@string/player_action_play"
+                        app:tint="@android:color/white" />
+
+                    <ImageButton
+                        android:id="@+id/miniClose"
+                        android:layout_width="@dimen/touch_target_min"
+                        android:layout_height="@dimen/touch_target_min"
+                        android:layout_gravity="top|end"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_close"
+                        android:contentDescription="@string/player_action_close"
+                        app:tint="@android:color/white" />
+                </FrameLayout>
+
             </androidx.constraintlayout.widget.ConstraintLayout>
 
             <!-- Error Overlay - shown when stream resolution fails -->

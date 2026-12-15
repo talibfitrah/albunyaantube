@@ -2,18 +2,29 @@ package com.albunyaan.tube.ui
 
 import android.app.LocaleManager
 import android.os.LocaleList
+import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.os.bundleOf
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.GeneralClickAction
+import androidx.test.espresso.action.Press
+import androidx.test.espresso.action.Tap
+import androidx.test.espresso.action.ViewActions.actionWithAssertions
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.albunyaan.tube.HiltTestActivity
 import com.albunyaan.tube.R
 import com.albunyaan.tube.launchFragmentInHiltContainer
+import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.util.eventually
@@ -186,9 +197,157 @@ class MiniPlayerShellTest {
         assertFalse(onShell { it.handleBack() })
     }
 
+    @Test
+    fun miniModeShowsOnlyVideoAndMiniControls() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        eventually { onPlayer { assertMiniUi(it, mini = true) } }
+        onShell { nowPlaying.expand() }
+        eventually { onPlayer { assertMiniUi(it, mini = false) } }
+    }
+
+    @Test
+    fun miniCloseStops() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        eventually { onPlayer { assertEquals(View.VISIBLE, it.findViewById<View>(R.id.miniClose).visibility) } }
+        onView(withId(R.id.miniClose)).perform(click())
+        eventually {
+            assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode)
+            onShell { assertNull(it.childFragmentManager.findFragmentById(R.id.playerOverlay)) }
+        }
+    }
+
+    @Test
+    fun tappingMiniExpands() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        eventually { onPlayer { assertEquals(View.VISIBLE, it.findViewById<View>(R.id.miniControls).visibility) } }
+        // Off the centred play/pause button.
+        onView(withId(R.id.miniControls)).perform(
+            actionWithAssertions(GeneralClickAction(Tap.SINGLE, { v ->
+                val at = IntArray(2).also(v::getLocationOnScreen)
+                floatArrayOf(at[0] + v.width * 0.15f, at[1] + v.height * 0.85f)
+            }, Press.FINGER, InputDevice.SOURCE_UNKNOWN, MotionEvent.BUTTON_PRIMARY))
+        )
+        eventually { assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode) }
+    }
+
+    /**
+     * Narrower than a click on the channel name: the approved channel comes only from a live resolve plus the registry,
+     * which androidTest cannot fake. This checks what the click does from the overlay: step aside, then navigate the
+     * tabs' controller (the player's own findNavController() is not the tabs' one here).
+     */
+    @Test
+    fun channelLinkMinimizesAndOpensChannel() {
+        launchAndOpen()
+        playerShown()
+        onShell { shell ->
+            val player = playerIn(shell)
+            assertSame(shell.tabNavController, player.tabNavController())
+            nowPlaying.stepAside(isTv = false)
+            player.tabNavController().navigate(
+                R.id.action_global_channelDetailFragment,
+                bundleOf(ChannelDetailFragment.ARG_CHANNEL_ID to "UC_fixture", ChannelDetailFragment.ARG_CHANNEL_NAME to "Fixture"),
+            )
+        }
+        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+        eventually { onShell { assertEquals(R.id.channelDetailFragment, it.tabNavController.currentDestination?.id) } }
+    }
+
+    @Test
+    fun fullscreenCoversTheShellAndRestores() {
+        launchAndOpen()
+        playerShown()
+        onView(withId(R.id.fullscreenButton)).perform(click())
+        assertFullscreen()
+        onView(withId(R.id.fullscreenButton)).perform(click())
+        eventually(timeoutMs = 10_000) {
+            onShell { shell ->
+                val root = shell.requireView()
+                val overlay = root.findViewById<View>(R.id.playerOverlay)
+                assertEquals(View.VISIBLE, root.findViewById<View>(R.id.mainBottomNav).visibility)
+                assertEquals(root.findViewById<View>(R.id.main_shell_nav_host).height, overlay.height)
+                val bg = root.background as ColorDrawable
+                assertEquals(shell.requireContext().getColor(R.color.background_gray), bg.color)
+            }
+        }
+    }
+
+    /** A swipe down in fullscreen is not a minimize: the drag is off until fullscreen ends. */
+    @Test
+    fun fullscreenIgnoresTheDragToMinimize() {
+        launchAndOpen()
+        playerShown()
+        onView(withId(R.id.fullscreenButton)).perform(click())
+        assertFullscreen()
+        val (x, y) = onShell { shell ->
+            val video = shell.requireView().findViewById<View>(R.id.playerContainer)
+            val at = IntArray(2).also(video::getLocationOnScreen)
+            at[0] + video.width / 2f to at[1] + video.height / 4f
+        }
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, atY: Float, t: Long) {
+            val ev = MotionEvent.obtain(down, down + t, action, x, atY, 0)
+            InstrumentationRegistry.getInstrumentation().sendPointerSync(ev)
+            ev.recycle()
+        }
+        // Fast and long: expanded and not fullscreen, this minimizes.
+        send(MotionEvent.ACTION_DOWN, y, 0)
+        send(MotionEvent.ACTION_MOVE, y + 150, 30)
+        send(MotionEvent.ACTION_MOVE, y + 400, 60)
+        send(MotionEvent.ACTION_UP, y + 400, 90)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
+    }
+
+    @Test
+    fun minimizeButtonMinimizes() {
+        launchAndOpen()
+        playerShown()
+        onPlayer {
+            assertEquals(
+                it.context.getString(R.string.player_action_minimize),
+                it.findViewById<View>(R.id.minimizeButton).contentDescription,
+            )
+        }
+        onView(withId(R.id.minimizeButton)).perform(click())
+        eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+    }
+
     private fun launchAndOpen() {
         scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
         onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
+    }
+
+    private fun playerShown() = eventually {
+        onPlayer { assertTrue(it.findViewById<View>(R.id.playerContainer).isShown) }
+    }
+
+    private fun <T> onPlayer(block: (View) -> T): T = onShell { block(playerIn(it).requireView()) }
+
+    private fun assertMiniUi(root: View, mini: Boolean) {
+        val off = if (mini) View.GONE else View.VISIBLE
+        listOf(R.id.miniControls, R.id.miniPlayPause, R.id.miniClose).forEach {
+            assertEquals(mini, root.findViewById<View>(it).isShown)
+        }
+        assertEquals(off, root.findViewById<View>(R.id.playerScrollView).visibility)
+        assertEquals(off, root.findViewById<View>(R.id.playerOverlayControls).visibility)
+        assertEquals(!mini, root.findViewById<PlayerView>(R.id.playerView).useController)
+    }
+
+    /** The overlay covers the whole shell and the nav is gone (the rotation may recreate the test activity). */
+    private fun assertFullscreen() = eventually(timeoutMs = 10_000) {
+        onShell { shell ->
+            val root = shell.requireView()
+            val overlay = root.findViewById<View>(R.id.playerOverlay)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.mainBottomNav).visibility)
+            assertEquals(root.width, overlay.width)
+            assertEquals(root.height, overlay.height)
+        }
     }
 
     private fun playerIn(shell: MainShellFragment) =

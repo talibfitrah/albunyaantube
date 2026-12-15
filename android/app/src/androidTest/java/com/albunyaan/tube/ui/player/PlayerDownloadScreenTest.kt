@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.navigation.Navigation
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,7 +16,6 @@ import com.albunyaan.tube.download.DownloadEntry
 import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.download.DownloadStatus
 import com.albunyaan.tube.launchFragmentInHiltContainer
-import com.albunyaan.tube.ui.download.RecordingNavController
 import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -48,6 +46,9 @@ class PlayerDownloadScreenTest {
     // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
     @Inject
     lateinit var simpleCache: SimpleCache
+
+    @Inject
+    lateinit var nowPlaying: NowPlaying
 
     private var scenario: ActivityScenario<HiltTestActivity>? = null
 
@@ -243,9 +244,9 @@ class PlayerDownloadScreenTest {
         }
     }
 
-    /** A streamed video that is also saved: its Download button replaces this player with the file. */
+    /** A streamed video that is also saved: its Download button opens the file in the player instead. */
     @Test
-    fun thePlayersDownloadButtonOpensTheSavedFileInstead() {
+    fun openDownloadOpensTheLocalCopy() {
         TestDownloadModule.fakeRepository.emit(
             listOf(
                 DownloadEntry(
@@ -255,26 +256,19 @@ class PlayerDownloadScreenTest {
                 )
             )
         )
+        val openIdBefore = nowPlaying.state.value.openId
         scenario = launchFragmentInHiltContainer<PlayerFragment>(
             fragmentArgs = Bundle().apply { putString("videoId", "lecture_6") },
             themeResId = R.style.Theme_Albunyaan,
         )
-        lateinit var nav: RecordingNavController
-        scenario!!.onActivity { activity ->
-            nav = RecordingNavController(activity)
-            val fragment = activity.supportFragmentManager.fragments.first { it is PlayerFragment }
-            Navigation.setViewNavController(fragment.requireView(), nav)
-        }
 
         eventually {
             scenario!!.onActivity { activity ->
                 activity.findViewById<View>(R.id.downloadButton).performClick()
-                assertEquals(R.id.action_global_playerFragment, nav.destination)
+                assertEquals("download-6", nowPlaying.state.value.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID))
             }
         }
-        assertEquals("download-6", nav.args?.getString(PlayerFragment.ARG_DOWNLOAD_ID))
-        assertEquals("the streaming player is replaced, not stacked", R.id.playerFragment, nav.navOptions?.popUpToId)
-        assertTrue(nav.navOptions?.isPopUpToInclusive() == true)
+        assertEquals(openIdBefore + 1, nowPlaying.state.value.openId)
     }
 
     /** 1.0.4 R3 local-first: opened by its video id (Home, Favorites, a deep link), a saved video plays its file. */

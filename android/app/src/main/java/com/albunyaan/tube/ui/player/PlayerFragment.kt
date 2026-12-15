@@ -56,7 +56,6 @@ import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.navigation.fragment.findNavController
 import com.albunyaan.tube.ui.utils.followDpadFocus
 import com.albunyaan.tube.ui.utils.isTablet
 import com.albunyaan.tube.ui.utils.keepDpadFocusOn
@@ -99,6 +98,11 @@ import com.albunyaan.tube.ui.report.ContentReportBottomSheet
 import javax.inject.Inject
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.lifecycle.repeatOnLifecycle
+import com.albunyaan.tube.ui.tabNavController
+import com.albunyaan.tube.util.DeviceConfig
 import kotlinx.coroutines.launch
 
 /**
@@ -128,8 +132,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var trackSelector: QualityTrackSelector? = null
     private val viewModel: PlayerViewModel by viewModels()
     @Inject lateinit var videoOpener: com.albunyaan.tube.ui.shorts.VideoOpener
+    @Inject lateinit var nowPlaying: NowPlaying
     private val upNextAdapter = UpNextAdapter { item ->
-        // A Short replaces this player with the Shorts player (as openDownload replaces it); auto-advance stays here.
+        // A Short opens in the Shorts player; anything else plays here (auto-advance stays here too).
         val shortArgs = com.albunyaan.tube.ui.shorts.VideoOpener.shortsArgs(
             item.streamId,
             androidx.core.os.bundleOf(
@@ -140,8 +145,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 "channelId" to item.sourceChannelId,
             ),
         )
-        val replaceThis = androidx.navigation.NavOptions.Builder().setPopUpTo(R.id.playerFragment, true).build()
-        videoOpener.open(this@PlayerFragment, item.streamId, shortArgs, replaceThis) {
+        videoOpener.open(this@PlayerFragment, item.streamId, shortArgs) {
             viewModel.playItem(item)
             // Remote: the picked video plays in the collapsed header; focusing it expands the header (followDpadFocus).
             binding?.playerView?.let { if (!it.isInTouchMode) it.requestFocus() }
@@ -173,6 +177,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var pendingResumePlayWhenReady: Boolean? = null
     private lateinit var gestureDetector: GestureDetector
     private var isFullscreen = false
+    /** Showing as the shell's mini window (see [setMiniMode]). */
+    private var isMini = false
     /** Current resize mode in fullscreen. Computed per-video by AspectPolicy. */
     private var fullscreenResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
     /** Whether user manually toggled resize mode (double-tap center). Resets per stream. */
@@ -429,16 +435,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private val castSessionListener = object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {
         override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) {
             loadMediaToCast()
+            showMiniPlayPause()
         }
 
         override fun onSessionEnded(session: com.google.android.gms.cast.framework.CastSession, error: Int) {
             castWatch.loaded = null
             // Resume local playback
             player?.playWhenReady = true
+            showMiniPlayPause()
         }
 
         override fun onSessionResumed(session: com.google.android.gms.cast.framework.CastSession, wasSuspended: Boolean) {
             loadMediaToCast()
+            showMiniPlayPause()
         }
 
         override fun onSessionStarting(session: com.google.android.gms.cast.framework.CastSession) {}
@@ -598,7 +607,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.authorName.setOnClickListener {
             val item = viewModel.state.value.currentItem ?: return@setOnClickListener
             val channelId = item.approvedChannelId ?: return@setOnClickListener
-            findNavController().navigate(
+            // The channel opens in the tabs under the player, which steps aside for it.
+            nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
+            tabNavController().navigate(
                 R.id.action_global_channelDetailFragment,
                 Bundle().apply {
                     putString(com.albunyaan.tube.ui.detail.ChannelDetailFragment.ARG_CHANNEL_ID, channelId)
@@ -700,9 +711,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
         }
 
-        binding.minimizeButton.setOnClickListener {
-            // Use navigateUp for predictable navigation back to previous screen
-            findNavController().navigateUp()
+        // Phones and tablets shrink the player to the mini window; a TV closes it (the arrow stays).
+        val isTv = DeviceConfig.isTV(requireContext())
+        if (!isTv) {
+            binding.minimizeButton.setImageResource(R.drawable.ic_expand_more)
+            binding.minimizeButton.contentDescription = getString(R.string.player_action_minimize)
+        }
+        binding.minimizeButton.setOnClickListener { nowPlaying.stepAside(isTv) }
+        binding.miniControls.setOnClickListener { nowPlaying.expand() }
+        binding.miniClose.setOnClickListener { nowPlaying.close() }
+        binding.miniPlayPause.setOnClickListener { player?.let { androidx.media3.common.util.Util.handlePlayPauseButtonAction(it) } }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                nowPlaying.state.map { it.mode == NowPlaying.Mode.MINIMIZED }.distinctUntilChanged().collect(::setMiniMode)
+            }
         }
 
         binding.fullscreenButton.setOnClickListener {
@@ -1287,6 +1309,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "onIsPlayingChanged: isPlaying=$isPlaying, hasAutoHidden=$hasAutoHidden")
+                binding?.miniPlayPause?.apply {
+                    setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+                    contentDescription = getString(if (isPlaying) R.string.player_action_pause else R.string.player_action_play)
+                }
                 val currentStreamId = viewModel.state.value.currentItem?.streamId
                 if (isPlaying) {
                     // Phase 1B: Fallback - set start time if not already set at prepare().
@@ -3536,11 +3562,44 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     /** Replaces this streaming player with one playing the download's local file. */
     private fun openDownload(entry: DownloadEntry) {
-        findNavController().navigate(
-            R.id.action_global_playerFragment,
-            Bundle().apply { putString(ARG_DOWNLOAD_ID, entry.request.id) },
-            androidx.navigation.NavOptions.Builder().setPopUpTo(R.id.playerFragment, true).build(),
-        )
+        nowPlaying.open(Bundle().apply { putString(ARG_DOWNLOAD_ID, entry.request.id) })
+    }
+
+    /** Back while fullscreen leaves fullscreen first. True if it did. */
+    fun exitFullscreenIfActive(): Boolean {
+        if (!isFullscreen) return false
+        toggleFullscreen()
+        return true
+    }
+
+    /**
+     * Minimized, the shell shows this player as its mini window: only the video, with tap to expand, play/pause and
+     * close. Resizes the views [updateFullscreenUi] does; fullscreen keeps its own layout.
+     */
+    private fun setMiniMode(mini: Boolean) {
+        val binding = binding ?: return
+        if (isFullscreen || mini == isMini) return
+        isMini = mini
+        binding.playerScrollView.isVisible = !mini
+        binding.playerView.useController = !mini
+        binding.playerOverlayControls.isVisible = !mini
+        if (!mini) binding.playerView.showController()
+        binding.miniControls.isVisible = mini
+        showMiniPlayPause()
+        binding.appBarLayout.setExpanded(true, false)
+        // player_min_height and the collapse would hold or scroll the header past the mini window's 16:9.
+        binding.collapsingToolbar.minimumHeight = if (mini) 0 else resources.getDimensionPixelSize(R.dimen.player_min_height)
+        binding.collapsingToolbar.layoutParams = (binding.collapsingToolbar.layoutParams as com.google.android.material.appbar.AppBarLayout.LayoutParams).apply {
+            scrollFlags = if (mini) 0 else
+                com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                    com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
+                    com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
+        }
+    }
+
+    /** During a cast the receiver plays: a tap here must never start local audio. Close and expand stay. */
+    private fun showMiniPlayPause() {
+        binding?.miniPlayPause?.isVisible = castContext?.sessionManager?.currentCastSession?.isConnected != true
     }
 
     private fun shareCurrentVideo() {
@@ -3813,7 +3872,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         if (isFullscreen) {
             // Hide bottom navigation FIRST (this sets it to View.GONE)
-            (activity as? com.albunyaan.tube.ui.MainActivity)?.setBottomNavVisibility(false)
+            (parentFragment as? com.albunyaan.tube.ui.MainShellFragment)?.setBottomNavVisibility(false)
 
             // Disable fitsSystemWindows on the parent shell fragment's root view.
             // Without this, the MainShellFragment's CoordinatorLayout (fitsSystemWindows=true)
@@ -3991,7 +4050,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
 
             // Show bottom navigation - do this AFTER restoring system UI to avoid layout issues
-            (activity as? com.albunyaan.tube.ui.MainActivity)?.setBottomNavVisibility(true)
+            (parentFragment as? com.albunyaan.tube.ui.MainShellFragment)?.setBottomNavVisibility(true)
 
             // Restore fitsSystemWindows on the parent shell fragment's root view
             restoreShellRootView()
@@ -4115,7 +4174,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
 
         // Show bottom navigation
-        (activity as? com.albunyaan.tube.ui.MainActivity)?.setBottomNavVisibility(true)
+        (parentFragment as? com.albunyaan.tube.ui.MainShellFragment)?.setBottomNavVisibility(true)
 
         // Restore fitsSystemWindows on the parent shell fragment's root view
         restoreShellRootView()
@@ -4128,11 +4187,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     /**
-     * Find the MainShellFragment's root view by traversing up the fragment hierarchy.
-     * PlayerFragment → NavHostFragment → MainShellFragment
+     * Find the MainShellFragment's root view: the player sits in the shell's overlay.
+     * PlayerFragment → MainShellFragment
      */
     private fun findShellRootView(): View? {
-        val shellRoot = parentFragment?.parentFragment?.view
+        val shellRoot = parentFragment?.view
         if (shellRoot == null && BuildConfig.DEBUG) {
             android.util.Log.w("PlayerFragment", "findShellRootView: could not traverse to MainShellFragment root (hierarchy changed?)")
         }
