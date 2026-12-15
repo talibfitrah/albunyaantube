@@ -22,6 +22,8 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -335,6 +337,53 @@ class DeepLinkNavigationTest {
         scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://channel/test_channel_456")) }
         waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
         eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+    }
+
+    /**
+     * A link from another app arrives with NEW_TASK. It opens in place: no task restart, so the mini keeps playing (same
+     * open) and the channel shows, with the screen it came from under it for Back.
+     */
+    @Test
+    fun warmStart_outsideChannelLink_keepsTheMiniPlaying() {
+        val activity = launchWithPlayer("test_video_mini_outside")
+        scenario?.onActivity { nowPlaying.minimize() }
+        val openId = nowPlaying.state.value.openId
+        scenario?.onActivity { it.onNewIntent(outsideLink("albunyaantube://channel/test_channel_456")) }
+        assertOpenedInPlace(activity)
+        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+        assertEquals(openId, nowPlaying.state.value.openId)
+    }
+
+    /** The same outside link under the expanded player: the player steps aside (shrinks), the channel shows. */
+    @Test
+    fun warmStart_outsideChannelLink_underExpandedPlayer_minimizesIt() {
+        val activity = launchWithPlayer("test_video_expanded_outside")
+        val openId = nowPlaying.state.value.openId
+        scenario?.onActivity { it.onNewIntent(outsideLink("albunyaantube://channel/test_channel_456")) }
+        assertOpenedInPlace(activity)
+        eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+        assertEquals(openId, nowPlaying.state.value.openId)
+    }
+
+    private fun launchWithPlayer(videoId: String): MainActivity {
+        scenario = ActivityScenario.launch(createDeepLinkIntent("albunyaantube://video/$videoId"))
+        waitForPlayer(videoId)
+        var activity: MainActivity? = null
+        scenario?.onActivity { activity = it }
+        return activity!!
+    }
+
+    private fun outsideLink(uri: String) = createDeepLinkIntent(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** The channel in the same activity, not a restarted one, with a screen under it for Back. */
+    private fun assertOpenedInPlace(activity: MainActivity) {
+        waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        scenario?.onActivity {
+            assertSame(activity, it)
+            assertFalse(it.isFinishing)
+            assertNotNull(getNestedNavController(it)?.previousBackStackEntry)
+        }
     }
 
     // endregion

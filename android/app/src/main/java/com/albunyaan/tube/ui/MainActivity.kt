@@ -347,7 +347,9 @@ class MainActivity : AppCompatActivity() {
             segments.size >= 2 && segments[segments.size - 2] == "watch" -> segments.last()
             else -> null
         }
-        if (videoId.isNullOrBlank()) return openDeepLink(uri) { it.handleDeepLink(intent) }
+        // In place, over the screen shown, so Back returns to it: handleDeepLink restarts the task for a NEW_TASK intent
+        // (every link from another app), which finished this activity and the player with it.
+        if (videoId.isNullOrBlank()) return openDeepLink(uri) { nav -> if (nav.graph.hasDeepLink(uri)) nav.navigate(uri) }
         lifecycleScope.launch {
             val isShort = shortsDetector.isShort(videoId) == true
             if (isShort) {
