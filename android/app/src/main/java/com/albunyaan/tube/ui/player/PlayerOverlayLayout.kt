@@ -120,11 +120,11 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
             translationY = dy
             return
         }
-        // Shrink linearly toward the mini width as the finger travels, pinned at the bottom end corner.
+        // Shrink linearly toward the mini width as the finger travels; the top end corner stays under the finger.
         val down = dy.coerceAtLeast(0f)
         val scale = 1f - (1f - miniWidth.toFloat() / width) * (down / travel()).coerceIn(0f, 1f)
         pivotX = if (layoutDirection == LAYOUT_DIRECTION_RTL) 0f else width.toFloat()
-        pivotY = height.toFloat()
+        pivotY = 0f
         translationY = down
         scaleX = scale
         scaleY = scale

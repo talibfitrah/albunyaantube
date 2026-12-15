@@ -2,6 +2,8 @@ package com.albunyaan.tube.ui
 
 import android.app.LocaleManager
 import android.os.LocaleList
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import androidx.core.os.bundleOf
 import androidx.media3.datasource.cache.SimpleCache
@@ -105,6 +107,54 @@ class MiniPlayerShellTest {
                 assertEquals(View.GONE, shell.requireView().findViewById<View>(R.id.playerOverlay).visibility)
             }
         }
+    }
+
+    @Test
+    fun openThenCloseInOneFrameLeavesNoPlayer() {
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell {
+            nowPlaying.open(bundleOf("videoId" to FIXTURE))
+            nowPlaying.close()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        onShell { shell ->
+            assertTrue(shell.childFragmentManager.fragments.none { it is PlayerFragment })
+            assertEquals(View.GONE, shell.requireView().findViewById<View>(R.id.playerOverlay).visibility)
+        }
+    }
+
+    @Test
+    fun draggingTheVideoDownKeepsItsTopUnderTheFinger() {
+        launchAndOpen()
+        var x = 0f
+        var y = 0f
+        eventually {
+            onShell { shell ->
+                val video = shell.requireView().findViewById<View>(R.id.playerContainer)
+                assertTrue(video.isShown && video.height > 0)
+                val at = IntArray(2).also(video::getLocationOnScreen)
+                x = at[0] + video.width / 2f
+                y = at[1] + video.height / 2f
+            }
+        }
+        fun overlayTop() = onShell { shell ->
+            IntArray(2).also(shell.requireView().findViewById<View>(R.id.playerOverlay)::getLocationOnScreen)[1]
+        }
+        val startTop = overlayTop()
+        val dy = 200f
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, atY: Float, t: Long) {
+            val ev = MotionEvent.obtain(down, down + t, action, x, atY, 0)
+            InstrumentationRegistry.getInstrumentation().sendPointerSync(ev)
+            ev.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, y, 0)
+        send(MotionEvent.ACTION_MOVE, y + dy / 2, 200) // past slop: the overlay takes the drag
+        send(MotionEvent.ACTION_MOVE, y + dy, 400)
+        val draggedTop = overlayTop()
+        send(MotionEvent.ACTION_UP, y + dy, 2_000) // slow and short: the player stays expanded
+        assertEquals((startTop + dy).toDouble(), draggedTop.toDouble(), 3.0)
+        assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
     }
 
     @Test

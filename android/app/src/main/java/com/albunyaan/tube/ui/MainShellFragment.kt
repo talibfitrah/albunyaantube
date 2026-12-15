@@ -6,10 +6,9 @@ import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.commit
+import androidx.fragment.app.commitNow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -181,12 +180,14 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         val overlay = playerOverlay ?: return
         val current = childFragmentManager.findFragmentById(R.id.playerOverlay)
         if (s.mode == NowPlaying.Mode.NONE) {
-            if (current != null) childFragmentManager.commit { remove(current) }
+            if (current != null) childFragmentManager.commitNow { remove(current) }
             overlay.visibility = View.GONE
         } else {
             if (current == null || current.arguments?.getLong(NowPlaying.KEY_OPEN_ID) != s.openId) {
-                val args = bundleOf(NowPlaying.KEY_OPEN_ID to s.openId).apply { s.args?.let(::putAll) }
-                childFragmentManager.commit { replace(R.id.playerOverlay, PlayerFragment().apply { arguments = args }) }
+                // Now, not queued: a pending replace is invisible to findFragmentById, so a close in the same frame
+                // would miss it and the player would land in a hidden overlay.
+                val args = Bundle(s.args).apply { putLong(NowPlaying.KEY_OPEN_ID, s.openId) }
+                childFragmentManager.commitNow { replace(R.id.playerOverlay, PlayerFragment().apply { arguments = args }) }
             }
             overlay.visibility = View.VISIBLE
         }
