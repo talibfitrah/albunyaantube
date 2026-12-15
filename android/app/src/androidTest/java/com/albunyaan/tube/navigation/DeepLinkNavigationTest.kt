@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.media3.datasource.cache.SimpleCache
 
 /**
  * Deep-link navigation instrumentation tests (6 tests total).
@@ -77,6 +78,10 @@ class DeepLinkNavigationTest {
 
     @Inject
     lateinit var nowPlaying: NowPlaying
+
+    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
+    @Inject
+    lateinit var simpleCache: SimpleCache
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -148,6 +153,7 @@ class DeepLinkNavigationTest {
         // Attempt to close the scenario without risking a hang (MediaSessionService can block).
         closeScenarioSafely()
         scenario = null
+        simpleCache.release()
     }
 
     private fun closeScenarioSafely() {
@@ -282,7 +288,7 @@ class DeepLinkNavigationTest {
     @Test
     fun warmStart_videoDeepLink_whileOnPlayer_handlesCorrectly() {
         // Launch with first video deep-link
-        val firstVideoId = "first_video"
+        val firstVideoId = "first_vid"
         scenario = ActivityScenario.launch(createDeepLinkIntent("albunyaantube://video/$firstVideoId"))
         waitForPlayer(firstVideoId)
         val openId = nowPlaying.state.value.openId
@@ -292,7 +298,7 @@ class DeepLinkNavigationTest {
         waitForPlayer(firstVideoId)
         assertEquals(openId, nowPlaying.state.value.openId)
 
-        val secondVideoId = "second_video"
+        val secondVideoId = "second_vid"
         scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://video/$secondVideoId")) }
         waitForPlayer(secondVideoId)
         assertNotEquals(openId, nowPlaying.state.value.openId)
