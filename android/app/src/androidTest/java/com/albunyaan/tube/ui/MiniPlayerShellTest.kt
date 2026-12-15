@@ -546,6 +546,19 @@ class MiniPlayerShellTest {
         assertEquals(openId, nowPlaying.state.value.openId)
     }
 
+    /** Backing out of the app finishes the activity: the player goes with it, not back at the next launch. A recreate keeps it. */
+    @Test
+    fun finishingTheActivityClosesThePlayer() = ActivityScenario.launch(MainActivity::class.java).use { activity ->
+        activity.onActivity {
+            nowPlaying.open(bundleOf("videoId" to FIXTURE))
+            nowPlaying.minimize()
+        }
+        activity.recreate()
+        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+        activity.onActivity { it.finish() }
+        eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
+    }
+
     private fun launchAndOpen() {
         scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
         onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }

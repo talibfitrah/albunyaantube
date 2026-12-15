@@ -511,6 +511,9 @@ class MainActivity : AppCompatActivity() {
         // Clean up any pending navigation listener to prevent leaks
         pendingNavigationListener?.let { navController.removeOnDestinationChangedListener(it) }
         pendingNavigationListener = null
+        // NowPlaying outlives the activity: backing out of the app must not bring the player back at the next launch.
+        // A recreate (not finishing) keeps it.
+        if (isFinishing) nowPlaying.close()
         super.onDestroy()
     }
 
