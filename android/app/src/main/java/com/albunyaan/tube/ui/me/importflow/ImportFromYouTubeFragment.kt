@@ -19,6 +19,7 @@ import com.albunyaan.tube.databinding.FragmentImportYoutubeBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 /**
  * B11: Screen for the YouTube-import flow.
@@ -132,7 +133,7 @@ class ImportFromYouTubeFragment : Fragment(R.layout.fragment_import_youtube) {
                 // RecyclerView lay out, then trigger loadMore if nothing scrollable.
                 binding.recycler.post {
                     if (_binding == null) return@post
-                    if (!binding.recycler.canScrollVertically(1)
+                    if (!binding.recycler.canScrollToMoreItems()
                         && viewModel.uiState.value is ImportUiState.Review
                     ) {
                         // All items fit without scrolling — nothing to page, but we

@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 /**
  * Fragment for the Shorts tab in Channel Detail.
@@ -328,7 +329,7 @@ class ChannelShortsTabFragment : Fragment(R.layout.fragment_channel_shorts_tab) 
             }
 
             // If can't scroll down, but there are more pages, load them
-            if (!recyclerView.canScrollVertically(1)) {
+            if (!recyclerView.canScrollToMoreItems()) {
                 val accepted = viewModel.loadNextPage(ChannelTab.SHORTS)
                 if (accepted) {
                     delayedRecheckRetries = 0  // a later rate-limited request gets its re-check again

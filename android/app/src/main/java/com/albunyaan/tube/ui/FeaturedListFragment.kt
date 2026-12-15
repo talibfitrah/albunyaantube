@@ -26,6 +26,7 @@ import com.albunyaan.tube.ui.player.PlayerFragment
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 @AndroidEntryPoint
 class FeaturedListFragment : Fragment(R.layout.fragment_featured_list) {
@@ -186,7 +187,7 @@ class FeaturedListFragment : Fragment(R.layout.fragment_featured_list) {
                             binding?.recyclerView?.post {
                                 if (viewModel.canLoadMore) {
                                     val rv = binding?.recyclerView ?: return@post
-                                    if (!rv.canScrollVertically(1)) {
+                                    if (!rv.canScrollToMoreItems()) {
                                         viewModel.loadMore()
                                     }
                                 }
@@ -207,7 +208,7 @@ class FeaturedListFragment : Fragment(R.layout.fragment_featured_list) {
                             binding?.recyclerView?.post {
                                 if (viewModel.canLoadMore) {
                                     val rv = binding?.recyclerView ?: return@post
-                                    if (!rv.canScrollVertically(1)) {
+                                    if (!rv.canScrollToMoreItems()) {
                                         viewModel.loadMore()
                                     }
                                 }

@@ -122,32 +122,57 @@ fun View.liftAboveMiniPlayer(owner: LifecycleOwner, nowPlaying: NowPlaying) {
 /**
  * While the mini window shows, every vertical list on the screens under this manager (and their pages) gets the room it
  * takes as extra bottom padding, so its last item scrolls clear of it, as in the YouTube app. Dialogs have their own window.
+ *
+ * ponytail: walks each screen's views once it starts and on each clearance change; a list attached later (a
+ * LayoutManager set after onViewCreated) waits for the next change. Every tab screen sets it in onViewCreated.
  */
 fun FragmentManager.padListEndsAboveMiniPlayer(nowPlaying: NowPlaying): FragmentManager.FragmentLifecycleCallbacks =
     object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
             if (f is DialogFragment) return
             val owner = f.viewLifecycleOwner
-            val gap = v.resources.getDimensionPixelSize(R.dimen.spacing_md) // the last item stops a gap above the window
+            val gap = v.resources.getDimensionPixelSize(R.dimen.spacing_md)
+            val nav = v.resources.getDimensionPixelSize(R.dimen.bottom_nav_height)
             owner.lifecycleScope.launch {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    nowPlaying.miniClearancePx.collect { v.padListEnds(if (it == 0) 0 else it + gap) }
+                    nowPlaying.miniClearancePx.collect { v.padListEnds(it, gap, nav) }
                 }
             }
         }
     }.also { registerFragmentLifecycleCallbacks(it, true) }
 
-/** Adds [px] to the bottom padding of the outermost vertical scrollers in this tree; 0 gives back their own. */
-private fun View.padListEnds(px: Int) {
+/** A padded list's own bottom padding and clipToPadding, given back when the mini window goes. */
+private class OwnEnd(val bottom: Int, val clip: Boolean)
+
+/**
+ * Adds [clearance] (the mini window's reach above the [nav]) to the bottom padding of the outermost vertical scrollers in
+ * this tree, plus what their own padding lacks of a [gap] above the nav; 0 gives back their own. So every last item
+ * stops a gap above the window, whether its list ends flush with the nav or already a gap above it.
+ */
+private fun View.padListEnds(clearance: Int, gap: Int, nav: Int) {
     val vertical = this is ScrollView || this is NestedScrollView ||
         (this is RecyclerView && layoutManager?.canScrollVertically() == true)
-    if (!vertical) return (this as? ViewGroup)?.children?.forEach { it.padListEnds(px) } ?: Unit
+    if (!vertical) {
+        (this as? ViewGroup)?.children?.forEach { it.padListEnds(clearance, gap, nav) }
+        return
+    }
     this as ViewGroup
-    @Suppress("UNCHECKED_CAST")
-    val own = getTag(R.id.list_end_own_padding) as Pair<Int, Boolean>?
-    if (own == null && px == 0) return
-    val (bottom, clip) = own ?: (paddingBottom to clipToPadding)
-    setTag(R.id.list_end_own_padding, if (px == 0) null else bottom to clip)
-    setPaddingRelative(paddingStart, paddingTop, paddingEnd, bottom + px)
-    clipToPadding = clip && px == 0
+    val own = getTag(R.id.list_end_own_padding) as OwnEnd? ?: if (clearance == 0) return else OwnEnd(paddingBottom, clipToPadding)
+    setTag(R.id.list_end_own_padding, if (clearance == 0) null else own)
+    val room = if (clearance == 0) 0 else clearance + gap - (own.bottom - nav).coerceIn(0, gap)
+    setPaddingRelative(paddingStart, paddingTop, paddingEnd, own.bottom + room)
+    clipToPadding = own.clip && clearance == 0
+}
+
+/**
+ * Whether this list can scroll down to items not yet in view: what autofill asks before loading the next page. Unlike
+ * canScrollVertically(1) it does not count the mini window's room, which holds no items; otherwise a page that fits would
+ * not load the next while the window shows, nor after it closes (nothing re-asks then).
+ */
+fun RecyclerView.canScrollToMoreItems(): Boolean {
+    val own = getTag(R.id.list_end_own_padding) as OwnEnd? ?: return canScrollVertically(1)
+    val lm = layoutManager ?: return false
+    if (lm.itemCount == 0) return false
+    val last = lm.findViewByPosition(lm.itemCount - 1) ?: return true
+    return lm.getDecoratedBottom(last) + (last.layoutParams as RecyclerView.LayoutParams).bottomMargin > height - own.bottom
 }

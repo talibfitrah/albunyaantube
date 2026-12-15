@@ -20,6 +20,7 @@ import com.albunyaan.tube.ui.me.submissions.SubmitContentBottomSheet
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 @AndroidEntryPoint
 class SuggestContentFragment : Fragment(R.layout.fragment_suggest_content) {
@@ -124,7 +125,7 @@ class SuggestContentFragment : Fragment(R.layout.fragment_suggest_content) {
                     // Standard scroll-based autofill for large screens where all items fit without scrolling.
                     binding.results.post {
                         if (_binding == null) return@post
-                        if (!binding.results.canScrollVertically(1)
+                        if (!binding.results.canScrollToMoreItems()
                             && state.nextPageToken != null
                             && !state.loadingMore
                         ) vm.loadMore()

@@ -90,7 +90,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingBottom="@dimen/spacing_lg" />
+            android:paddingBottom="@dimen/list_padding_bottom_above_nav" />
 
         <ProgressBar
             android:id="@+id/loading"

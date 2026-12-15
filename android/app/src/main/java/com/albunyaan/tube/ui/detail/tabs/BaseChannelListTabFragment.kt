@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 /**
  * Base fragment for channel tab content that displays a list of items.
@@ -143,7 +144,7 @@ abstract class BaseChannelListTabFragment<T> : Fragment(R.layout.fragment_channe
             }
 
             // If can't scroll down, but there are more pages, load them
-            if (!recyclerView.canScrollVertically(1)) {
+            if (!recyclerView.canScrollToMoreItems()) {
                 val accepted = viewModel.loadNextPage(tab)
                 if (accepted) {
                     delayedRecheckRetries = 0  // a later rate-limited request gets its re-check again

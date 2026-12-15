@@ -2,6 +2,7 @@ package com.albunyaan.tube.ui.utils
 
 import android.util.Log
 import androidx.recyclerview.widget.RecyclerView
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 /**
  * Reusable helper for auto-loading more items on large screens where content
@@ -77,7 +78,7 @@ class AutofillPaginationHelper(
         val rv = recyclerView ?: return
         rv.post {
             if (!isViewActive()) return@post
-            if (!rv.canScrollVertically(1) && canLoadMore()) {
+            if (!rv.canScrollToMoreItems() && canLoadMore()) {
                 lastItemCount = itemCount
                 attempts++
                 Log.d(tag, "Autofill triggered (attempt $attempts), $itemCount items")

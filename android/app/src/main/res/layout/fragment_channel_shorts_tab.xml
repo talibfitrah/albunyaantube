@@ -21,7 +21,7 @@
             android:paddingStart="@dimen/spacing_sm"
             android:paddingTop="@dimen/spacing_sm"
             android:paddingEnd="@dimen/spacing_sm"
-            android:paddingBottom="@dimen/channel_tab_padding_bottom"
+            android:paddingBottom="@dimen/list_padding_bottom_above_nav"
             tools:layoutManager="androidx.recyclerview.widget.GridLayoutManager"
             tools:spanCount="2"
             tools:listitem="@layout/item_channel_short" />

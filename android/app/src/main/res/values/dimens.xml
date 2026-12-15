@@ -31,10 +31,9 @@
          the right-edge space, so the list reads as crammed.
          Other list fragments in the bottom-nav shell intentionally keep
          bottom_nav_height raw; their tighter clearance reads as standard because
-         they don't have a same-screen FAB. -->
+         they don't have a same-screen FAB. Lists that had no nav clearance at
+         all (channel tabs, Suggest, About) also end at this. -->
     <dimen name="list_padding_bottom_above_nav">88dp</dimen>
-    <!-- A channel tab's list end: its page runs under the bottom nav, so bottom_nav_height (72dp) + spacing_sm (8dp). -->
-    <dimen name="channel_tab_padding_bottom">80dp</dimen>
     <dimen name="bottom_nav_active_indicator">12dp</dimen>
 
     <!-- Shorts action rail bottom offset: clears bottom nav (72dp) AND the

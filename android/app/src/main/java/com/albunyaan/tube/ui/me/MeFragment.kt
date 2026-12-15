@@ -44,6 +44,7 @@ import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.launch
+import com.albunyaan.tube.ui.player.canScrollToMoreItems
 
 /** Tab positions on `meTabs`; the order they are added in [MeFragment.renderTabs]. */
 internal const val TAB_CONTENT = 0
@@ -549,7 +550,7 @@ class MeFragment : Fragment(R.layout.fragment_me) {
         // uselessly during a single in-flight load.
         binding?.meRecycler?.post {
             val rv = binding?.meRecycler ?: return@post
-            if (!rv.canScrollVertically(1) &&
+            if (!rv.canScrollToMoreItems() &&
                 !viewModel.reachedEnd.value &&
                 !viewModel.isLoadingMoreWeeks.value
             ) {

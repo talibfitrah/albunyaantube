@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:clipToPadding="false"
         android:fillViewport="true"
-        android:paddingBottom="@dimen/bottom_nav_height">
+        android:paddingBottom="@dimen/list_padding_bottom_above_nav">
 
         <LinearLayout
             android:id="@+id/aboutContent"
