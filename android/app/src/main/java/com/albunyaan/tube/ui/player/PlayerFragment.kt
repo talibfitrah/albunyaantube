@@ -943,9 +943,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     /**
-     * Only while the video plays: a paused or ended player, mini included, lets the screen sleep. The window's own flag,
-     * not the PlayerView's keepScreenOn: a link resuming the activity makes the platform re-send the window's live
-     * attributes (a view's keep-on included) as the app's own, and that copy outlives the view.
+     * Only while the video plays or rebuffers ([keepsScreenOn]): a paused or ended player, mini included, lets the screen
+     * sleep. The window's own flag, not the PlayerView's keepScreenOn: a link resuming the activity makes the platform
+     * re-send the window's live attributes (a view's keep-on included) as the app's own, and that copy outlives the view.
      */
     private fun keepScreenOn(on: Boolean) {
         val window = activity?.window ?: return
@@ -954,7 +954,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     override fun onDestroyView() {
-        keepScreenOn(false) // The player's listener goes before its last isPlaying=false (releasePlayerAsync).
+        keepScreenOn(false) // The player's listener goes before its last state change (releasePlayerAsync).
         val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
         pendingFullscreenExit = false
         pendingExitSafetyRunnable?.let { binding?.root?.removeCallbacks(it) }
@@ -1330,7 +1330,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "onIsPlayingChanged: isPlaying=$isPlaying, hasAutoHidden=$hasAutoHidden")
-                keepScreenOn(isPlaying)
                 binding?.miniPlayPause?.apply {
                     setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
                     contentDescription = getString(if (isPlaying) R.string.player_action_pause else R.string.player_action_play)
@@ -1459,6 +1458,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     if (advanced) {
                         player.playWhenReady = true
                     }
+                }
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    keepScreenOn(keepsScreenOn(player.playWhenReady, player.playbackState))
                 }
             }
 
@@ -4690,3 +4695,7 @@ internal fun PlayerView.pinControls(pinned: Boolean) {
 internal fun PlayerView.keepPinned(visibility: Int) {
     if (visibility != View.VISIBLE && controllerShowTimeoutMs == 0) showController()  // a timeout of 0 is only ever pinned
 }
+
+/** The screen stays on while a video plays or stalls to play on (a rebuffer), not when paused, ended or failed. */
+internal fun keepsScreenOn(playWhenReady: Boolean, playbackState: Int) =
+    playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY)
