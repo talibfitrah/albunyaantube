@@ -46,10 +46,17 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     /** The remote's focus in the tabs when the player covered them. */
     private var focusUnderPlayer: View? = null
 
-    /** A Short plays in its own player, never beside this one. Not on the first call (the destination already shown). */
+    /**
+     * A Short plays in its own player, never beside this one; any other screen the tabs open (a link, a channel tap)
+     * gets the stage, so the player steps aside. Not on the first call (the destination already shown), nor for the
+     * shell's own move off a Short.
+     */
     private var shownDestinationSeen = false
-    private val closeOnShorts = NavController.OnDestinationChangedListener { _, destination, _ ->
-        if (shownDestinationSeen && destination.id == R.id.shortsPlayerFragment) nowPlaying.close()
+    private var leavingShorts = false
+    private val makeWayForTabs = NavController.OnDestinationChangedListener { _, destination, _ ->
+        if (!shownDestinationSeen) return@OnDestinationChangedListener
+        if (destination.id == R.id.shortsPlayerFragment) nowPlaying.close()
+        else if (!leavingShorts) nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
     }
 
     /** The tabs' controller: screens under the shell navigate with this, not the one the player sits beside. */
@@ -127,7 +134,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         val navController = navHost?.navController ?: return
 
         shownDestinationSeen = false
-        navController.addOnDestinationChangedListener(closeOnShorts)
+        navController.addOnDestinationChangedListener(makeWayForTabs)
         shownDestinationSeen = true
 
         // Use setupWithNavController for automatic navigation
@@ -188,7 +195,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
 
     override fun onDestroyView() {
         (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment)
-            ?.navController?.removeOnDestinationChangedListener(closeOnShorts)
+            ?.navController?.removeOnDestinationChangedListener(makeWayForTabs)
         navigationView = null
         navHostFragment = null
         offlineBanner = null
@@ -218,7 +225,9 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             overlay.visibility = View.VISIBLE
             // A Short never plays under it (two audio tracks): leave the Shorts player, as opening a Short closes this.
             if (tabNavController.currentDestination?.id == R.id.shortsPlayerFragment) {
+                leavingShorts = true
                 tabNavController.popBackStack(R.id.shortsPlayerFragment, true)
+                leavingShorts = false
             }
         }
         overlay.mode = s.mode

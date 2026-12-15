@@ -327,6 +327,16 @@ class DeepLinkNavigationTest {
         scenario?.onActivity { assertNotEquals(R.id.shortsPlayerFragment, getNestedNavController(it)?.currentDestination?.id) }
     }
 
+    /** A channel link opens in sight: the expanded player steps aside for it (on a phone, it shrinks). */
+    @Test
+    fun warmStart_channelLinkUnderExpandedPlayer_minimizesIt() {
+        scenario = ActivityScenario.launch(createDeepLinkIntent("albunyaantube://video/test_video_under_channel"))
+        waitForPlayer("test_video_under_channel")
+        scenario?.onActivity { it.onNewIntent(createDeepLinkIntent("albunyaantube://channel/test_channel_456")) }
+        waitForDestination(R.id.channelDetailFragment, "channelDetailFragment")
+        eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
+    }
+
     // endregion
 
     // region Edge Cases

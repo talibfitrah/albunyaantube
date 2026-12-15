@@ -607,11 +607,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         binding.authorName.setOnClickListener {
             val item = viewModel.state.value.currentItem ?: return@setOnClickListener
             val channelId = item.approvedChannelId ?: return@setOnClickListener
-            // The channel opens in the tabs under the player, which steps aside for it. The tabs' controller first: on TV
-            // stepping aside closes the player, which detaches this fragment at once.
-            val nav = tabNavController()
-            nowPlaying.stepAside(DeviceConfig.isTV(requireContext()))
-            nav.navigate(
+            // The channel opens in the tabs under the player, which steps aside for it (the shell's destination
+            // listener; on TV that closes the player, which detaches this fragment mid-navigate).
+            tabNavController().navigate(
                 R.id.action_global_channelDetailFragment,
                 Bundle().apply {
                     putString(com.albunyaan.tube.ui.detail.ChannelDetailFragment.ARG_CHANNEL_ID, channelId)
