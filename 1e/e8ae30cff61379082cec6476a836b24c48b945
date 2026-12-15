@@ -1,0 +1,29 @@
+android/app/src/test/java/com/albunyaan/tube/ui/detail/ChannelTabsEndAboveNavTest.kt
+  s_4e621dc54a08bd::t_3dbd2f2c5df693 1-53
+android/app/src/main/res/layout/fragment_channel_about_tab.xml
+  s_4e621dc54a08bd::t_de5b5cc669b4c7 14-16
+android/app/src/main/res/layout/fragment_channel_list_tab.xml
+  s_4e621dc54a08bd::t_cb4dfe03effc39 22
+android/app/src/main/res/layout/fragment_channel_shorts_tab.xml
+  s_4e621dc54a08bd::t_732028809cbe22 21-24
+android/app/src/main/res/values-sw600dp/dimens.xml
+  s_4e621dc54a08bd::t_8f1ed511f4765c 10
+android/app/src/main/res/values/dimens.xml
+  s_4e621dc54a08bd::t_58c741dcafa847 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ee8ae30cff61379082cec6476a836b24c48b945",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
