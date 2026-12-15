@@ -9,6 +9,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.BundleCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -155,7 +156,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
-            androidx.core.os.BundleCompat.getParcelable(savedInstanceState, KEY_PENDING_DEEP_LINK, Intent::class.java)
+            BundleCompat.getParcelable(savedInstanceState, KEY_PENDING_DEEP_LINK, Intent::class.java)
                 ?.let { link -> binding.root.post { handleDeepLink(link) } }
         }
 
@@ -378,7 +379,7 @@ class MainActivity : AppCompatActivity() {
             // The same link again is not another copy of the screen it opened (Back would walk through each); it still
             // gets the stage, as the navigate would give it.
             val shown = nav.currentBackStackEntry?.arguments
-                ?.let { androidx.core.os.BundleCompat.getParcelable(it, NavController.KEY_DEEP_LINK_INTENT, Intent::class.java) }?.data
+                ?.let { BundleCompat.getParcelable(it, NavController.KEY_DEEP_LINK_INTENT, Intent::class.java) }?.data
             if (shown == uri) nowPlaying.stepAside(DeviceConfig.isTV(this)) else if (nav.graph.hasDeepLink(uri)) nav.navigate(uri)
         }
         lifecycleScope.launch {
