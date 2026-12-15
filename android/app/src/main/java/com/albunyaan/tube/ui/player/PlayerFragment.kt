@@ -1673,6 +1673,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 binding.audioOnlyToggle.isChecked = state.audioOnly
                 updatePlayerStatus(binding, state)
                 val currentItem = state.currentItem
+                // A later open of this video expands this player rather than restarting it: as soon as it is shown,
+                // before (or without) a resolved stream.
+                currentItem?.let { nowPlaying.playing(arguments?.getLong(NowPlaying.KEY_OPEN_ID) ?: 0L, it.streamId) }
 
                 // Update new UI elements with real metadata
                 if (currentItem != null) {
@@ -4575,8 +4578,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         // Update PlaybackService with current video ID for notification tap intent
         playbackService?.setCurrentVideoId(item.streamId)
-        // And to NowPlaying, so a later open of this video expands it rather than restarting it.
-        nowPlaying.playing(arguments?.getLong(NowPlaying.KEY_OPEN_ID) ?: 0L, item.streamId)
 
         lastMetadataSyncedItemId = item.id
         lastMetadataSyncedArtist = item.channelName

@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.PopupMenu
+import android.widget.TextView
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.media3.datasource.cache.SimpleCache
@@ -30,6 +31,7 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.albunyaan.tube.HiltTestActivity
 import com.albunyaan.tube.R
+import com.albunyaan.tube.data.playlist.FakePlaylistDetailRepository
 import com.albunyaan.tube.di.TestDownloadModule
 import com.albunyaan.tube.download.DownloadEntry
 import com.albunyaan.tube.download.DownloadRequest
@@ -531,6 +533,20 @@ class MiniPlayerShellTest {
         } finally {
             instrumentation.setInTouchMode(true)
         }
+    }
+
+    /** A playlist play names no video: the one it plays counts as soon as the player shows it, resolved or not. */
+    @Test
+    fun aPlaylistPlaysItsVideoBeforeItResolves() {
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { nowPlaying.open(bundleOf("playlistId" to "PL_fixture")) }
+        val first = FakePlaylistDetailRepository.createDefaultItems(1).single().videoId
+        eventually { onPlayer { assertEquals("Test Video 1", it.findViewById<TextView>(R.id.videoTitle).text.toString()) } }
+        val openId = nowPlaying.state.value.openId
+        onShell { nowPlaying.minimize() }
+        onShell { nowPlaying.open(bundleOf("videoId" to first)) }
+        assertEquals(openId, nowPlaying.state.value.openId)
+        assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode)
     }
 
     /** The Channels tab's floating button rises above the mini window, and settles back when the player closes. */
