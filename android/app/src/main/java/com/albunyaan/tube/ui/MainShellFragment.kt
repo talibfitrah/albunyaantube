@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -21,6 +22,7 @@ import com.albunyaan.tube.ui.player.MiniDrag
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.player.PlayerOverlayLayout
+import com.albunyaan.tube.ui.player.padListEndsAboveMiniPlayer
 import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.NetworkMonitor
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -45,6 +47,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     private var playerOverlay: PlayerOverlayLayout? = null
     /** The remote's focus in the tabs when the player covered them. */
     private var focusUnderPlayer: View? = null
+    private var listEnds: FragmentManager.FragmentLifecycleCallbacks? = null
 
     /**
      * A Short plays in its own player, never beside this one; any other screen the tabs open (a link, a channel tap)
@@ -140,6 +143,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
 
         val navHost = childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment
         val navController = navHost?.navController ?: return
+        listEnds = navHost.childFragmentManager.padListEndsAboveMiniPlayer(nowPlaying)
 
         shownDestinationSeen = false
         navController.addOnDestinationChangedListener(makeWayForTabs)
@@ -202,8 +206,11 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     }
 
     override fun onDestroyView() {
-        (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment)
-            ?.navController?.removeOnDestinationChangedListener(makeWayForTabs)
+        (childFragmentManager.findFragmentById(R.id.main_shell_nav_host) as? NavHostFragment)?.let { host ->
+            host.navController.removeOnDestinationChangedListener(makeWayForTabs)
+            listEnds?.let { host.childFragmentManager.unregisterFragmentLifecycleCallbacks(it) }
+        }
+        listEnds = null
         navigationView = null
         navHostFragment = null
         offlineBanner = null

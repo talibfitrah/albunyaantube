@@ -2,10 +2,19 @@ package com.albunyaan.tube.ui.player
 
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import androidx.core.view.children
+import androidx.core.widget.NestedScrollView
+import androidx.fragment.app.DialogFragment
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.RecyclerView
+import com.albunyaan.tube.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -108,4 +117,37 @@ fun View.liftAboveMiniPlayer(owner: LifecycleOwner, nowPlaying: NowPlaying) {
             nowPlaying.miniClearancePx.collect { animate().translationY(-it.toFloat()) }
         }
     }
+}
+
+/**
+ * While the mini window shows, every vertical list on the screens under this manager (and their pages) gets the room it
+ * takes as extra bottom padding, so its last item scrolls clear of it, as in the YouTube app. Dialogs have their own window.
+ */
+fun FragmentManager.padListEndsAboveMiniPlayer(nowPlaying: NowPlaying): FragmentManager.FragmentLifecycleCallbacks =
+    object : FragmentManager.FragmentLifecycleCallbacks() {
+        override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
+            if (f is DialogFragment) return
+            val owner = f.viewLifecycleOwner
+            val gap = v.resources.getDimensionPixelSize(R.dimen.spacing_md) // the last item stops a gap above the window
+            owner.lifecycleScope.launch {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    nowPlaying.miniClearancePx.collect { v.padListEnds(if (it == 0) 0 else it + gap) }
+                }
+            }
+        }
+    }.also { registerFragmentLifecycleCallbacks(it, true) }
+
+/** Adds [px] to the bottom padding of the outermost vertical scrollers in this tree; 0 gives back their own. */
+private fun View.padListEnds(px: Int) {
+    val vertical = this is ScrollView || this is NestedScrollView ||
+        (this is RecyclerView && layoutManager?.canScrollVertically() == true)
+    if (!vertical) return (this as? ViewGroup)?.children?.forEach { it.padListEnds(px) } ?: Unit
+    this as ViewGroup
+    @Suppress("UNCHECKED_CAST")
+    val own = getTag(R.id.list_end_own_padding) as Pair<Int, Boolean>?
+    if (own == null && px == 0) return
+    val (bottom, clip) = own ?: (paddingBottom to clipToPadding)
+    setTag(R.id.list_end_own_padding, if (px == 0) null else bottom to clip)
+    setPaddingRelative(paddingStart, paddingTop, paddingEnd, bottom + px)
+    clipToPadding = clip && px == 0
 }

@@ -4,4 +4,6 @@
     <item name="thumbnail_fallback_request_tag" type="id" />
     <!-- Tag key: a screen's one-time remote (D-pad) entry focus was taken (ViewExtensions.takeDpadFocusFrom) -->
     <item name="dpad_entry_focus_taken" type="id" />
+    <!-- Tag key: a list's own bottom padding and clipToPadding while the mini window pads it (padListEndsAboveMiniPlayer) -->
+    <item name="list_end_own_padding" type="id" />
 </resources>
