@@ -295,6 +295,30 @@ class MiniPlayerShellTest {
         }
     }
 
+    /** Minimizing leaves fullscreen first (a channel link steps aside the same way): never a tiny fullscreen layout. */
+    @Test
+    fun minimizingFromFullscreenLeavesFullscreen() {
+        launchAndOpen()
+        playerShown()
+        onView(withId(R.id.fullscreenButton)).perform(click())
+        assertFullscreen()
+        onShell { nowPlaying.minimize() }
+        // After the exit's own turn back to portrait, which runs the deferred exit layout.
+        eventually(timeoutMs = 10_000) {
+            onShell { shell ->
+                assertEquals(Configuration.ORIENTATION_PORTRAIT, shell.resources.configuration.orientation)
+                assertEquals(View.VISIBLE, shell.requireView().findViewById<View>(R.id.mainBottomNav).visibility)
+                onPlayer { player ->
+                    assertTrue(player.findViewById<View>(R.id.miniControls).isShown)
+                    assertFalse(player.findViewById<View>(R.id.playerScrollView).isShown)
+                }
+            }
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        onPlayer { assertFalse(it.findViewById<View>(R.id.playerScrollView).isShown) }
+        assertMiniInEndCorner(rtl = false)
+    }
+
     /** A swipe down in fullscreen is not a minimize: the drag is off until fullscreen ends. */
     @Test
     fun fullscreenIgnoresTheDragToMinimize() {

@@ -3600,7 +3600,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      */
     private fun setMiniMode(mini: Boolean) {
         val binding = binding ?: return
-        if (isFullscreen || mini == isMini) return
+        // Minimizing leaves fullscreen first, as YouTube does. Expanding never needs it: a mini is never fullscreen.
+        if (mini) exitFullscreenIfActive()
+        if (mini == isMini) return
         isMini = mini
         binding.playerScrollView.isVisible = !mini
         binding.playerView.useController = !mini
@@ -4082,8 +4084,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // Restore fitsSystemWindows on the parent shell fragment's root view
             restoreShellRootView()
 
-            // Show scrollable content
-            binding.playerScrollView.visibility = View.VISIBLE
+            // Show scrollable content (not in the mini window: an exit deferred to the portrait turn lands after it)
+            binding.playerScrollView.visibility = if (isMini) View.GONE else View.VISIBLE
 
             // Restore AppBar to normal size and force expand to ensure it measures correctly
             binding.appBarLayout.layoutParams?.let { params ->
@@ -4098,8 +4100,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             binding.collapsingToolbar.layoutParams?.let { params ->
                 if (params is com.google.android.material.appbar.AppBarLayout.LayoutParams) {
                     params.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    // Restore YouTube-style mini-player collapse behavior in portrait.
-                    params.scrollFlags =
+                    // Restore YouTube-style mini-player collapse behavior in portrait (none in the mini window).
+                    params.scrollFlags = if (isMini) 0 else
                         com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
                             com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED or
                             com.google.android.material.appbar.AppBarLayout.LayoutParams.SCROLL_FLAG_SNAP
