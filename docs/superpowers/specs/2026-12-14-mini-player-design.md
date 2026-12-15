@@ -76,6 +76,8 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
   hidden; only `PlayerView` remains, with controls replaced by the mini overlay (play/pause, ✕ top end).
   It floats over the screen underneath (owner 2026-12-15); while it is shown, `categoriesFab`
   (`fragment_channels_new.xml`) and `fabSubmit` (`fragment_my_submissions.xml`) are raised above it.
+  Every vertically scrolling list under it gets extra room at its end while it is shown, so the last item scrolls
+  fully clear of it, as in the YouTube app (checked on the emulator 2026-12-15). Nothing moves when it appears.
 - Drag: vertical drag on the video surface while expanded follows the finger (translate + scale toward the
   corner); release past ~⅓ of the travel or a downward fling minimizes it, otherwise it snaps back. The existing
   `PlayerGestureDetector` (double-tap seek, etc.) keeps working; the drag only claims clearly vertical moves.
@@ -125,6 +127,8 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
 - ✕ close button at the top end corner of the mini window (2026-12-14).
 - The mini window floats over the screen underneath; content is not pushed up (2026-12-15). Floating buttons it
   would cover move up while it is shown: `categoriesFab` (Channels) and `fabSubmit` (My Submissions) on Android.
+- Lists get extra room at their end while the mini window shows, so the last item can be scrolled clear of it, as
+  the YouTube app does (owner 2026-12-15: "same as YouTube").
 - Must behave like the YouTube app.
 
 ## My calls (owner can override)
