@@ -1,0 +1,32 @@
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerOverlayLayout.kt
+  s_4e621dc54a08bd::t_285ba9acf7d2ec 1-153
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_4e621dc54a08bd::t_f13aad852b1a72 1-166,168
+  s_4e621dc54a08bd::t_e06a371f317e20 167,169-172
+android/app/src/main/java/com/albunyaan/tube/ui/MainShellFragment.kt
+  s_4e621dc54a08bd::t_54352c8b6352bd 4-6,8-9,12,16,18,21-25,39-41,45-49,58-76,173,177-223,246,261-265
+android/app/src/main/res/layout-sw600dp/fragment_main_shell.xml
+  s_4e621dc54a08bd::t_45304cc26108e5 42-50
+android/app/src/main/res/layout-sw720dp/fragment_main_shell.xml
+  s_4e621dc54a08bd::t_15980f9580b699 42-50
+android/app/src/main/res/layout/fragment_main_shell.xml
+  s_4e621dc54a08bd::t_d9fd611f5927d6 56-63
+android/app/src/main/res/values/dimens.xml
+  s_4e621dc54a08bd::t_d4b7757a7ed898 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "891c30857ed6ac84af05655b70e3cca082a71243",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
