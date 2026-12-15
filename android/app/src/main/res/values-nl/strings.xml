@@ -235,6 +235,7 @@
     <string name="player_button_download">Download</string>
     <string name="player_action_minimize">Speler minimaliseren</string>
     <string name="player_action_close">Speler sluiten</string>
+    <string name="player_action_expand">Speler vergroten</string>
     <string name="player_action_fullscreen">Volledig scherm wisselen</string>
     <string name="player_action_settings">Spelerinstellingen</string>
     <string name="player_action_next">Volgende video afspelen</string>

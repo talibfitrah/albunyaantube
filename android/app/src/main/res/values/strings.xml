@@ -274,6 +274,7 @@
     <string name="player_button_download">Download</string>
     <string name="player_action_minimize">Minimize player</string>
     <string name="player_action_close">Close player</string>
+    <string name="player_action_expand">Expand player</string>
     <string name="player_action_fullscreen">Toggle fullscreen</string>
     <string name="player_resize_mode_zoom">Fill screen</string>
     <string name="player_resize_mode_fit">Fit to screen</string>

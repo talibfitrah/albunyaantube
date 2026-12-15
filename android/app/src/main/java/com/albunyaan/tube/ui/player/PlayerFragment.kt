@@ -801,8 +801,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // up-next list. Skipped in multi-window/PiP, where a wide pane reports LANDSCAPE
         // without a landscape viewing posture; when the user already dismissed fullscreen by
         // button (this runs again on back-navigation to a retained fragment); and for known
-        // portrait (9:16) sources, which the rotation path keeps out of landscape fullscreen.
+        // portrait (9:16) sources, which the rotation path keeps out of landscape fullscreen. Nor in the mini window.
         if (!requireContext().isTablet() &&
+            nowPlaying.state.value.mode != NowPlaying.Mode.MINIMIZED &&
             resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
             !requireActivity().isInMultiWindowMode &&
             !userDismissedFullscreen &&
@@ -866,7 +867,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // Deferred fullscreen exit: toggleFullscreen() deferred exit restoration because
             // it was still in landscape. Now portrait has arrived — run exit UI after
             // orientation unlock is processed (below), then return.
-        } else if (orientationChanged) {
+        } else if (orientationChanged && nowPlaying.state.value.mode != NowPlaying.Mode.MINIMIZED) { // mini: no fullscreen
             // Portrait videos fullscreen in portrait, so auto-toggling on orientation
             // would either yank the user out of fullscreen on entry (landscape→portrait
             // rotation we requested ourselves) or auto-enter landscape fullscreen for a
@@ -2274,6 +2275,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 binding.playerErrorOverlay.visibility = View.GONE
             }
         }
+        // The mini window has room only for its own buttons; expanding shows the panel again (setMiniMode re-runs this).
+        if (isMini) {
+            binding.playerErrorOverlay.isVisible = false
+            binding.playerRecoveryOverlay.isVisible = false
+        }
         // Remote: a panel over the video hides the controls behind it, so they can't take focus. Focus the panel
         // covered (on the video or its controls) moves to the panel's first action (Retry), or to the video itself.
         val panelUp = binding.panelUp()
@@ -3586,6 +3592,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         if (!mini) binding.playerView.showController()
         binding.miniControls.isVisible = mini
         showMiniPlayPause()
+        updatePlayerStatus(binding, viewModel.state.value)
         binding.appBarLayout.setExpanded(true, false)
         // player_min_height and the collapse would hold or scroll the header past the mini window's 16:9.
         binding.collapsingToolbar.minimumHeight = if (mini) 0 else resources.getDimensionPixelSize(R.dimen.player_min_height)

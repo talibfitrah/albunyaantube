@@ -1,6 +1,8 @@
 package com.albunyaan.tube.ui
 
 import android.app.LocaleManager
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.LocaleList
 import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
@@ -8,6 +10,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -23,6 +26,10 @@ import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.albunyaan.tube.HiltTestActivity
 import com.albunyaan.tube.R
+import com.albunyaan.tube.di.TestDownloadModule
+import com.albunyaan.tube.download.DownloadEntry
+import com.albunyaan.tube.download.DownloadRequest
+import com.albunyaan.tube.download.DownloadStatus
 import com.albunyaan.tube.launchFragmentInHiltContainer
 import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.player.NowPlaying
@@ -40,6 +47,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import javax.inject.Inject
 
 /** The shell hosts one player above the tabs: full size, or a mini window in the end corner above the nav. */
@@ -68,6 +76,7 @@ class MiniPlayerShellTest {
     @After
     fun tearDown() {
         scenario?.close()
+        TestDownloadModule.fakeRepository.clear()
         simpleCache.release()
     }
 
@@ -313,14 +322,79 @@ class MiniPlayerShellTest {
                 it.context.getString(R.string.player_action_minimize),
                 it.findViewById<View>(R.id.minimizeButton).contentDescription,
             )
+            assertEquals(
+                it.context.getString(R.string.player_action_expand),
+                it.findViewById<View>(R.id.miniControls).contentDescription,
+            )
         }
         onView(withId(R.id.minimizeButton)).perform(click())
         eventually { assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode) }
     }
 
+    /** A phone turned to landscape while minimized keeps the mini window: no fullscreen, the nav stays. */
+    @Test
+    fun rotatingWhileMinimizedStaysMinimized() {
+        launchAndOpen()
+        playerShown()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        try {
+            turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+            assertStillMini()
+            scenario!!.recreate() // the restored player's own landscape check
+            assertStillMini()
+        } finally {
+            turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        }
+    }
+
+    /** The error panel would cover the mini window's buttons: hidden while minimized, back on expand. */
+    @Test
+    fun miniHidesTheErrorPanelAndExpandShowsItAgain() {
+        val missing = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "absent.mp4")
+        TestDownloadModule.fakeRepository.emit(
+            listOf(
+                DownloadEntry(
+                    request = DownloadRequest("download-8", "Saved lecture", "lecture_8", audioOnly = false),
+                    status = DownloadStatus.COMPLETED,
+                    progress = 100,
+                    filePath = missing.absolutePath,
+                )
+            )
+        )
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-8")) }
+        eventually { onPlayer { assertTrue(it.findViewById<View>(R.id.playerErrorOverlay).isVisible) } }
+        onShell { nowPlaying.minimize() }
+        eventually {
+            onPlayer {
+                assertTrue(it.findViewById<View>(R.id.miniControls).isShown)
+                assertFalse(it.findViewById<View>(R.id.playerErrorOverlay).isVisible)
+                assertFalse(it.findViewById<View>(R.id.playerRecoveryOverlay).isVisible)
+            }
+        }
+        onShell { nowPlaying.expand() }
+        eventually { onPlayer { assertTrue(it.findViewById<View>(R.id.playerErrorOverlay).isVisible) } }
+    }
+
     private fun launchAndOpen() {
         scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
         onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
+    }
+
+    private fun turn(request: Int, expected: Int) {
+        scenario!!.onActivity { it.requestedOrientation = request }
+        eventually(timeoutMs = 10_000) { onShell { assertEquals(expected, it.resources.configuration.orientation) } }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    private fun assertStillMini() {
+        assertMiniInEndCorner(rtl = false)
+        onShell { shell ->
+            assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+            assertEquals(View.VISIBLE, shell.requireView().findViewById<View>(R.id.mainBottomNav).visibility)
+            assertTrue(playerIn(shell).requireView().findViewById<View>(R.id.miniControls).isShown)
+        }
     }
 
     private fun playerShown() = eventually {

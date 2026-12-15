@@ -59,6 +59,7 @@
                     android:layout_height="0dp"
                     android:clickable="true"
                     android:focusable="true"
+                    android:contentDescription="@string/player_action_expand"
                     android:visibility="gone"
                     app:layout_constraintTop_toTopOf="@id/playerView"
                     app:layout_constraintBottom_toBottomOf="@id/playerView"

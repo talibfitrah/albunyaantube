@@ -254,6 +254,7 @@
     <string name="player_video_not_ready">الفيديو غير جاهز بعد</string>
     <string name="player_action_minimize">تصغير المشغل</string>
     <string name="player_action_close">إغلاق المشغل</string>
+    <string name="player_action_expand">تكبير المشغل</string>
     <string name="player_action_fullscreen">ملء الشاشة</string>
     <string name="player_action_settings">إعدادات المشغل</string>
     <string name="player_action_next">تشغيل الفيديو التالي</string>
