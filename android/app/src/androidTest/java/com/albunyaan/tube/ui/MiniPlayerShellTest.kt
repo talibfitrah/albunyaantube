@@ -527,7 +527,8 @@ class MiniPlayerShellTest {
             }
             onShell { nowPlaying.open(bundleOf("videoId" to FIXTURE)) }
             playerShown()
-            eventually { onShell { assertFalse(picked!!.isFocused) } }
+            // Into the player, not off to the nav.
+            eventually { onShell { assertTrue(it.requireView().findViewById<View>(R.id.playerOverlay).hasFocus()) } }
             onShell { nowPlaying.close() }
             eventually { onShell { assertTrue(picked!!.isFocused) } }
         } finally {

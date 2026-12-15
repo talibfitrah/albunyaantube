@@ -238,7 +238,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         host.importantForAccessibility =
             if (covered) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         if (covered) {
-            if (!host.isInTouchMode) host.findFocus()?.let { focusUnderPlayer = it; it.clearFocus() }
+            // Into the player: a plain clear lets Android refocus the first view in order, the rail on tablets.
+            if (!host.isInTouchMode) host.findFocus()?.let { focusUnderPlayer = it; if (playerOverlay?.requestFocus() != true) it.clearFocus() }
         } else {
             focusUnderPlayer?.takeIf { it.isAttachedToWindow && !it.isInTouchMode }?.requestFocus()
             focusUnderPlayer = null
