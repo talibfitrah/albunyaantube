@@ -1,0 +1,21 @@
+android/app/src/main/java/com/albunyaan/tube/ui/UpdateRequiredFragment.kt
+  s_4e621dc54a08bd::t_d699e12718a344 40,49
+android/app/src/test/java/com/albunyaan/tube/ui/UpdateRequiredBackTest.kt
+  s_4e621dc54a08bd::t_a56dc2116cd64a 40,63,71,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dcbfd3b9e0b865499cb225243ca93f6f25b9df3a",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
