@@ -1,0 +1,29 @@
+ios/FitrahTube/App/RootView.swift
+  s_4e621dc54a08bd::t_4952344a1b862e 144
+ios/FitrahTube/App/Router.swift
+  s_4e621dc54a08bd::t_4eaeeff5167580 13-19,36-38,129-133,141-149,152-155,167,180
+ios/FitrahTubeTests/PlayerHostTests.swift
+  s_4e621dc54a08bd::t_cae7cf5e732a6e 1125,1132
+ios/FitrahTubeTests/RootViewDestinationTests.swift
+  s_4e621dc54a08bd::t_db5098af8b9ec0 206,209-210,222
+ios/FitrahTubeTests/RouterTests.swift
+  s_4e621dc54a08bd::t_d887e7a8c6fff7 58-59,63-64,111-204
+ios/FitrahTubeTests/ShortsDetectorTests.swift
+  s_4e621dc54a08bd::t_aae00b942f1064 110,117,191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67138b8336f22911a1495020f95e4459da121296",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
