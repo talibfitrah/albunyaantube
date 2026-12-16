@@ -950,7 +950,7 @@ struct PlayerHostTests {
         let table = NSHashTable<AVPlayer>.weakObjects()   // the shared one holds the parallel tests' players
         table.add(first)
 
-        Router(players: table).push(.player(PlayerArgs(videoId: "second")))
+        Router.isolated(players: table).push(.player(PlayerArgs(videoId: "second")))
         let second = try #require(PlayerHostView.player(for: ready("second"), replacing: nil))
 
         #expect(second.rate > 0, "the opened video plays")
@@ -974,7 +974,7 @@ struct PlayerHostTests {
         let opening = Task { await covered.open() }
         await resolver.waitUntilCalled(count: 1)
 
-        Router(players: NSHashTable<AVPlayer>.weakObjects()).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(models: covered).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, server) = try await Self.openedPlayer()
         defer { opened.pause(); server.stop() }
         resolver.release(id: "86BEvUxr1LE")
@@ -1038,7 +1038,7 @@ struct PlayerHostTests {
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(first)
 
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: covered).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, server) = try await Self.openedPlayer()
         defer { opened.pause(); server.stop() }
         resolver.release(id: "nhaGO__rxHQ")
@@ -1060,7 +1060,7 @@ struct PlayerHostTests {
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
 
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, server) = try await Self.openedPlayer()
         defer { opened.pause(); server.stop() }
         try Self.swap(player, to: Self.unanswered, coordinator, model)
@@ -1082,7 +1082,7 @@ struct PlayerHostTests {
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
 
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, openServer) = try await Self.openedPlayer()
         defer { opened.pause(); openServer.stop() }
         try Self.swap(player, to: Self.fixtureURL(), coordinator, model)   // the stall's replacement
@@ -1104,7 +1104,7 @@ struct PlayerHostTests {
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
 
-        Router(players: players).push(.shorts(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.shorts(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, server) = try await Self.openedPlayer()
         defer { opened.pause(); server.stop() }
         NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)   // runs before `post` returns
@@ -1120,7 +1120,7 @@ struct PlayerHostTests {
         defer { coordinator.stopObserving(); player.pause() }
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
 
         await player.seek(to: .zero)
         let played = Date()
@@ -1148,7 +1148,7 @@ struct PlayerHostTests {
         defer { coordinator.stopObserving(); player.pause() }
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
-        Router(players: players).push(.shorts(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.shorts(PlayerArgs(videoId: "nhaGO__rxHQ")))
         for _ in 0..<500 where item.status != .readyToPlay { try await Task.sleep(for: .milliseconds(10)) }
         try #require(item.status == .readyToPlay)
 
@@ -1169,7 +1169,7 @@ struct PlayerHostTests {
                                     args: PlayerArgs(videoId: "86BEvUxr1LE", playlistId: "PL"),
                                     queueSource: FakeQueueSource(pages: [(ids: ["86BEvUxr1LE", "nhaGO__rxHQ"], next: nil)]))
         await model.open()
-        let router = Router(players: NSHashTable<AVPlayer>.weakObjects())
+        let router = Router.isolated(models: model)
 
         router.push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         PlayerScreen.playUpNext(model, at: 1)
@@ -1194,7 +1194,7 @@ struct PlayerHostTests {
         defer { coordinator.stopObserving(); player.pause() }
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
 
         model.reconcile(.appear)                         // the pop uncovers it
         try await Task.sleep(for: .milliseconds(1500))   // a sampler tick passes

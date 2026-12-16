@@ -300,7 +300,7 @@ final class ScreenshotTests: XCTestCase {
                 mini.tap()
                 XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "mini \(locale.key): tap did not expand")
                 app.buttons["player.minimize"].tap()
-                _ = mini.waitForExistence(timeout: 5)
+                XCTAssertTrue(mini.waitForExistence(timeout: 5), "mini \(locale.key): ⌄ did not minimize")
                 notes.append("\(locale.key): home card with mini=\(miniCard) after=\(card.frame)")
                 XCTAssertEqual(miniCard.height, card.frame.height, "mini \(locale.key): a horizontal row changed height")
             } else {
@@ -312,9 +312,9 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "mini \(locale.key): tap did not expand")
             let after = probe.value as? String ?? ""
             notes.append("\(locale.key): probe after expand=\(after)")
-            func time(_ probe: String) -> Int { Int(probe.split(separator: ";").first { $0.hasPrefix("time=") }?.dropFirst(5) ?? "") ?? -1 }
             XCTAssertTrue(after.contains("video=fixture-video"), "mini \(locale.key): another video after expand")
-            XCTAssertGreaterThanOrEqual(time(after), time(before), "mini \(locale.key): playback restarted")
+            XCTAssertGreaterThanOrEqual(MiniPlayerChecks.field("time", in: after) ?? -1, MiniPlayerChecks.field("time", in: before) ?? -1,
+                                         "mini \(locale.key): playback restarted")
             try write(named: "mini-\(device)-\(locale.key)-expanded-again", into: directory)
 
             // The drag: down on the video minimizes, sideways on the mini window closes it.

@@ -78,7 +78,7 @@ import Testing
     // MARK: - Routing
 
     private static func router(_ responses: [HTTPResponse], defaults: UserDefaults = defaults()) -> Router {
-        let router = Router(players: NSHashTable<AVPlayer>.weakObjects())   // never pause the suite's players
+        let router = Router.isolated()
         router.shorts = ShortsDetector(transport: ScriptedTransport(responses), defaults: defaults)
         return router
     }

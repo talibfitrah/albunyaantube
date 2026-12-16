@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import InnerTubeKit
 import Testing
@@ -301,5 +302,15 @@ final class FakeQueueSource: PlaylistQueueSource, @unchecked Sendable {
         return (page.ids.map { ContentItem(video: VideoItem(id: $0, title: "T-\($0)", channelName: "Ch",
                                                              durationSeconds: 120, thumbnailURL: nil)) },
                 page.next)
+    }
+}
+
+extension Router {
+    /// A test's router: its opens and closes reach only the players and models given, never the ones the tests running
+    /// in parallel own (the defaults are the app's shared tables).
+    static func isolated(players: NSHashTable<AVPlayer> = .weakObjects(), models: PlayerViewModel...) -> Router {
+        let table = NSHashTable<PlayerViewModel>.weakObjects()
+        models.forEach(table.add)
+        return Router(players: players, models: table)
     }
 }

@@ -1480,7 +1480,7 @@ struct CastSessionTests {
         #expect(vm.pausedForCast)
 
         vm.reconcile(.disappear)                                  // another tab ...
-        Router(players: NSHashTable<AVPlayer>.weakObjects()).push(.player(PlayerArgs(videoId: "86BEvUxr1LE")))
+        Router.isolated(models: vm).push(.player(PlayerArgs(videoId: "86BEvUxr1LE")))
         let (opened, server) = try await PlayerHostTests.openedPlayer()   // ... where B plays
         defer { opened.pause(); server.stop() }
         cast.sessionDidEnd()
@@ -1507,7 +1507,7 @@ struct CastSessionTests {
         if handBack { cast.recordLoad(Self.claimed, owner: vm.castOwner) }
 
         vm.reconcile(.disappear)                                  // covered by B ...
-        Router(players: NSHashTable<AVPlayer>.weakObjects()).push(.player(PlayerArgs(videoId: "86BEvUxr1LE")))
+        Router.isolated(models: vm).push(.player(PlayerArgs(videoId: "86BEvUxr1LE")))
         vm.reconcile(.appear)                                     // ... and back
         if handBack { cast.sessionWillEnd(position: 512) }
         cast.sessionDidEnd()

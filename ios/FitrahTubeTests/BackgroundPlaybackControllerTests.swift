@@ -422,7 +422,7 @@ import UIKit
     /// newer open paused it before the end. The end's `.shouldResume` played it under the opened one.
     @Test(.timeLimit(.minutes(1))) func anInterruptionEndingAfterANewerOpenLeavesItPaused() async throws {
         var actions: [PlaybackPolicyAction] = []
-        let (_, player, coordinator) = try await attachedWhilePlaying { actions.append($0) }
+        let (model, player, coordinator) = try await attachedWhilePlaying { actions.append($0) }
         defer { coordinator.stopObserving(); coordinator.background.detach(); player.pause() }
         Self.postInterruptionBegan()
         defer { Self.postInterruptionEnded(shouldResume: false) }   // never leak the session flag (m7)
@@ -430,7 +430,7 @@ import UIKit
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(player)
 
-        Router(players: players).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
+        Router.isolated(players: players, models: model).push(.player(PlayerArgs(videoId: "nhaGO__rxHQ")))
         let (opened, server) = try await PlayerHostTests.openedPlayer()
         defer { opened.pause(); server.stop() }
         Self.postInterruptionEnded(shouldResume: true)
@@ -450,7 +450,7 @@ import UIKit
         defer { Self.postInterruptionEnded(shouldResume: false) }   // never leak the session flag (m7)
         try await wait { BackgroundPlaybackController.sessionInterrupted }
 
-        Router(players: NSHashTable<AVPlayer>.weakObjects()).push(.player(PlayerArgs(videoId: "pushed-1")))
+        Router.isolated().push(.player(PlayerArgs(videoId: "pushed-1")))
 
         #expect(!BackgroundPlaybackController.sessionInterrupted, "a player push left the next start gated")
     }

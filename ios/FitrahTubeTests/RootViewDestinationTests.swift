@@ -171,7 +171,7 @@ struct RootViewDestinationTests {
     /// both show it with a user still set. The cleanup is keyed on the DESTINATION: nothing for the
     /// shell, everything for the wall.
     @Test @MainActor func theCleanupRunsWhenTheWallIsShownAndOnlyThen() {
-        let router = Router()
+        let router = Router.isolated()
         router.paths[.home] = [.search]
         RootView.didRoute(to: .main, router: router, container: .fake(),
                           players: NSHashTable<AVPlayer>.weakObjects(), clearNowPlaying: {})
@@ -203,7 +203,7 @@ struct RootViewDestinationTests {
     /// The `.onChange` glue itself, not a re-statement of it: tabs popped, the player
     /// stopped, the cast asked to end (a no-op without a cast context).
     @Test @MainActor func theSignOutGluePopsEveryTabAndStopsPlayback() throws {
-        let router = Router(players: NSHashTable<AVPlayer>.weakObjects())
+        let router = Router.isolated()
         router.paths[.home] = [.search]
         router.paths[.channels] = [.search]
         router.push(.player(PlayerArgs(videoId: "a")), playback: true)

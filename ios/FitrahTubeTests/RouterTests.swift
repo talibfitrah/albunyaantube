@@ -50,7 +50,7 @@ struct RouterTests {
     }
 
     @Test func shellDidAppearAppliesPendingRouteOnce() {
-        let router = Router(players: NSHashTable<AVPlayer>.weakObjects())   // never pause the suite's players
+        let router = Router.isolated()
         router.open(URL(string: "albunyaantube://video/abc123")!)
 
         router.shellDidAppear()
@@ -110,19 +110,18 @@ struct RouterTests {
 
     // MARK: - The now-playing slot
 
-    private static func quietRouter() -> Router { Router(players: NSHashTable<AVPlayer>.weakObjects()) }
     private static let a = PlayerArgs(videoId: "a")
     private static let b = PlayerArgs(videoId: "b")
 
     @Test func openingAVideoFillsTheSlotNotThePath() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: false))
         #expect(router.paths[.home] == [])
     }
 
     @Test func openingAnotherVideoReplacesTheMiniPlayer() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.minimizePlayer()
         router.push(.player(Self.b), playback: true)
@@ -132,7 +131,7 @@ struct RouterTests {
     @Test func openingTheSameVideoOnlyExpands() {
         let playing = Self.playingPlayer()
         let players = NSHashTable<AVPlayer>.weakObjects()
-        let router = Router(players: players)
+        let router = Router.isolated(players: players)
         router.push(.player(Self.a))
         router.minimizePlayer()
         players.add(playing)
@@ -147,7 +146,7 @@ struct RouterTests {
     /// Shuffle after Play all of the same playlist, Play all of a playlist whose first video already plays alone, and
     /// Play all again with the very same args (a new open, so a new player screen: `playerOpens`).
     @Test func playAllAndShuffleAlwaysOpenAnew() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         let inOrder = PlayerArgs(videoId: "a", playlistId: "P")
         var shuffled = inOrder
         shuffled.shuffled = true
@@ -165,7 +164,7 @@ struct RouterTests {
     /// F2: after Up next or an auto-advance from a to b (the screen reports b), a tap on b only expands, and a tap on a
     /// opens a (Android `NowPlaying.playingVideoId`).
     @Test func aTapFollowsTheVideoPlayingNow() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a))
         router.playingArgs = Self.b
         router.minimizePlayer()
@@ -180,7 +179,7 @@ struct RouterTests {
     /// F2: the same video in another queue or live context is another open; the saved copy the player chose
     /// (`preferringSavedCopy`) is the same video, so its Saved row only expands it.
     @Test func theSameVideoInAnotherContextOpensAnew() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         var saved = Self.a
         saved.offlineItemId = "item-a"
         router.push(.player(Self.a))
@@ -203,16 +202,17 @@ struct RouterTests {
     /// F8: replacing the video, or opening a Short, ends the old video's live PiP window as ✕ does (`closed`).
     @Test(arguments: [Route.player(PlayerArgs(videoId: "b")), .shorts(PlayerArgs(videoId: "b"))])
     func replacingThePlayerEndsItsPiP(route: Route) {
-        let router = Self.quietRouter()
+        let models = NSHashTable<PlayerViewModel>.weakObjects()
+        let router = Router(players: NSHashTable<AVPlayer>.weakObjects(), models: models)
         router.push(.player(Self.a))
-        let settings = UserDefaultsSettingsStore(defaults: UserDefaults(suiteName: "RouterTests.\(UUID().uuidString)")!)
-        let model = PlayerViewModel(resolver: RecordingResolver(.hls), settings: settings, args: Self.a)
+        let model = Self.model()
+        models.add(model)
         router.push(route)
         #expect(model.closed, "the replaced player's PiP window was left playing")
     }
 
     @Test func theSavedCopyOfThePlayingVideoReplacesIt() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.minimizePlayer()
         var saved = Self.a
@@ -222,7 +222,7 @@ struct RouterTests {
     }
 
     @Test func pushingAScreenWhileExpandedMinimizes() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.push(.categories)
         #expect(router.nowPlaying?.minimized == true)
@@ -230,7 +230,7 @@ struct RouterTests {
     }
 
     @Test func pushingAScreenWhileMinimizedLeavesItMinimized() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.minimizePlayer()
         router.push(.categories)
@@ -238,7 +238,7 @@ struct RouterTests {
     }
 
     @Test func selectingATabWhileExpandedMinimizes() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.select(.channels)
         #expect(router.nowPlaying?.minimized == true)
@@ -246,7 +246,7 @@ struct RouterTests {
     }
 
     @Test func reselectingWhileExpandedMinimizesAndKeepsItsAction() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.paths[.home] = [.categories]
         router.push(.player(Self.a), playback: true)
         #expect(router.reselect(.home) == .popToRoot)
@@ -254,7 +254,7 @@ struct RouterTests {
     }
 
     @Test func openingAShortClosesThePlayer() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         let s = PlayerArgs(videoId: "s")
         router.push(.player(Self.a), playback: true)
         router.push(.shorts(s))
@@ -263,7 +263,7 @@ struct RouterTests {
     }
 
     @Test func expandAndMinimizeAreNoOpsWithoutAMatchingState() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.minimizePlayer()
         router.expandPlayer()
         #expect(router.nowPlaying == nil)
@@ -276,7 +276,7 @@ struct RouterTests {
     }
 
     @Test func closeEmptiesTheSlot() {
-        let router = Self.quietRouter()
+        let router = Router.isolated()
         router.push(.player(Self.a), playback: true)
         router.closePlayer()
         #expect(router.nowPlaying == nil)
@@ -292,7 +292,7 @@ struct RouterTests {
         let playing = Self.playingPlayer()
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(playing)
-        let router = Router(players: players)
+        let router = Router.isolated(players: players)
         #expect(playing.rate > 0)
 
         router.push(route)
@@ -305,7 +305,7 @@ struct RouterTests {
         let playing = Self.playingPlayer()
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(playing)
-        let router = Router(players: players)
+        let router = Router.isolated(players: players)
         router.shellDidAppear()
         #expect(playing.rate > 0)
 
@@ -319,7 +319,7 @@ struct RouterTests {
         let playing = Self.playingPlayer()
         let players = NSHashTable<AVPlayer>.weakObjects()
         players.add(playing)
-        let router = Router(players: players)
+        let router = Router.isolated(players: players)
 
         router.push(.search)
 
@@ -332,7 +332,7 @@ struct RouterTests {
     /// mini over the Short.
     @Test func startingAnyPlayerPausesTheOthers() {
         let players = NSHashTable<AVPlayer>.weakObjects()
-        let router = Router(players: players, models: NSHashTable<PlayerViewModel>.weakObjects())
+        let router = Router.isolated(players: players)
         let mini = Self.playingPlayer(), short = AVPlayer(url: URL(string: "https://127.0.0.1:9/short.m3u8")!)
         players.add(mini)
         players.add(short)
