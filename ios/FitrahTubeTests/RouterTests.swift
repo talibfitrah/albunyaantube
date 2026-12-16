@@ -133,12 +133,82 @@ struct RouterTests {
         let playing = Self.playingPlayer()
         let players = NSHashTable<AVPlayer>.weakObjects()
         let router = Router(players: players)
-        router.push(.player(Self.a), playback: true)
+        router.push(.player(Self.a))
         router.minimizePlayer()
         players.add(playing)
-        router.push(.player(Self.a), playback: true)
+        router.push(.player(Self.a))
         #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: false))
+        #expect(router.playerOpens == 1)
         #expect(playing.rate > 0, "reopening the same video restarted it")
+        playing.pause()
+    }
+
+    /// F1: Play all and Shuffle always open anew (Android `NowPlaying.open`, "a playlist play ... always opens anew"):
+    /// Shuffle after Play all of the same playlist, Play all of a playlist whose first video already plays alone, and
+    /// Play all again with the very same args (a new open, so a new player screen: `playerOpens`).
+    @Test func playAllAndShuffleAlwaysOpenAnew() {
+        let router = Self.quietRouter()
+        let inOrder = PlayerArgs(videoId: "a", playlistId: "P")
+        var shuffled = inOrder
+        shuffled.shuffled = true
+        router.push(.player(Self.a))
+        router.minimizePlayer()
+        router.push(.player(inOrder), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: inOrder, minimized: false), "Play all only expanded the lone video")
+        router.minimizePlayer()
+        router.push(.player(shuffled), playback: true)
+        #expect(router.nowPlaying == NowPlaying(args: shuffled, minimized: false), "Shuffle only expanded Play all")
+        router.push(.player(shuffled), playback: true)
+        #expect(router.playerOpens == 4, "Play all with the same args did not open anew")
+    }
+
+    /// F2: after Up next or an auto-advance from a to b (the screen reports b), a tap on b only expands, and a tap on a
+    /// opens a (Android `NowPlaying.playingVideoId`).
+    @Test func aTapFollowsTheVideoPlayingNow() {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a))
+        router.playingArgs = Self.b
+        router.minimizePlayer()
+        router.push(.player(Self.b))
+        #expect(router.nowPlaying == NowPlaying(args: Self.a, minimized: false))
+        #expect(router.playerOpens == 1, "a tap on the video playing now restarted it")
+        router.minimizePlayer()
+        router.push(.player(Self.a))
+        #expect(router.playerOpens == 2, "a tap on the video it played before only expanded the player")
+    }
+
+    /// F2: the same video in another queue or live context is another open; the saved copy the player chose
+    /// (`preferringSavedCopy`) is the same video, so its Saved row only expands it.
+    @Test func theSameVideoInAnotherContextOpensAnew() {
+        let router = Self.quietRouter()
+        var saved = Self.a
+        saved.offlineItemId = "item-a"
+        router.push(.player(Self.a))
+        router.playingArgs = saved
+        router.push(.player(saved))
+        #expect(router.playerOpens == 1, "the Saved row of the saved copy playing now restarted it")
+        var live = Self.a
+        live.liveChannelId = "UClive"
+        var inPlaylist = Self.a
+        inPlaylist.playlistId = "P"
+        var inChannel = Self.a
+        inChannel.queueChannelId = "UCchannel"
+        for (opens, other) in [live, inPlaylist, inChannel].enumerated() {
+            router.playingArgs = Self.a
+            router.push(.player(other))
+            #expect(router.playerOpens == opens + 2, "\(other) only expanded the player")
+        }
+    }
+
+    /// F8: replacing the video, or opening a Short, ends the old video's live PiP window as ✕ does (`closed`).
+    @Test(arguments: [Route.player(PlayerArgs(videoId: "b")), .shorts(PlayerArgs(videoId: "b"))])
+    func replacingThePlayerEndsItsPiP(route: Route) {
+        let router = Self.quietRouter()
+        router.push(.player(Self.a))
+        let settings = UserDefaultsSettingsStore(defaults: UserDefaults(suiteName: "RouterTests.\(UUID().uuidString)")!)
+        let model = PlayerViewModel(resolver: RecordingResolver(.hls), settings: settings, args: Self.a)
+        router.push(route)
+        #expect(model.closed, "the replaced player's PiP window was left playing")
     }
 
     @Test func theSavedCopyOfThePlayingVideoReplacesIt() {

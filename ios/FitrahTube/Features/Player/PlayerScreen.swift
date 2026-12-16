@@ -118,6 +118,8 @@ struct PlayerScreen: View {
             guard let trigger = CastOwnership.railTrigger(tabSelected: selected, onScreen: isOnScreen) else { return }
             model?.reconcile(trigger)
         }
+        // The video on screen now (Up next, an advance, the saved copy), which a tap on it only expands (`Router.isPlaying`).
+        .onChange(of: model?.args) { _, live in if let live { router.playingArgs = live } }
         // Reconciliation note 3: rotating out of the fullscreen orientation re-arms the auto-enter.
         .onChange(of: verticalSizeClass) { _, new in if new != .compact { userExitedFullscreen = false } }
         .onChange(of: fullscreen, initial: true) { _, isFS in

@@ -38,7 +38,7 @@ struct PlayerLayer: View {
         let mini = Self.miniSize(shellWidth: area.width, widthClass: widthClass)
         let gap = minimized ? Spacing.md(widthClass) : 0
         MainShellView.playerScreen(for: nowPlaying.args, container: container)
-            .id(nowPlaying.args)
+            .id(router.playerOpens)   // a new player per open, even of equal args
         .background(Color.background)
         .frame(width: minimized ? mini.width : nil, height: minimized ? mini.height : nil)
         .clipShape(RoundedRectangle(cornerRadius: minimized ? 8 : 0))

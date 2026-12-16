@@ -33,9 +33,15 @@ nonisolated struct NowPlaying: Equatable {
     var selectedTab: Tab = .home
     var paths: [Tab: [Route]] = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, []) })
     var pendingRoute: Route?
-    /// The one open regular player, expanded or minimized. Opening the same video again only expands it,
-    /// another video replaces it, a Short or sign-out clears it, and any other navigation minimizes it.
+    /// The one open regular player, expanded or minimized. A tap on the video it plays now only expands it
+    /// (`isPlaying`), any other open replaces it, a Short or sign-out clears it, and any other navigation minimizes it.
     private(set) var nowPlaying: NowPlaying?
+    /// The video the player is on now: the one it opened with, until its screen reports another (Up next, an advance,
+    /// the saved copy it chose). Android `NowPlaying.playingVideoId`.
+    @ObservationIgnored var playingArgs: PlayerArgs?
+    /// Counts the opens that replace the player: the player layer's identity, so an open equal to the one before (Play
+    /// all again) still builds a new player. Android `NowPlaying.State.openId`.
+    private(set) var playerOpens = 0
     /// Android's Toast for the category-filter-applied message: a system-level overlay that must
     /// survive the "pop to origin" navigation that happens in the same gesture (`CategoriesView`/
     /// `SubcategoriesView` set this, then immediately `popToRoot`) -- so it lives on the shell,
@@ -87,6 +93,7 @@ nonisolated struct NowPlaying: Equatable {
     func push(_ route: Route, playback: Bool = false) {
         switch route {
         case .player(let args) where !playback:
+            if isPlaying(args) { return expandPlayer() }
             let tab = selectedTab
             openVideo(args) { [weak self] in self?.show(route, on: tab) }
         case .shorts(let args):
@@ -129,15 +136,15 @@ nonisolated struct NowPlaying: Equatable {
         func pauseForOpen() {
             BackgroundPlaybackController.userAskedToPlay()
             players.allObjects.forEach { $0.pause() }
-            PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true }
+            // And ends the replaced player's live PiP window, as ✕ does (`closePlayer`).
+            PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true; $0.closed = true }
         }
         switch route {
-        case .player(let args) where nowPlaying?.args.videoId == args.videoId
-                                  && nowPlaying?.args.offlineItemId == args.offlineItemId:
-            expandPlayer()
         case .player(let args):
             pauseForOpen()
             nowPlaying = NowPlaying(args: args, minimized: false)
+            playingArgs = args
+            playerOpens += 1
         case .shorts:
             pauseForOpen()
             nowPlaying = nil
@@ -146,6 +153,16 @@ nonisolated struct NowPlaying: Equatable {
             minimizePlayer()
             paths[tab ?? selectedTab, default: []].append(route)
         }
+    }
+
+    /// Whether a tap on `args` finds the video the player is on now, in the same queue and live context: then it only
+    /// expands. Play all and Shuffle never ask (`push`'s `playback`). A Saved row is the same only as the saved copy
+    /// playing; any other tap also matches that copy, which its own open would prefer (`preferringSavedCopy`).
+    private func isPlaying(_ args: PlayerArgs) -> Bool {
+        guard nowPlaying != nil, let now = playingArgs else { return false }
+        return args.videoId == now.videoId && (args.offlineItemId == nil || args.offlineItemId == now.offlineItemId)
+            && args.playlistId == now.playlistId && args.queueChannelId == now.queueChannelId && args.shuffled == now.shuffled
+            && args.liveChannelId == now.liveChannelId && args.liveLink == now.liveLink && args.isLive == now.isLive
     }
 
     func minimizePlayer() { if nowPlaying?.minimized == false { nowPlaying?.minimized = true } }
