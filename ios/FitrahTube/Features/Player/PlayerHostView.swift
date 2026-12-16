@@ -199,7 +199,7 @@ struct PlayerHostView: UIViewControllerRepresentable {
         coordinator.background.onPreviousTrack = nil
         // Task 5: the audio-session detach and the player release are the two things a live PiP
         // window still needs, so they go through the policy instead of running unconditionally.
-        coordinator.finishTeardown(of: controller, hostDismantled: true)
+        coordinator.finishTeardown(of: controller, hostDismantled: true, closed: coordinator.model?.closed == true)
     }
 
     /// Task 7 glue: (re)attach the recovery observers to whatever item is live now. The coordinator
@@ -517,9 +517,9 @@ struct PlayerHostView: UIViewControllerRepresentable {
         /// pops `PlayerScreen`, which releases the `@State PlayerViewModel`, and once AVKit lets the
         /// controller go the deferred teardown below never runs. Making PiP outlive the route needs
         /// an app-scoped player holder; deferred.
-        func finishTeardown(of controller: AVPlayerViewController, hostDismantled: Bool) {
+        func finishTeardown(of controller: AVPlayerViewController, hostDismantled: Bool, closed: Bool = false) {
             let actions = PiPDismantlePolicy.teardown(
-                pictureInPictureActive: background.pictureInPictureActive, hostDismantled: hostDismantled)
+                pictureInPictureActive: background.pictureInPictureActive, hostDismantled: hostDismantled, closed: closed)
             dismantledWhilePiP = actions.deferUntilPiPStops
             // Same one-owner teardown as `stopObserving`: drops the lifecycle/interruption/route
             // observers, the remote commands and the Now Playing surface, and hands the audio
@@ -1108,14 +1108,16 @@ struct PiPTeardownActions: Equatable, Sendable {
 /// `dismantleUIViewController` and AVKit's `…DidStopPictureInPicture` -- ask this same question, so
 /// the deferred teardown is one decision, not two hand-mirrored branches.
 enum PiPDismantlePolicy {
-    static func teardown(pictureInPictureActive: Bool, hostDismantled: Bool) -> PiPTeardownActions {
+    /// `closed`: the user closed the player (`Router.closePlayer`, the mini window's ✕), which stops a PiP window too
+    /// (owner ruling 2026-12-16): releasing its player ends it.
+    static func teardown(pictureInPictureActive: Bool, hostDismantled: Bool, closed: Bool = false) -> PiPTeardownActions {
         // Nothing is owed while the host is still mounted: it owns the player and the session.
         guard hostDismantled else {
             return PiPTeardownActions(detachBackground: false, releasePlayer: false, deferUntilPiPStops: false)
         }
         // Detaching would cut the audio session and Now Playing out from under a live PiP window;
         // pausing and nil-ing the player would blank it.
-        let now = !pictureInPictureActive
+        let now = closed || !pictureInPictureActive
         return PiPTeardownActions(detachBackground: now, releasePlayer: now, deferUntilPiPStops: !now)
     }
 }

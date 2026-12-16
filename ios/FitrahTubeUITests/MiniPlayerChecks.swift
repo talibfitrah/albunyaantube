@@ -59,6 +59,29 @@ final class MiniPlayerChecks: XCTestCase {
         assertOnePlayerPlaying(app, from: 0)
     }
 
+    /// iPad (the simulator's iPhone has no inline PiP button): ✕ on the mini window ends a live PiP window too (owner
+    /// ruling 2026-12-16); minimizing leaves it playing. The PiP window is SpringBoard's.
+    func testMiniCloseEndsPiP() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the simulator's iPhone has no inline PiP button")
+        let app = openPlayer()
+        // At 15 % height: a centre tap hits AVKit's Play/Pause. The controls hide again within seconds.
+        app.otherElements["player.videoBox"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        let pipButton = app.buttons["PIP Button"]
+        XCTAssertTrue(pipButton.waitForExistence(timeout: 2), "no inline PiP button")
+        pipButton.tap()
+        let pip = XCUIApplication(bundleIdentifier: "com.apple.springboard").windows["PIP-SBInteractionPassThroughView"]
+        XCTAssertTrue(pip.waitForExistence(timeout: 10), "PiP never started")
+        // Drag down: in Arabic the PiP window docks over the ⌄ (Task 5 finding C).
+        let box = app.otherElements["player.videoBox"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        box.press(forDuration: 0.05, thenDragTo: box.withOffset(CGVector(dx: 0, dy: 450)))
+        XCTAssertTrue(app.descendants(matching: .any)["player.mini"].waitForExistence(timeout: 5), "no mini window")
+        assertOnePlayerPlaying(app, from: 0)
+        XCTAssertTrue(pip.exists, "minimizing ended PiP")
+        app.buttons["player.mini.close"].tap()
+        XCTAssertTrue(probe(app).waitForNonExistence(timeout: 5), "✕ left the player mounted")
+        XCTAssertTrue(pip.waitForNonExistence(timeout: 5), "✕ left the PiP window up")
+    }
+
     func testEdgeSwipeOnExpandedPlayerDoesNotPopTab() { edgeSwipeLeavesTheChannel(language: "en", locale: "en_US") }
 
     func testEdgeSwipeOnExpandedPlayerDoesNotPopTabInArabic() { edgeSwipeLeavesTheChannel(language: "ar", locale: "ar") }

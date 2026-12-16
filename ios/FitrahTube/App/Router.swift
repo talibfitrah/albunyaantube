@@ -150,7 +150,12 @@ nonisolated struct NowPlaying: Equatable {
 
     func minimizePlayer() { if nowPlaying?.minimized == false { nowPlaying?.minimized = true } }
     func expandPlayer() { if nowPlaying?.minimized == true { nowPlaying?.minimized = false } }
-    func closePlayer() { nowPlaying = nil }
+    /// Also ends a live PiP window (`PlayerViewModel.closed`). Every model, like `pauseForOpen`'s hold: the slot holds the
+    /// one player screen, and a Shorts screen never has a PiP window (no controls, no auto-PiP).
+    func closePlayer() {
+        PlayerViewModel.all.allObjects.forEach { $0.closed = true }
+        nowPlaying = nil
+    }
 
     /// See `submissionsToken`.
     func submissionsChanged() { submissionsToken += 1 }

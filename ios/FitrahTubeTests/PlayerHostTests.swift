@@ -878,6 +878,15 @@ struct PlayerHostTests {
                 == PiPTeardownActions(detachBackground: false, releasePlayer: false, deferUntilPiPStops: true))
     }
 
+    /// Owner ruling 2026-12-16 (Task 5 finding A): the mini window's ✕ (`Router.closePlayer`) is an explicit stop, so
+    /// it ends a live PiP window too. Any other unmount with PiP live (a back-navigation, a tab change) still defers.
+    @Test func anExplicitCloseEndsALivePiPWindowWhileAnyOtherUnmountDefers() {
+        #expect(PiPDismantlePolicy.teardown(pictureInPictureActive: true, hostDismantled: true, closed: true)
+                == PiPTeardownActions(detachBackground: true, releasePlayer: true, deferUntilPiPStops: false))
+        #expect(PiPDismantlePolicy.teardown(pictureInPictureActive: true, hostDismantled: true, closed: false)
+                == PiPTeardownActions(detachBackground: false, releasePlayer: false, deferUntilPiPStops: true))
+    }
+
     @Test func pipStoppingWithTheHostStillMountedTearsNothingDown() {
         #expect(PiPDismantlePolicy.teardown(pictureInPictureActive: false, hostDismantled: false)
                 == PiPTeardownActions(detachBackground: false, releasePlayer: false, deferUntilPiPStops: false))

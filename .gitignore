@@ -204,6 +204,7 @@ __pycache__/
 /ios/DerivedData/
 /ios/DerivedData-Signed/
 /ios/DerivedData-Release/
+/ios/DerivedData-Device/
 /ios/.build/
 /ios/Packages/*/.build*/
 /ios/Packages/*/.swiftpm/
