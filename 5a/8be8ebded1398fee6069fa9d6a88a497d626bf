@@ -1,0 +1,21 @@
+docs/superpowers/plans/2026-12-15-mini-player-ios.md
+  s_184299b43ef432::t_25f513a6634573 16-20,39,248
+docs/superpowers/specs/2026-12-14-mini-player-design.md
+  s_184299b43ef432::t_0bb0fef9428618 75,112-115,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a8be8ebded1398fee6069fa9d6a88a497d626bf",
+  "prompts": {},
+  "sessions": {
+    "s_184299b43ef432": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a78fef89f7b88254b",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
