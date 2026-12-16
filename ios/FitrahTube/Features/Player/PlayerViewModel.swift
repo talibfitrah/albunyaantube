@@ -1503,8 +1503,8 @@ extension StreamState {
     /// `CastOwnership.decide` is a pure table over the three owners' state, and this executes its
     /// one answer.
     func reconcile(_ trigger: CastTrigger, replay: Bool = false) {
-        // Plan review M11 / stage 6 I-M3: every went-away and came-back seam routes here (`.onDisappear`, `.onAppear` and
-        // the rail's `tabIsSelected` through `railTrigger`), cast or no cast, so HD stops and resumes with the screen.
+        // Plan review M11 / stage 6 I-M3: every went-away and came-back seam routes here (`.onDisappear`, `.onAppear`), cast
+        // or no cast, so HD stops and resumes with the screen.
         // Stage 7 I-D1 (iPad simulator, 2026-10-20): AVKit's own fullscreen fires `.onDisappear` after its `willBegin…`,
         // with the screen still showing; the stop waits for the fullscreen's end (`avKitFullscreen`), and the exit's
         // `.onAppear`, which lands before `willEnd…`, cancels it.

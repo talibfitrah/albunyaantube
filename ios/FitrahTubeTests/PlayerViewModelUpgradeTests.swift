@@ -588,19 +588,18 @@ struct PlayerViewModelUpgradeTests {
         #expect(vm.pendingUpgrade != nil)
     }
 
-    /// Stage 6 I-M3: the iPad rail keeps a non-selected tab mounted at opacity 0, which fires no `.onDisappear`. Its
-    /// deselect goes through the same went-away seam (`railTrigger` -> `reconcile`), so a player left on another tab stops
-    /// staging HD.
-    @Test func aRailDeselectStopsTheUpgrade() async {
+    /// Stage 6 I-M3: the went-away seam (`.onDisappear` -> `reconcile`) stops staging HD, and an advance or a refresh
+    /// while away asks nothing.
+    @Test func goingAwayStopsTheUpgrade() async {
         let recorder = Recorder()
         recorder.answer = Self.hd()
         let vm = model(ScriptedResolver([Self.standard]), hd: recorder.upgrade)
         await vm.open()
         await waitForPending(vm)
         vm.reconcile(.appear)
-        if let trigger = CastOwnership.railTrigger(tabSelected: false, onScreen: true) { vm.reconcile(trigger) }
+        vm.reconcile(.disappear)
         #expect(vm.pendingUpgrade == nil)
-        await vm.retry()                               // an advance or a refresh on the hidden tab asks nothing either
+        await vm.retry()                               // an advance or a refresh while away asks nothing either
         try? await Task.sleep(for: .milliseconds(50))
         #expect(recorder.asked.count == 1)
     }

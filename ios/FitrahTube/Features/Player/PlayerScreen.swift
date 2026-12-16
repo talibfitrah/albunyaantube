@@ -19,19 +19,10 @@ struct PlayerScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.router) private var router
-    /// T0-1: the rail layout's own visibility signal (`MainShellView.railStacks`). Always true in
-    /// the compact `TabView`, which publishes nothing.
-    @Environment(\.tabIsSelected) private var tabIsSelected
     /// The mini window (`PlayerLayer`): only the video shows, under `MiniControls`.
     @Environment(\.playerMinimized) private var minimized
     @Environment(\.playerDrag) private var drag
     @State private var model: PlayerViewModel?
-    /// R7-P1 #1: whether this screen is the visible content of its stack, tracked on the ONE seam
-    /// that already distinguishes it -- `.onAppear`/`.onDisappear` fire on a push-over and a pop,
-    /// and (in the rail layout, which is the only publisher of `\.tabIsSelected`) on nothing else.
-    /// So `tabIsSelected` and `.onAppear` finally agree about what "on screen" means: the rail's
-    /// tab-return no longer re-arms a player buried under a push.
-    @State private var isOnScreen = false
     /// B5 Task 3 (reconciliation note 3): the fullscreen exit control's latch. Suppresses the
     /// auto-enter until the device rotates out of the fullscreen orientation; no timers.
     @State private var userExitedFullscreen = false
@@ -81,45 +72,17 @@ struct PlayerScreen: View {
             // during the same session cannot claim it and never casts — the phone plays locally
             // while the TV keeps the old video.
             //
-            // This is a WENT-OFF-SCREEN seam, not a teardown one: a push-over and a compact-layout
-            // tab switch both fire it on a screen that is still alive and still paused for its cast
-            // — and browsing other tabs mid-cast is exactly what the mini strip exists for. So the
-            // release surrenders the STAMP only (`lastStreamPosition` survives for the hand-back)
-            // and `.onAppear` below reconciles on the way back.
-            //
-            // T0-1: the regular-width shell keeps non-selected tabs mounted at `opacity(0)`
-            // (`MainShellView.railStacks`), which fires neither this nor `.onAppear` — so the rail
-            // publishes `\.tabIsSelected` instead and the `.onChange` below is that layout's half
-            // of the same pair. Compact width never sets the key, so both arms stay as they were.
-            isOnScreen = false
+            // The player lives in `PlayerLayer`, so minimizing, browsing and tab switches never fire
+            // this: the player going (✕, an open that replaces it) does, and so does AVKit's own
+            // fullscreen covering a screen that is still alive (I-D1). So the release surrenders the
+            // STAMP only (`lastStreamPosition` survives for the hand-back) and `.onAppear` below
+            // reconciles on the way back.
             model?.reconcile(.disappear)     // also stops HD (plan review M11), after AVKit fullscreen (I-D1, `reconcile`)
         }
         // The return leg of the release above: take the claim back if the receiver is still playing
         // our video, re-cast if the session is live but it is not, or pay the hand-back the
         // session-end arm could not (it found no stamp, because we had surrendered it).
-        //
-        // R8 substitute: through `railTrigger`, the SAME predicate the rail's `.onChange` uses --
-        // not a bare `.appear`. `.onAppear` fires on a POP too, and `Router.popToRoot` runs on
-        // whichever tab it is told to, selected or not: in the rail layout that uncovered a buried
-        // player on a tab nobody is looking at, and re-arming it there is exactly the invisible
-        // claimant T0-1 landed to stop. `tabIsSelected` is unpublished (true) in the compact
-        // `TabView`, so the phone's behaviour is unchanged.
-        .onAppear {
-            isOnScreen = true
-            guard let trigger = CastOwnership.railTrigger(tabSelected: tabIsSelected, onScreen: true)
-            else { return }
-            model?.reconcile(trigger)
-        }
-        // T0-1: the rail layout's `.onAppear`/`.onDisappear`. A nil model is the mount window, which
-        // `didMount()` covers on its own -- and no `initial:`, because the mount path already
-        // records the appearance that layout could not.
-        // R7-P1 #1: the key is applied to the whole `NavigationStack`, so it reaches a player
-        // buried under a push too -- and `.onAppear` (the other half of this pair) does not fire
-        // there until the push is popped. `railTrigger` is where the two are reconciled.
-        .onChange(of: tabIsSelected) { _, selected in
-            guard let trigger = CastOwnership.railTrigger(tabSelected: selected, onScreen: isOnScreen) else { return }
-            model?.reconcile(trigger)
-        }
+        .onAppear { model?.reconcile(.appear) }
         // The video on screen now (Up next, an advance, the saved copy), which a tap on it only expands (`Router.isPlaying`).
         .onChange(of: model?.args) { _, live in if let live { router.playingArgs = live } }
         // Reconciliation note 3: rotating out of the fullscreen orientation re-arms the auto-enter.

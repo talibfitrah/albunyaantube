@@ -120,12 +120,6 @@ struct MainShellView: View {
                         .opacity(tab == router.selectedTab ? 1 : 0)
                         .allowsHitTesting(tab == router.selectedTab)
                         .accessibilityHidden(tab != router.selectedTab)
-                        // T0-1: an opacity change fires neither `.onAppear` nor `.onDisappear`, so
-                        // a hidden tab's content had no way to know it was hidden -- and a cast
-                        // claimant sitting on one decided `resume: true` and played audio the user
-                        // cannot see. The three modifiers above already say "hidden" to layout,
-                        // hit-testing and VoiceOver; this says it to the content itself.
-                        .environment(\.tabIsSelected, tab == router.selectedTab)
                 }
             }
         }
@@ -259,7 +253,7 @@ struct MainShellView: View {
     // task-13: `.settings`/`.about` replace their placeholders. Plan C Tasks 4/5: `.playlist` and
     // `.channel` too -- the last placeholder, so the `default:` arm is gone and this switch is
     // exhaustive again. Internal, not private: `MainShellRoutingTests` pins the Plan C arms.
-    /// `injected` (tests only, round 5 N6): the container the `.player` arm routes against, so
+    /// `injected` (tests only, round 5 N6): the container the `.shorts` arm routes against, so
     /// `MainShellRoutingTests` never writes into the shared fake's store.
     @ViewBuilder
     func destination(for route: Route, container injected: AppContainer? = nil) -> some View {
@@ -268,8 +262,8 @@ struct MainShellView: View {
             ChannelDetailScreen(id: id, name: name, avatarURL: avatarURL)
         case .playlist(let id, let title, let category, let count, let thumbnailURL):
             PlaylistDetailScreen(id: id, title: title, category: category, count: count, thumbnailURL: thumbnailURL)
-        case .player(let args):
-            Self.playerScreen(for: args, container: injected ?? container)
+        case .player:
+            EmptyView()   // never on a path: `Router.show` puts the player in `nowPlaying` (`PlayerLayer`)
         case .shorts(let args):
             // Owner 2026-12-13: a lone Short (opened from a list, `Router.openVideo`) is local-first like `.player`; a
             // Shorts tab's or Me's keeps streaming, for its swipe queue (the offline path has none).
@@ -336,16 +330,6 @@ private struct MiniRoom: ViewModifier {
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: room).allowsHitTesting(false) }
     }
-}
-
-extension EnvironmentValues {
-    /// T0-1: whether the tab this subtree lives in is the SELECTED one. Written only by
-    /// `railStacks`, which is the one layout that keeps unselected tabs mounted — the compact
-    /// `TabView` never sets it, so its content keeps reading the default and behaves exactly as
-    /// before. `true` is that default for the same reason `isVisible` is false until the first
-    /// `.appear`: a screen with nobody publishing a signal is a screen presented normally
-    /// (a sheet, a preview, a test), and the safe answer there is "you are on screen".
-    @Entry var tabIsSelected: Bool = true
 }
 
 #if DEBUG
