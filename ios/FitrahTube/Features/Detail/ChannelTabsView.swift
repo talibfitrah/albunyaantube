@@ -38,7 +38,6 @@ struct ChannelTabsView: View {
     private var strip: some View {
         if widthClass == .compact {
             ScrollView(.horizontal, showsIndicators: false) { stripButtons }
-                .contentMargins(.bottom, 0, for: .scrollContent)   // the shell's mini-window end room is for vertical lists
         } else {
             stripButtons
         }

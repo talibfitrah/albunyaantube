@@ -57,7 +57,7 @@ struct PlayerScreen: View {
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topLeading) { minimizeButton(fullscreen: false).padding() }
+                    .overlay(alignment: .topLeading) { if !minimized { minimizeButton(fullscreen: false).padding() } }
             }
         }
         // Over every state, not only the video: a mini window that is still loading or shows an error card needs its ✕.
@@ -358,61 +358,63 @@ struct PlayerScreen: View {
                         // (`PlayerHostView.HostedCaptions`), so they travel into AVKit's fullscreen.
                         // Not in the mini window, whose corner is the ✕ (`MiniControls`).
                         if !minimized {
-                        // Owner 2026-12-15 (Android `minimizeButton`): the ⌄ sits on the video at the top start
-                        // corner, opposite this column; no bar is reserved above the video for it. Just below AVKit's
-                        // own top-start buttons (fullscreen, PiP), which cover the corner itself while its controls
-                        // show (measured 2026-12-15: they end 46 pt down on iPhone, 54 pt on iPad).
-                        minimizeButton(fullscreen: fullscreen)
-                            .padding()
-                            .padding(.top, 44)
-                            .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        VStack(alignment: .trailing, spacing: 8) {
-                            // B5 Task 3: FIRST in this same column so it never overlaps the
-                            // controls below, which stay available in fullscreen. Ruling 45's first
-                            // step; forces no orientation (reconciliation note 3).
-                            if fullscreen {
-                                fullscreenExitButton
-                            }
-                            // While audio-only there is no video rendition to cap, no subtitle
-                            // track and no alternate audible group on an m4a item -- every one of
-                            // these controls would be inert, so none of them is shown. The
-                            // audio-only button itself stays, so the user can get back out.
-                            if model.audioOnly {
-                                // A status PILL, stacked with the rest of this
-                                // column, never a fill over the video surface. The surface is
-                                // AVKit's own -- an opaque full-bleed status sat on top of the
-                                // stock transport, so while audio-only there was no way to pause.
-                                // `allowsHitTesting(false)`: chrome, not a control.
-                                statusPill(String(localized: "player_status_audio_only"),
-                                           identifier: "player.audioOnlyPill")
-                                    .allowsHitTesting(false)
-                            } else {
-                                // Rung 2 (progressive, single rendition) shows the persistent pill;
-                                // spec §10's "Rung 2 hides the control" holds unless HD is coming (below).
-                                // Task 7: neither offline -- a saved file has exactly one
-                                // rendition, and the rung-2 pill is a statement about the
-                                // extraction ladder, which an offline open never walked.
-                                // Rung 1 shows the menu once its stream's renditions load (`qualityOptions`
-                                // stays empty for a single rendition -- nothing to choose). Owner report
-                                // 2026-11-03: rung 2 shows it too while HD is on its way (the renditions HD
-                                // brings), above the pill that still says what plays now.
-                                if !model.isOfflinePlayback {
-                                    if !model.qualityOptions.isEmpty { qualityMenu(model) }
-                                    if !isRung1 { rung2Pill }
+                            // Owner 2026-12-15 (Android `minimizeButton`): the ⌄ sits on the video at the top start
+                            // corner, opposite this column; no bar is reserved above the video for it. AVKit's own
+                            // top-start cluster (fullscreen; on iPad with PiP) holds the corner itself: a 38 pt glass
+                            // shape 8 pt in from it (measured 2026-12-15, iPhone 17 and iPad Pro 13"). The ⌄ reads as
+                            // part of it (owner ruling C1): the same diameter and backing, the same start edge, one
+                            // `Spacing.sm` below it.
+                            minimizeButton(fullscreen: fullscreen)
+                                .padding(.leading, Self.avKitInset - Self.minimizeSlop)
+                                .padding(.top, Self.avKitInset + Self.avKitButton + Spacing.sm - Self.minimizeSlop)
+                                .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            VStack(alignment: .trailing, spacing: 8) {
+                                // B5 Task 3: FIRST in this same column so it never overlaps the
+                                // controls below, which stay available in fullscreen. Ruling 45's first
+                                // step; forces no orientation (reconciliation note 3).
+                                if fullscreen {
+                                    fullscreenExitButton
                                 }
-                                AudioLanguageMenu(model: model)
-                                CaptionsMenu(model: model)
+                                // While audio-only there is no video rendition to cap, no subtitle
+                                // track and no alternate audible group on an m4a item -- every one of
+                                // these controls would be inert, so none of them is shown. The
+                                // audio-only button itself stays, so the user can get back out.
+                                if model.audioOnly {
+                                    // A status PILL, stacked with the rest of this
+                                    // column, never a fill over the video surface. The surface is
+                                    // AVKit's own -- an opaque full-bleed status sat on top of the
+                                    // stock transport, so while audio-only there was no way to pause.
+                                    // `allowsHitTesting(false)`: chrome, not a control.
+                                    statusPill(String(localized: "player_status_audio_only"),
+                                               identifier: "player.audioOnlyPill")
+                                        .allowsHitTesting(false)
+                                } else {
+                                    // Rung 2 (progressive, single rendition) shows the persistent pill;
+                                    // spec §10's "Rung 2 hides the control" holds unless HD is coming (below).
+                                    // Task 7: neither offline -- a saved file has exactly one
+                                    // rendition, and the rung-2 pill is a statement about the
+                                    // extraction ladder, which an offline open never walked.
+                                    // Rung 1 shows the menu once its stream's renditions load (`qualityOptions`
+                                    // stays empty for a single rendition -- nothing to choose). Owner report
+                                    // 2026-11-03: rung 2 shows it too while HD is on its way (the renditions HD
+                                    // brings), above the pill that still says what plays now.
+                                    if !model.isOfflinePlayback {
+                                        if !model.qualityOptions.isEmpty { qualityMenu(model) }
+                                        if !isRung1 { rung2Pill }
+                                    }
+                                    AudioLanguageMenu(model: model)
+                                    CaptionsMenu(model: model)
+                                }
+                                if PlayerViewModel.audioOnlyAvailable(for: state) {
+                                    audioOnlyButton(model)
+                                }
                             }
-                            if PlayerViewModel.audioOnlyAvailable(for: state) {
-                                audioOnlyButton(model)
-                            }
+                            .padding()
+                            // The reader below ignores the safe area in fullscreen, so this column
+                            // (exit control first) re-applies the insets to clear the island/corners.
+                            .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
                         }
-                        .padding()
-                        // The reader below ignores the safe area in fullscreen, so this column
-                        // (exit control first) re-applies the insets to clear the island/corners.
-                        .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
-                        }   // !minimized
                     }
                     .aspectRatio(fullscreen && geo.size.height > 0 ? geo.size.width / geo.size.height : 16.0 / 9.0,
                                  contentMode: .fit)
@@ -611,12 +613,20 @@ struct PlayerScreen: View {
         } label: {
             Image(systemName: "chevron.down")
                 .foregroundStyle(.white)
-                .frame(minWidth: 44, minHeight: 44)
-                .background(.black.opacity(0.55), in: Circle())
+                .frame(width: Self.avKitButton, height: Self.avKitButton)
+                .modifier(AVKitBacking())
+                .padding(Self.minimizeSlop)   // a 44 pt target around the 38 pt circle
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(String(localized: "player_action_minimize"))
         .accessibilityIdentifier("player.minimize")
     }
+
+    /// AVKit's top-start buttons: their glass shape's height, and its inset from the video's corner (measured 2026-12-15).
+    static let avKitButton: CGFloat = 38
+    static let avKitInset: CGFloat = 8
+    /// What the ⌄'s 44 pt target adds around its 38 pt circle, on each side.
+    static let minimizeSlop: CGFloat = 3
 
     /// B5 Task 3: the fullscreen exit control -- ≥44 pt tap target on the same scrim chrome as
     /// `qualityMenu`, never on bare video (spec §14). Action: the latch only.
@@ -962,6 +972,17 @@ private struct FixtureQueueSource: PlaylistQueueSource {
 
 /// The mini window's controls over the video (spec: tap to expand, play/pause, ✕ at the top end). Play/pause is hidden
 /// during a cast, so a tap can never start local audio: the TV plays.
+/// AVKit's button backing: its glass on iOS 26, which AVKit draws there; the player's scrim circle before it.
+private struct AVKitBacking: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular, in: .circle).environment(\.colorScheme, .dark)
+        } else {
+            content.background(.black.opacity(0.55), in: Circle())
+        }
+    }
+}
+
 private struct MiniControls: View {
     let model: PlayerViewModel?
 

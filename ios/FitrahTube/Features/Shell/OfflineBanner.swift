@@ -20,6 +20,9 @@ struct OfflineBanner: View {
         .padding(.vertical, Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.errorBackground)
+        // `.contain` first, so the identifier names the banner itself and leaves the text's own.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("offlineBanner")
         // Gate cubic-r3 X2: no interactive content of its own, but `MainShellView` pins this at
         // the same top edge as each tab's `NavigationStack` navigation bar (`.overlay(alignment:
         // .top)`), so without this its full-width background silently swallowed taps meant for

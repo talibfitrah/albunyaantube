@@ -79,7 +79,6 @@ struct SuggestContentScreen: View {
                 .padding(.horizontal, Spacing.md(widthClass))
                 .padding(.top, Spacing.sm)
             }
-            .contentMargins(.bottom, 0, for: .scrollContent)   // the shell's mini-window end room is for vertical lists
         }
     }
 

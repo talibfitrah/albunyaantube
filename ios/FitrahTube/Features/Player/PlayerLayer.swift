@@ -15,8 +15,9 @@ struct PlayerLayer: View {
     @Environment(\.layoutDirection) private var layoutDirection
     /// The layer's area above the tab bar, which the mini window's size and the drag's travel come from.
     @State private var area: CGSize = .zero
-    /// Where the finger has taken the player while dragging.
-    @State private var dragOffset: CGSize = .zero
+    /// Where the finger has taken the player while dragging. A box only `FollowsDrag` reads, so a drag's every frame
+    /// moves the player without re-running this body (and the `PlayerScreen` under it).
+    @State private var drag = DragOffset()
 
     /// The mini window: about 45% of a phone's width, a fixed 320 pt on tablets; always 16:9.
     static func miniSize(shellWidth: CGFloat, widthClass: WidthClass) -> CGSize {
@@ -42,7 +43,7 @@ struct PlayerLayer: View {
         .frame(width: minimized ? mini.width : nil, height: minimized ? mini.height : nil)
         .clipShape(RoundedRectangle(cornerRadius: minimized ? 8 : 0))
         .shadow(color: .black.opacity(minimized ? 0.3 : 0), radius: 8)
-        .offset(dragOffset)
+        .modifier(FollowsDrag(drag: drag))
         .padding([.trailing, .bottom], gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
@@ -59,12 +60,12 @@ struct PlayerLayer: View {
     /// UIKit's (x grows rightwards); SwiftUI mirrors `.offset`'s x in Arabic, so it is mirrored back there.
     private func follow(_ translation: CGSize, minimized: Bool) {
         let x = layoutDirection == .rightToLeft ? -translation.width : translation.width
-        dragOffset = minimized ? CGSize(width: x, height: translation.height) : CGSize(width: 0, height: max(0, translation.height))
+        drag.value = minimized ? CGSize(width: x, height: translation.height) : CGSize(width: 0, height: max(0, translation.height))
     }
 
     private func release(_ outcome: MiniDrag.Outcome) {
         withAnimation(reduceMotion ? nil : .snappy) {
-            dragOffset = .zero
+            drag.value = .zero
             switch outcome {
             case .minimize: router.minimizePlayer()
             case .expand: router.expandPlayer()
@@ -73,6 +74,13 @@ struct PlayerLayer: View {
             }
         }
     }
+}
+
+@Observable final class DragOffset { var value: CGSize = .zero }
+
+private struct FollowsDrag: ViewModifier {
+    let drag: DragOffset
+    func body(content: Content) -> some View { content.offset(drag.value) }
 }
 
 extension EnvironmentValues {

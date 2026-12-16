@@ -231,10 +231,27 @@ final class ScreenshotTests: XCTestCase {
             try write(named: "arrow-\(device)-\(locale.key)-controls-showing", into: directory)
             notes.append("\(locale.key): videoBox=\(box.frame) minimize=\(arrow.frame)")
             XCTAssertTrue(box.frame.contains(arrow.frame), "arrow \(locale.key): the ⌄ is not on the video")
-            XCTAssertLessThan(arrow.frame.minY - box.frame.minY, 64, "arrow \(locale.key): not at the video's top")
-            if locale.key == "en" { XCTAssertLessThan(arrow.frame.midX, box.frame.midX, "arrow en: not top left") }
-            else { XCTAssertGreaterThan(arrow.frame.midX, box.frame.midX, "arrow ar: not top right") }
             XCTAssertGreaterThanOrEqual(arrow.frame.width, 44, "arrow \(locale.key): under 44 pt")
+            // Owner ruling C1: the ⌄'s circle (its 44 pt target less 3 pt a side) is AVKit's top-start cluster's height,
+            // shares its start edge, and sits `Spacing.sm` (8) below it. The cluster is AVKit's unlabelled glass shape
+            // holding the fullscreen button, at the start side of the video's top.
+            let circle = arrow.frame.insetBy(dx: 3, dy: 3)
+            let fullscreenButton = box.buttons["Fullscreen Button"]
+            let cluster = box.otherElements.allElementsBoundByIndex.map { $0.frame }.filter {
+                $0.contains(fullscreenButton.frame) && $0.height < 50 && $0.width < box.frame.width / 2
+            }.min { $0.width < $1.width }
+            notes.append("\(locale.key): cluster=\(String(describing: cluster)) circle=\(circle)")
+            if let cluster {
+                XCTAssertEqual(circle.height, cluster.height, accuracy: 1, "arrow \(locale.key): not the cluster's diameter")
+                XCTAssertEqual(circle.minY, cluster.maxY + 8, accuracy: 1, "arrow \(locale.key): not 8 pt below the cluster")
+                if locale.key == "en" {
+                    XCTAssertEqual(circle.minX, cluster.minX, accuracy: 1, "arrow en: not on the cluster's left edge")
+                } else {
+                    XCTAssertEqual(circle.maxX, cluster.maxX, accuracy: 1, "arrow ar: not on the cluster's right edge")
+                }
+            } else {
+                XCTFail("arrow \(locale.key): AVKit's top-start cluster not found")
+            }
             let videoTop = box.frame.minY
             arrow.tap()
             let mini = app.descendants(matching: .any)["player.mini"]
@@ -284,7 +301,7 @@ final class ScreenshotTests: XCTestCase {
                 notes.append("\(locale.key): home card with mini=\(miniCard) after=\(card.frame)")
                 XCTAssertEqual(miniCard.height, card.frame.height, "mini \(locale.key): a horizontal row changed height")
             } else {
-                notes.append("\(locale.key): home card s1-0 not found")
+                XCTFail("mini \(locale.key): Home's card s1-0 never appeared")
             }
 
             // Tap expands the same video, not restarted.
@@ -309,6 +326,28 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertTrue(mini.waitForNonExistence(timeout: 5), "mini \(locale.key): a sideways fling did not close it")
             XCTAssertFalse(app.buttons["player.minimize"].exists, "mini \(locale.key): the player is still open")
         }
+
+        // A stack opened straight onto a pushed screen (a deep link): the window still sits above the bar or rail, and a
+        // channel tab's list (inside the paging `TabView`) still ends above it.
+        let app = launch(Screen(key: "mini-channel", arguments: ["-fitrah-fake-player", "-fitrah-route", "channel",
+                                                                 "UCfixturechannel", "Fixture Channel"], anchor: .element("")),
+                         locale: Self.locales[0], extraArguments: [])
+        let first = app.descendants(matching: .any)["channel.videos.row.video-0-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 30), "mini channel: no channel videos")
+        first.tap()
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 20), "mini channel: no player")
+        app.buttons["player.minimize"].tap()
+        let mini = app.descendants(matching: .any)["player.mini"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 5), "mini channel: no mini window")
+        let bar = device == "ipad" ? app.descendants(matching: .any)["navigationRail"].frame : app.tabBars.firstMatch.frame
+        XCTAssertFalse(mini.frame.intersects(bar), "mini channel: covers the tab bar or rail \(bar)")
+        let last = app.descendants(matching: .any)["channel.videos.row.video-1-11"]
+        for _ in 0..<40 where !(last.exists && last.isHittable) { app.swipeUp() }
+        app.swipeUp(); app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        notes.append("channel: last row=\(last.frame) mini=\(mini.frame) bar=\(bar)")
+        XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY, "mini channel: the last row ends under the window")
+        try write(named: "mini-\(device)-en-channel-end", into: directory)
     }
 
     /// Plan B1 task 4: proof the quality menu is FitrahTube's own SwiftUI control, not AVKit chrome
@@ -774,16 +813,17 @@ final class ScreenshotTests: XCTestCase {
         let minimize = app.buttons["player.minimize"]
         XCTAssertTrue(minimize.exists, "the player layer never appeared")
         XCTAssertTrue(banner.isHittable, "the transient banner lies under the player")
-        let offline = app.staticTexts["offlineBanner.text"]
+        let offline = app.otherElements["offlineBanner"]
         XCTAssertTrue(offline.waitForExistence(timeout: 10), "the offline banner never showed")
-        // The ⌄ sits on the video (owner 2026-12-15), so the video's own top is where the player starts.
+        // The ⌄ sits on the video (owner 2026-12-15), so the video's own top is where the player starts: right at the
+        // banner's bottom edge, with no strip between them and no overlap.
         let box = app.otherElements["player.videoBox"]
-        XCTAssertLessThanOrEqual(offline.frame.maxY, box.frame.minY + 0.5,
-                                 "the player \(box.frame) starts under the offline banner \(offline.frame)")
+        XCTAssertEqual(offline.frame.maxY, box.frame.minY, accuracy: 0.5,
+                       "the player \(box.frame) does not start at the offline banner's bottom \(offline.frame)")
         XCTAssertLessThanOrEqual(offline.frame.maxY, minimize.frame.minY,
                                  "the video's top controls \(minimize.frame) lie under the offline banner \(offline.frame)")
         let name = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
-        try? "offline banner text=\(offline.frame) videoBox=\(box.frame) minimize=\(minimize.frame)".write(
+        try? "offline banner view=\(offline.frame) videoBox=\(box.frame) minimize=\(minimize.frame)".write(
             to: directory.appendingPathComponent("player-layer-banners-\(name).txt"), atomically: true, encoding: .utf8)
         try write(named: "player-layer-banners-\(name)", into: directory)
     }

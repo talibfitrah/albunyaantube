@@ -130,6 +130,13 @@ struct MainShellView: View {
         .onChange(of: router.selectedTab) { _, newValue in mountedTabs.insert(newValue) }
     }
 
+    private func measureTabBar(_ inset: CGFloat, _ tab: Tab) {
+        if tab == router.selectedTab { tabBarInset = inset }
+    }
+
+    /// The mini window's room at the end of every screen under it (`MiniRoom`); 0 with no window.
+    private var miniRoom: CGFloat { PlayerLayer.miniRoom(router.nowPlaying, shellWidth: shellWidth, widthClass: widthClass) }
+
     /// The rail's width, which everything under it is inset by (`body`); none without a rail, or in fullscreen.
     private var railInset: CGFloat {
         shellLayout == .rail && !router.isFullscreen ? NavigationRailMetrics.width(widthClass) : 0
@@ -140,14 +147,17 @@ struct MainShellView: View {
             // Every screen, not only the root: a stack can open straight onto a pushed screen (a deep link, a route),
             // and only a screen that appears can reach its navigation controller.
             rootView(for: tab)
+                .modifier(MiniRoom(room: miniRoom))
                 .navigationDestination(for: Route.self) {
-                    destination(for: $0).background(RailInset(leading: railInset, top: bannerInset))
+                    destination(for: $0).modifier(MiniRoom(room: miniRoom))
+                        .background(RailInset(leading: railInset, top: bannerInset))
                         .toolbar(router.isFullscreen ? .hidden : .visible, for: .tabBar)
+                        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { measureTabBar($0, tab) }
                 }
                 .background(RailInset(leading: railInset, top: bannerInset))
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
-                    if tab == router.selectedTab { tabBarInset = $0 }
-                }
+                // On the pushed screens too: a stack opened straight onto one never lays its root out, and the mini
+                // window then sat over the tab bar (measured 2026-12-15, `-fitrah-route channel`).
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { measureTabBar($0, tab) }
                 // The fullscreen layer covers the bar, but only hiding it (from the stack's top screen, so on every
                 // screen) takes it from VoiceOver: `accessibilityHidden` on the `TabView` does not reach the UIKit bar
                 // (measured 2026-12-15, `testPlayerB5Task4IPhone`).
@@ -158,14 +168,6 @@ struct MainShellView: View {
         // background, so the band around the bar matches it.
         .overlay { if router.nowPlaying?.minimized == false { Color.background.ignoresSafeArea() } }
         .accessibilityHidden(router.nowPlaying?.minimized == false)
-        // The mini window floats over the stack, so every list on it, pushed screens included, leaves room at its end
-        // for the last item to scroll clear of the window (owner 2026-12-15, "same as YouTube"). Nothing moves when it
-        // appears; with no window the room is 0. A horizontal row inside a vertical scroll view is left alone (the outer
-        // one takes the margin); one outside it would grow by the room, so those two zero it (`ChannelTabsView.strip`,
-        // `SuggestContentScreen.chips`). `ScrollGeometry.contentSize` leaves the margin out, so autofill's fit check
-        // (`onContentFits`) never counts the room as content (both measured 2026-12-15).
-        .contentMargins(.bottom, PlayerLayer.miniRoom(router.nowPlaying, shellWidth: shellWidth, widthClass: widthClass),
-                        for: .scrollContent)
         // Task 8 (spec §10): the mini controller pinned above the tab bar while a session is
         // active. `safeAreaInset` INSIDE the tab's stack, not an overlay on the shell: the stack's
         // content area ends above the tab bar, so this is what "above the tab bar" means in both
@@ -313,6 +315,19 @@ struct MainShellView: View {
         }
     }
 
+}
+
+/// The mini window floats over the stacks, so every screen on them, pushed ones included, ends above it (owner
+/// 2026-12-15, "same as YouTube"): a list's last item scrolls clear of it (Android `padListEnds`). On each screen and
+/// not on the stack, which does not pass a safe-area inset into its screens' scroll views; and not `.contentMargins`,
+/// which is environment and so also reached every sheet's scroll view and every horizontal row outside a vertical one
+/// (all measured 2026-12-15). Autofill's fit check (`onContentFits`) compares content with the scroll view's full
+/// height, so it is unchanged.
+private struct MiniRoom: ViewModifier {
+    let room: CGFloat
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: room).allowsHitTesting(false) }
+    }
 }
 
 extension EnvironmentValues {
