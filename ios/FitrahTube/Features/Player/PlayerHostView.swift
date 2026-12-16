@@ -317,6 +317,9 @@ struct PlayerHostView: UIViewControllerRepresentable {
     private func applyCaptionsHandoff(to controller: AVPlayerViewController) {
         guard let player = controller.player, player !== model.currentPlayer else { return }
         model.currentPlayer = player
+        // A held screen's builder starts nothing, so a new player already playing here started unheld; the hold it now
+        // has is the play watcher's, set while this screen's player was still unknown to it (`Router.pauseOthers`).
+        if player.rate != 0 { model.heldByOpen = false }
     }
 
     /// Holds the one `NWPathMonitor` this host needs for `QualityOption.apply`'s cellular/Low-Data

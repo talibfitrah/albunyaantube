@@ -987,6 +987,35 @@ struct PlayerHostTests {
         #expect(Self.playingCount([first, opened]) == 1, "the covered screen's first stream played under the opened one")
     }
 
+    /// H1: a start that is no open (a Short's play, the mini's Play) holds the screens it pauses, as an open does. The
+    /// covered screen's stream lands after the other player started, and its fresh player stays paused.
+    @Test(.timeLimit(.minutes(1))) func aStreamLandingAfterAnotherPlayerStartedStaysPaused() async throws {
+        let resolver = RecordingResolver(.progressive)
+        resolver.playedURL = try Self.fixtureURL()
+        resolver.hold("86BEvUxr1LE")
+        let covered = PlayerViewModel(resolver: resolver, settings: Self.settings(),
+                                      args: PlayerArgs(videoId: "86BEvUxr1LE"))
+        let opening = Task { await covered.open() }
+        await resolver.waitUntilCalled(count: 1)
+
+        let players = NSHashTable<AVPlayer>.weakObjects()
+        let router = Router(players: players)
+        let (started, server) = try await Self.openedPlayer()
+        defer { started.pause(); server.stop() }
+        started.pause()
+        players.add(started)
+        started.play()   // the user's Play on the other screen
+        resolver.release(id: "86BEvUxr1LE")
+        await opening.value
+        let window = Self.host(covered)
+        defer { Self.unhost(window) }
+        let first = try await Self.hostedPlayer(covered)
+
+        #expect(started.rate > 0, "the player the user started plays")
+        #expect(Self.playingCount([first, started]) == 1, "the covered screen's stream played under the one started")
+        withExtendedLifetime(router) {}
+    }
+
     /// An auto-advance whose next lecture lands after a newer open paused the screen: "a different
     /// video always starts" played it under the opened one. The clip plays out for real, so the end,
     /// the advance and the update pass are all the app's.

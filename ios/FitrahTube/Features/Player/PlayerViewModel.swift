@@ -474,7 +474,8 @@ extension StreamState {
     /// session's resume (`apply`). Only the user's Play releases it: an Up Next or Retry tap (`PlayerScreen`), or the
     /// player seen starting again (its play button, PiP, the lock screen; the host's time observer). A back-navigation
     /// therefore finds the screen paused, as it always did. Also set by a pause while the next lecture still resolves
-    /// (a lock-screen skip, an auto-advance: `PlayerHostView.policyHandler`), so that lecture lands paused.
+    /// (a lock-screen skip, an auto-advance: `PlayerHostView.policyHandler`), so that lecture lands paused, and by
+    /// another screen's player starting (`Router.pauseOthers`).
     var heldByOpen = false
     /// The user closed the player (`Router.closePlayer`) or opened another video or a Short over it (`Router.show`): its
     /// host's teardown then ends a live PiP window instead of leaving it playing (`PiPDismantlePolicy`).

@@ -99,6 +99,9 @@ nonisolated struct NowPlaying: Equatable {
     private func pauseOthers(_ started: AVPlayer?) {
         guard let started, started.rate != 0, players.contains(started) else { return }
         players.allObjects.filter { $0 !== started }.forEach { $0.pause() }
+        // And holds their screens, as an open does (H1): a start already in flight on one (its stream landing, an advance,
+        // recovery, the cast hand-back) must not take over from the one just started. The user's Play releases it.
+        PlayerViewModel.all.allObjects.filter { $0.currentPlayer !== started }.forEach { $0.heldByOpen = true }
     }
 
     nonisolated struct ScrollToTopSignal: Equatable {
