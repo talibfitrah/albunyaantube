@@ -72,7 +72,7 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
   today's look).
 - Minimized: the container animates (platform `View.animate()` / `ChangeBounds`, no new dependency) to a
   16:9 window at the bottom end corner, above the bottom nav, with `spacing_md` margin. Phone width is about 45%
-  of the screen; on tablets it's a fixed width (builder's call, around 320dp). The player's scroll area and app bar are
+  of the screen's short edge, the same size turned; on tablets it's a fixed width (builder's call, around 320dp). The player's scroll area and app bar are
   hidden; only `PlayerView` remains, with controls replaced by the mini overlay (play/pause, ✕ top end).
   It floats over the screen underneath (owner 2026-12-15); while it is shown, `categoriesFab`
   (`fragment_channels_new.xml`) and `fabSubmit` (`fragment_my_submissions.xml`) are raised above it.
@@ -109,6 +109,10 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
   tab's path.
 - Existing PiP (`PiPDismantlePolicy`), cast (`CastOwnership`), background audio and sign-out stop
   (`stopAllPlayback`) keep working; sign-out also clears the slot.
+- Owner rulings 2026-12-15/16: there is no separate minimize bar. The ⌄ sits on the video, below AVKit's top-start
+  buttons (AVKit has no API to hide its own buttons or to report whether they show), and stays visible while the
+  player is expanded; the video fills the old bar's space. ✕ ends a live PiP window, and so do replacing the video
+  and opening a Short. The phone mini window's width is 45% of the short edge, as on Android.
 
 ## Constraints
 
@@ -142,7 +146,7 @@ points are already funnels: Android `VideoOpener.open` and the `action_global_pl
 - Tapping a tab/rail item (or reselecting the current one) while expanded minimizes the player, then does the
   tab's normal action. The player is never destroyed by tab navigation.
 - iOS: the expanded player has no navigation bar of its own any more (it is outside every `NavigationStack`).
-  Its leading button becomes a ⌄ "minimize" chevron (YouTube's), and the edge swipe is disabled while expanded so
+  A ⌄ "minimize" chevron (YouTube's) sits on the video instead (owner ruling above), and the edge swipe is disabled while expanded so
   it can't pop the hidden tab stack underneath.
 - Casting: minimizing during a cast still shows the mini window. Its play/pause is hidden while casting (the
   remote and the expanded player drive the TV), so a tap can never start local audio. On iOS, the shell's existing cast strip is hidden while the mini window exists, so they never stack.

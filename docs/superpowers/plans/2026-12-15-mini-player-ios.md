@@ -13,6 +13,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-14-mini-player-design.md`
 
+**Owner rulings after this plan (2026-12-15/16), which override the task text below:**
+- There is no separate minimize bar. The ⌄ sits on the video, below AVKit's top-start buttons (AVKit has no API to hide its own buttons or to report whether they show), and stays visible while the player is expanded. The video fills the old bar's space.
+- ✕ ends a live PiP window. So do replacing the video and opening a Short.
+- The phone mini window is 45 % of the shell's short edge (the same size turned), not of its width.
+
 ## Global Constraints
 
 - iPhone and iPad (iOS has no TV target). No new dependencies.
@@ -30,8 +35,8 @@
 2. **Crossing 600 pt (iPad Split View resize) while playing.** The same `AVPlayer` must keep playing, with no second player and no restart. That is the whole point of putting the layer outside `layoutBody`. UI check in Task 4.
 3. **The edge swipe on the expanded player.** It must not pop the hidden tab stack underneath. UI test in Task 4, with the fix decided there.
 4. **Cast while minimized.** The shell's cast strip must not stack with the mini window; the strip hides while `nowPlaying != nil`. Test in Task 2.
-6. **Lists under the mini window** (Android 1.0.14 lesson): the last item of every vertical list must scroll clear of the mini; lists that already end behind the tab bar on iPhone are the same bug. Task 3 + Task 4 check 7.
 5. **A Short opened from any path** (Up next, channel Shorts tab, deep link, Shorts overlay). Every `.shorts` goes through `Router.show`, which clears the slot. Test in Task 1.
+6. **Lists under the mini window** (Android 1.0.14 lesson): the last item of every vertical list must scroll clear of the mini; lists that already end behind the tab bar on iPhone are the same bug. Task 3 + Task 4 check 7.
 
 ---
 
@@ -239,8 +244,8 @@ Expected: build FAIL (`nowPlaying` undefined).
   3. `testMiniCloseStops`: tap `player.mini.close`. `player.mini` is gone and the probe shows nothing playing.
   4. `testEdgeSwipeOnExpandedPlayerDoesNotPopTab`: push a channel, open the player, edge-swipe from the leading edge over the player, then tap `player.minimize`. The channel screen is still showing. Run in en and ar.
   5. `testTapMiniExpands`: tap `player.mini`; `player.minimize` exists.
-  7. `testListEndsAboveMini`: minimize, open a finite list (Favorites or a channel's Playlists tab), scroll to the end; the last cell's frame ends above `player.mini`'s frame. Close the mini; the extra room is gone.
   6. `testIPadSplitResizeKeepsOnePlayer`: iPad only (skip on iPhone). Open, then change the window size across 600 pt with the same mechanism the rail checks in `ShortsGestureChecks` use. Exactly one player playing, no restart.
+  7. `testListEndsAboveMini`: minimize, open a finite list (Favorites or a channel's Playlists tab), scroll to the end; the last cell's frame ends above `player.mini`'s frame. Close the mini; the extra room is gone.
 
 - [ ] **Step 2: Run them.**
 Run: `FITRAH_PLAYER_CHECKS=1 xcodebuild test-without-building -project ios/FitrahTube.xcodeproj -scheme FitrahTube -derivedDataPath ios/DerivedData -testPlan FitrahTubeUITests -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:FitrahTubeUITests/MiniPlayerChecks`. Build first with `ios/scripts/test.sh`'s `build-for-testing` line. Repeat with `name=iPad Pro 13-inch (M5)`.
