@@ -1,0 +1,21 @@
+ios/FitrahTube/App/LaunchArguments.swift
+  s_184299b43ef432::t_da61f1d8076ff0 14-23
+ios/FitrahTube/App/Router.swift
+  s_184299b43ef432::t_02a4c0c5bb597e 86-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "29ca6e47d9c4cfa040c104e9966b5a60b813e184",
+  "prompts": {},
+  "sessions": {
+    "s_184299b43ef432": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a78fef89f7b88254b",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
