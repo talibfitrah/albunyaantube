@@ -282,12 +282,12 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
     private fun layOutPlayer(mode: NowPlaying.Mode) {
         val overlay = playerOverlay ?: return
         val params = overlay.layoutParams as CoordinatorLayout.LayoutParams
+        val rail = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
         if (mode == NowPlaying.Mode.MINIMIZED) {
             val gap = resources.getDimensionPixelSize(R.dimen.spacing_md)
             params.width = overlay.miniWidth
             params.height = params.width * 9 / 16
             val corner = nowPlaying.miniCorner
-            val rail = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
             params.gravity = (if (corner.top) Gravity.TOP else Gravity.BOTTOM) or (if (corner.end) Gravity.END else Gravity.START)
             params.marginStart = if (corner.end) 0 else rail + gap
             params.marginEnd = if (corner.end) gap else 0
@@ -299,7 +299,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             params.height = ViewGroup.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.NO_GRAVITY
             // Beside the rail like the tabs, or over it in fullscreen (setBottomNavVisibility moves the tabs).
-            params.marginStart = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+            params.marginStart = rail
             params.marginEnd = 0
             params.topMargin = 0
             params.bottomMargin = 0

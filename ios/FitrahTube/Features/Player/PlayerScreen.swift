@@ -337,7 +337,7 @@ struct PlayerScreen: View {
                             // where AVKit draws its own top-start cluster (fullscreen; on iPad with PiP), a 38 pt glass
                             // shape 8 pt in, which no public API moves or hides (safe-area insets move only its bottom
                             // bar, measured 2026-12-16). So the ⌄ takes its place at its size, over AVKit's fullscreen
-                            // button, and `fullscreenEnterButton` in this column stands in for that button.
+                            // button, and `fullscreenEnterButton` beside this column stands in for that button.
                             minimizeButton(fullscreen: fullscreen)
                                 .padding(.leading, Self.avKitInset - Self.minimizeSlop)
                                 .padding(.top, Self.avKitInset - Self.minimizeSlop)
@@ -347,41 +347,41 @@ struct PlayerScreen: View {
                             // which stay available in fullscreen; beside, not first in it, so the column is no
                             // taller on a small iPhone's video (2026-12-16).
                             HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .trailing, spacing: 8) {
-                                // While audio-only there is no video rendition to cap, no subtitle
-                                // track and no alternate audible group on an m4a item -- every one of
-                                // these controls would be inert, so none of them is shown. The
-                                // audio-only button itself stays, so the user can get back out.
-                                if model.audioOnly {
-                                    // A status PILL, stacked with the rest of this
-                                    // column, never a fill over the video surface. The surface is
-                                    // AVKit's own -- an opaque full-bleed status sat on top of the
-                                    // stock transport, so while audio-only there was no way to pause.
-                                    // `allowsHitTesting(false)`: chrome, not a control.
-                                    statusPill(String(localized: "player_status_audio_only"),
-                                               identifier: "player.audioOnlyPill")
-                                        .allowsHitTesting(false)
-                                } else {
-                                    // Rung 2 (progressive, single rendition) shows the persistent pill;
-                                    // spec §10's "Rung 2 hides the control" holds unless HD is coming (below).
-                                    // Task 7: neither offline -- a saved file has exactly one
-                                    // rendition, and the rung-2 pill is a statement about the
-                                    // extraction ladder, which an offline open never walked.
-                                    // Rung 1 shows the menu once its stream's renditions load (`qualityOptions`
-                                    // stays empty for a single rendition -- nothing to choose). Owner report
-                                    // 2026-11-03: rung 2 shows it too while HD is on its way (the renditions HD
-                                    // brings), above the pill that still says what plays now.
-                                    if !model.isOfflinePlayback {
-                                        if !model.qualityOptions.isEmpty { qualityMenu(model) }
-                                        if !isRung1 { rung2Pill }
+                                VStack(alignment: .trailing, spacing: 8) {
+                                    // While audio-only there is no video rendition to cap, no subtitle
+                                    // track and no alternate audible group on an m4a item -- every one of
+                                    // these controls would be inert, so none of them is shown. The
+                                    // audio-only button itself stays, so the user can get back out.
+                                    if model.audioOnly {
+                                        // A status PILL, stacked with the rest of this
+                                        // column, never a fill over the video surface. The surface is
+                                        // AVKit's own -- an opaque full-bleed status sat on top of the
+                                        // stock transport, so while audio-only there was no way to pause.
+                                        // `allowsHitTesting(false)`: chrome, not a control.
+                                        statusPill(String(localized: "player_status_audio_only"),
+                                                   identifier: "player.audioOnlyPill")
+                                            .allowsHitTesting(false)
+                                    } else {
+                                        // Rung 2 (progressive, single rendition) shows the persistent pill;
+                                        // spec §10's "Rung 2 hides the control" holds unless HD is coming (below).
+                                        // Task 7: neither offline -- a saved file has exactly one
+                                        // rendition, and the rung-2 pill is a statement about the
+                                        // extraction ladder, which an offline open never walked.
+                                        // Rung 1 shows the menu once its stream's renditions load (`qualityOptions`
+                                        // stays empty for a single rendition -- nothing to choose). Owner report
+                                        // 2026-11-03: rung 2 shows it too while HD is on its way (the renditions HD
+                                        // brings), above the pill that still says what plays now.
+                                        if !model.isOfflinePlayback {
+                                            if !model.qualityOptions.isEmpty { qualityMenu(model) }
+                                            if !isRung1 { rung2Pill }
+                                        }
+                                        AudioLanguageMenu(model: model)
+                                        CaptionsMenu(model: model)
                                     }
-                                    AudioLanguageMenu(model: model)
-                                    CaptionsMenu(model: model)
+                                    if PlayerViewModel.audioOnlyAvailable(for: state) {
+                                        audioOnlyButton(model)
+                                    }
                                 }
-                                if PlayerViewModel.audioOnlyAvailable(for: state) {
-                                    audioOnlyButton(model)
-                                }
-                            }
                                 if fullscreen {
                                     fullscreenExitButton
                                 } else {
@@ -390,7 +390,7 @@ struct PlayerScreen: View {
                             }
                             .padding()
                             // The reader below ignores the safe area in fullscreen, so this column
-                            // (exit control first) re-applies the insets to clear the island/corners.
+                            // (the fullscreen button beside it) re-applies the insets to clear the island/corners.
                             .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
                         }
                     }
@@ -627,7 +627,8 @@ struct PlayerScreen: View {
     static let minimizeSlop: CGFloat = 3
 
     /// B5 Task 3: the fullscreen exit control -- ≥44 pt tap target on the same scrim chrome as
-    /// `qualityMenu`, never on bare video (spec §14). Action: the latch only.
+    /// `qualityMenu`, never on bare video (spec §14). Action: [exitFullscreen], the latch, and back upright after the
+    /// button's own turn.
     private var fullscreenExitButton: some View {
         Button {
             exitFullscreen()

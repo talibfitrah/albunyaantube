@@ -53,6 +53,12 @@ class NowPlayingTest {
         n.open(bundleOf("videoId" to "a", PlayerFragment.ARG_LIVE_LINK to true))
         assertEquals(3L, s.openId)
     }
+    @Test fun aTopCornerLeavesNoRoomAtTheListEnd() {
+        n.setMiniClearance(300); n.open(v("a")); n.minimize(); assertEquals(300, n.miniClearancePx.value)
+        n.miniCorner = NowPlaying.MiniCorner(top = true); assertEquals(0, n.miniClearancePx.value)
+        n.miniCorner = NowPlaying.MiniCorner(top = false); assertEquals(300, n.miniClearancePx.value)
+        n.expand(); assertEquals(0, n.miniClearancePx.value)
+    }
     @Test fun minimizeAndExpandOnlyFromTheOtherMode() { n.minimize(); assertEquals(NONE, s.mode); n.open(v("a")); n.expand(); assertEquals(EXPANDED, s.mode) }
     @Test fun stepAsideMinimizesOnPhone() { n.open(v("a")); assertTrue(n.stepAside(isTv = false)); assertEquals(MINIMIZED, s.mode); assertFalse(n.stepAside(false)) }
     @Test fun stepAsideClosesOnTv() { n.open(v("a")); assertTrue(n.stepAside(isTv = true)); assertEquals(NONE, s.mode) }

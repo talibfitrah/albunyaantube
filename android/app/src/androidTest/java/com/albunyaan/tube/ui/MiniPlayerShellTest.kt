@@ -1,21 +1,22 @@
 package com.albunyaan.tube.ui
 
-import android.view.Display
-import android.hardware.display.DisplayManager
-import android.graphics.Point
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Application
-import android.app.UiAutomation
 import android.app.LocaleManager
+import android.app.UiAutomation
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.drawable.ColorDrawable
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
-import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.os.SystemClock
+import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -24,9 +25,9 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.PopupMenu
 import android.widget.TextView
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.ViewCompat
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -53,17 +54,21 @@ import com.albunyaan.tube.download.DownloadRequest
 import com.albunyaan.tube.download.DownloadStatus
 import com.albunyaan.tube.launchFragmentInHiltContainer
 import com.albunyaan.tube.player.PlaybackService
+import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.ui.detail.ChannelDetailFragment
 import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.shorts.VideoOpener
-import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.ui.utils.isTablet
+import com.albunyaan.tube.util.DeviceConfig
 import com.albunyaan.tube.util.eventually
 import com.albunyaan.tube.util.playSilence
 import com.albunyaan.tube.util.silenceFile
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,8 +82,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import javax.inject.Inject
 
 /** The shell hosts one player above the tabs: full size, or a mini window in the end corner above the nav. */
 @HiltAndroidTest
@@ -530,6 +533,32 @@ class MiniPlayerShellTest {
         assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
     }
 
+    /** In Arabic the screen's left is the end: the corner keeps the language's sides, clear of the rail on the right. */
+    @Test
+    fun draggingTheMiniWindowMovesItToThatCornerInArabic() {
+        val locales = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(LocaleManager::class.java)
+        try {
+            locales.applicationLocales = LocaleList.forLanguageTags("ar")
+            launchAndOpen()
+            onShell { nowPlaying.minimize() }
+            assertMiniInEndCorner(rtl = true)
+            dragMini(toX = 0.85f, toY = 0.15f, ms = 1_000)
+            eventually {
+                onShell { shell ->
+                    val overlay = shell.requireView().findViewById<View>(R.id.playerOverlay)
+                    val bars = ViewCompat.getRootWindowInsets(overlay)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+                    val margin = shell.resources.getDimensionPixelSize(R.dimen.spacing_md)
+                    val rail = (shell.requireView().findViewById<View>(R.id.main_shell_nav_host).layoutParams as ViewGroup.MarginLayoutParams).marginStart
+                    assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner)
+                    assertEquals("right", (overlay.parent as View).width - bars.right - rail - margin, overlay.right)
+                    assertEquals("top", bars.top + margin, overlay.top)
+                }
+            }
+        } finally {
+            locales.applicationLocales = LocaleList.getEmptyLocaleList()
+        }
+    }
+
     @Test
     fun throwingTheMiniWindowOffTheSideClosesIt() {
         launchAndOpen()
@@ -566,6 +595,62 @@ class MiniPlayerShellTest {
             eventually(timeoutMs = 10_000) { assertTrue(onShell { playing.isPlaying && playing.currentPosition > before }) }
         } finally {
             scenario!!.onActivity { it.moveTaskToBack(true) }
+        }
+    }
+
+    /** Closing the floating window stops the video, as on YouTube: no sound plays on with nothing on screen. */
+    @Test
+    fun closingTheFloatingWindowStopsTheVideo() {
+        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
+        TestDownloadModule.fakeRepository.emit(
+            listOf(DownloadEntry(DownloadRequest("download-10", "Saved", "lecture_10", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
+        )
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-10")) }
+        playerShown()
+        // The system's own view of sound playing: still true for a player rebuilt with a tablet's activity.
+        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
+        eventually(timeoutMs = 10_000) { assertTrue("never played", audio.isMusicActive) }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        eventually(timeoutMs = 10_000) { scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) } }
+        SystemClock.sleep(1_500) // the window settles in its corner
+        val window = IntArray(2)
+        scenario!!.onActivity {
+            val decor = it.window.decorView
+            decor.getLocationOnScreen(window)
+            window[0] += decor.width / 2
+            window[1] += decor.height / 2
+        }
+        // Drag the window onto the system's dismiss target, bottom centre, as a user closes it.
+        val screen = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        automation.executeShellCommand("input swipe ${window[0]} ${window[1]} ${screen.centerX()} ${screen.bottom - screen.height() / 12} 1500").close()
+        eventually(timeoutMs = 10_000) { assertFalse("still playing after the window closed", audio.isMusicActive) }
+    }
+
+    /** With Background play off, leaving the app never floats the video: the setting is the user's no. */
+    @Test
+    fun leavingWithBackgroundPlayOffDoesNotFloat() {
+        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = SettingsPreferences(context)
+        runBlocking { prefs.setBackgroundPlay(false) }
+        try {
+            val file = silenceFile(context)
+            TestDownloadModule.fakeRepository.emit(
+                listOf(DownloadEntry(DownloadRequest("download-9", "Saved", "lecture_9", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
+            )
+            scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+            onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-9")) }
+            playerShown()
+            val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
+            eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying }) }
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            SystemClock.sleep(3_000) // the system floats within a second when it does
+            scenario!!.onActivity { assertFalse("floated with Background play off", it.isInPictureInPictureMode) }
+        } finally {
+            runBlocking { prefs.setBackgroundPlay(SettingsPreferences.DEFAULT_BACKGROUND_PLAY) }
         }
     }
 

@@ -2273,18 +2273,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         !viewModel.state.value.audioOnly && backgroundPlay && !DeviceConfig.isTV(requireContext()) &&
         requireContext().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) // Android 8 throws without
 
-    /** Android 12+: the system floats the video on its own Home gesture, and only then (not for a share sheet). */
+    /** Android 12+: the system floats the video on its own Home gesture. Never called without the feature: the system throws. */
     private fun syncAutoPictureInPicture(allowed: Boolean = floatsOnLeave()) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            activity?.packageManager?.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
+        ) {
             activity?.setPictureInPictureParams(pictureInPictureParams().setAutoEnterEnabled(allowed).build())
         }
     }
 
-    /**
-     * Before Android 12, from [MainActivity.onUserLeaveHint].
-     * ponytail: there the hint also comes for a screen the app opens itself (a share sheet, Import's Google consent), which then floats a playing video too; Android 12+
-     * ([syncAutoPictureInPicture]) does not. Upgrade if it matters: skip the hint after the app's own startActivity.
-     */
+    /** Before Android 12, from [MainActivity.onUserLeaveHint]: the user leaving, never a screen the app opens itself. */
     fun enterPictureInPictureOnLeave() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && floatsOnLeave()) enterPictureInPicture()
     }

@@ -83,9 +83,9 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
             }
             MotionEvent.ACTION_UP -> {
                 track(ev)
-                if (dragging) release(dy)
+                if (dragging) release(dy) else if (translationX != 0f || translationY != 0f) springBack() // a tap mid-glide
             }
-            MotionEvent.ACTION_CANCEL -> if (dragging) springBack()
+            MotionEvent.ACTION_CANCEL -> if (dragging || translationX != 0f || translationY != 0f) springBack()
         }
         return true
     }

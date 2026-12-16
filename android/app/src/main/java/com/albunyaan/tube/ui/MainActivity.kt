@@ -3,6 +3,7 @@ package com.albunyaan.tube.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.IntentSender
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -313,6 +314,19 @@ class MainActivity : AppCompatActivity() {
             ?.childFragmentManager?.primaryNavigationFragment as? MainShellFragment
         (shell?.childFragmentManager?.findFragmentById(R.id.playerOverlay) as? PlayerFragment)?.enterPictureInPictureOnLeave()
     }
+
+    // A screen the app opens itself (a share sheet, Google's consent) is not the user leaving: no hint, no float.
+    @Deprecated("Fragments and result launchers still start through it")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) =
+        super.startActivityForResult(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), requestCode, options)
+
+    @Deprecated("IntentSender result launchers still start through it")
+    override fun startIntentSenderForResult(
+        intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?,
+    ) = super.startIntentSenderForResult(
+        intent, requestCode, fillInIntent,
+        flagsMask or Intent.FLAG_ACTIVITY_NO_USER_ACTION, flagsValues or Intent.FLAG_ACTIVITY_NO_USER_ACTION, extraFlags, options,
+    )
 
     public override fun onNewIntent(intent: Intent) {
         intent.dropNavigationExtras()
