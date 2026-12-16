@@ -1,0 +1,34 @@
+ios/FitrahTubeTests/RouterTests.swift
+  s_4e621dc54a08bd::t_338c8d1450a5e8 205-206,208-209
+  s_4e621dc54a08bd::t_fdec1cd64eb1a0 53,117,124,134,149,167,182,215,225,233,241,249,257,266,279,295,308,322,335
+ios/FitrahTubeTests/BackgroundPlaybackControllerTests.swift
+  s_4e621dc54a08bd::t_53df1ca4913b90 425,433,453
+ios/FitrahTubeTests/CastSessionTests.swift
+  s_4e621dc54a08bd::t_2fe20d0510be1f 1483,1510
+ios/FitrahTubeTests/PlayerHostTests.swift
+  s_4e621dc54a08bd::t_bed9ae32f4cd6a 953,977,1041,1063,1085,1107,1123,1151,1172,1197
+ios/FitrahTubeTests/RootViewDestinationTests.swift
+  s_4e621dc54a08bd::t_26382a926e3669 174,206
+ios/FitrahTubeTests/ShortsDetectorTests.swift
+  s_4e621dc54a08bd::t_054579e1af30c7 81
+ios/FitrahTubeTests/Support/PlayerTestDoubles.swift
+  s_4e621dc54a08bd::t_2eb219615c8bd0 1,307-316
+ios/FitrahTubeUITests/ScreenshotTests.swift
+  s_4e621dc54a08bd::t_5376f4d22e44e9 303,316-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "794dee0c0a08ceb04f19f6982668754b1636903f",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
