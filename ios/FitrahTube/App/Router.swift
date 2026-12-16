@@ -37,7 +37,8 @@ nonisolated struct NowPlaying: Equatable {
     /// (`isPlaying`), any other open replaces it, a Short or sign-out clears it, and any other navigation minimizes it.
     private(set) var nowPlaying: NowPlaying?
     /// The video the player is on now: the one it opened with, until its screen reports another (Up next, an advance,
-    /// the saved copy it chose). Android `NowPlaying.playingVideoId`.
+    /// the saved copy it chose) or none, once its queue ended (`PlayerViewModel.playingArgs`). Android
+    /// `NowPlaying.playingVideoId`.
     @ObservationIgnored var playingArgs: PlayerArgs?
     /// Counts the opens that replace the player: the player layer's identity, so an open equal to the one before (Play
     /// all again) still builds a new player. Android `NowPlaying.State.openId`.
@@ -112,9 +113,9 @@ nonisolated struct NowPlaying: Equatable {
     func push(_ route: Route, playback: Bool = false) {
         switch route {
         case .player(let args) where !playback:
-            if isPlaying(args) { return expandPlayer() }
             let tab = selectedTab
-            openVideo(args) { [weak self] in self?.show(route, on: tab) }
+            // Shorts first (G3, owner 2026-12-13): a Short the regular player plays still opens in the Shorts screen.
+            openVideo(args) { [weak self] in self?.isPlaying(args) == true ? self?.expandPlayer() : self?.show(route, on: tab) }
         case .shorts(let args):
             // The channel Shorts tab's and Me's Shorts rows are Shorts by their source; a bare deep link may not be.
             if args.queueChannelId != nil || args.queueItems != nil {

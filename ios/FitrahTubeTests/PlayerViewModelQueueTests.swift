@@ -201,6 +201,17 @@ struct PlayerViewModelQueueTests {
         #expect(vm.args.videoId == "b")
     }
 
+    /// G2 (Cubic P2): a finished queue plays nothing, so a tap on its last video opens it anew (`Router.isPlaying`)
+    /// instead of only expanding the "queue ended" card.
+    @Test func anEndedQueueHasNoVideoPlaying() async {
+        let (vm, _) = makeModel(args: .init(videoId: "a", playlistId: "PL"), queue: ["a"])
+        await vm.open()
+        #expect(vm.playingArgs == vm.args)
+        await vm.playToEnd()
+        #expect(vm.state == .queueEnded)
+        #expect(vm.playingArgs == nil)
+    }
+
     @Test func endOfItemWithAnExhaustedQueueStopsInsteadOfLooping() async {
         // `PlayerViewModel.kt:1920-1923`: no next item, no more pages -> playback stops. On iOS that
         // must NOT be `.idle` (reconciliation note 9: `.idle` renders as an eternal "Loading..."

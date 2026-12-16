@@ -479,6 +479,9 @@ extension StreamState {
     /// The user closed the player (`Router.closePlayer`) or opened another video or a Short over it (`Router.show`): its
     /// host's teardown then ends a live PiP window instead of leaving it playing (`PiPDismantlePolicy`).
     var closed = false
+    /// The video a tap finds playing here (`Router.playingArgs`): none once the queue ended, so a tap on its last video
+    /// opens it anew (G2). An error is still this video: its card's Retry resolves it again, as a new open would.
+    var playingArgs: PlayerArgs? { state == .queueEnded ? nil : args }
     /// Every player screen's model, weakly: what a video open holds.
     static let all = NSHashTable<PlayerViewModel>.weakObjects()
 

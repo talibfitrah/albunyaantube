@@ -103,6 +103,19 @@ import Testing
         #expect(router.paths[.home] == [.shorts(PlayerArgs(videoId: Self.short, title: "T", channelName: "Uploader"))])
     }
 
+    /// G3 (owner 2026-12-13, every Short opens in the Shorts player): Play all plays a playlist whose first video is a
+    /// Short in the regular player; a plain tap on that row then still opens the Shorts screen, not the regular player.
+    /// Shorts first, then the same-video check, as Android's `VideoOpener`.
+    @Test func aShortTheRegularPlayerPlaysStillOpensInTheShortsScreen() async {
+        let router = Self.router([Self.ok])
+        router.push(.player(Self.playlistRow(Self.short)), playback: true)
+        router.minimizePlayer()
+        router.push(.player(Self.playlistRow(Self.short)))
+        await router.pendingOpen?.value
+        #expect(router.paths[.home] == [.shorts(PlayerArgs(videoId: Self.short, title: "T", channelName: "Uploader"))])
+        #expect(router.nowPlaying == nil)
+    }
+
     @Test func aRegularVideoOpensThePlayerUnchanged() async {
         let router = Self.router([Self.redirect("https://www.youtube.com/watch?v=\(Self.regular)")])
         router.push(.player(Self.playlistRow(Self.regular)))
