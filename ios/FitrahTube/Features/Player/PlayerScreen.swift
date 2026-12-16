@@ -62,6 +62,8 @@ struct PlayerScreen: View {
         }
         // Over every state, not only the video: a mini window that is still loading or shows an error card needs its ✕.
         .overlay { if minimized { MiniControls(model: model).gesture(drag ?? .off) } }
+        // VoiceOver's two-finger scrub, the Back the player lost with its navigation bar. A no-op on the mini window.
+        .accessibilityAction(.escape) { minimize(fullscreen: fullscreen) }
         .statusBarHidden(fullscreen)
         // Ruling 42/CF-B2-10: the shell reads this to hide the navigation rail (regular) --
         // `Router.swift:33-34`, `MainShellView.swift:62`. B5 is the plan its doc comment was
@@ -612,17 +614,23 @@ struct PlayerScreen: View {
     /// fullscreen first (a mini window cannot hold the fullscreen layout), otherwise it minimizes the player.
     private func minimizeButton(fullscreen: Bool) -> some View {
         Button {
-            if fullscreen { userExitedFullscreen = true } else { router.minimizePlayer() }
+            minimize(fullscreen: fullscreen)
         } label: {
             Image(systemName: "chevron.down")
                 .foregroundStyle(.white)
+                .dynamicTypeSize(...DynamicTypeSize.large)   // the glyph stays inside its circle, like the mini ✕
                 .frame(width: Self.avKitButton, height: Self.avKitButton)
                 .modifier(AVKitBacking())
                 .padding(Self.minimizeSlop)   // a 44 pt target around the 38 pt circle
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(String(localized: "player_action_minimize"))
+        .accessibilityLabel(String(localized: fullscreen ? "player_action_fullscreen" : "player_action_minimize"))
         .accessibilityIdentifier("player.minimize")
+    }
+
+    /// The ⌄ and VoiceOver's escape (the old navigation Back): leave fullscreen first, else minimize.
+    private func minimize(fullscreen: Bool) {
+        if fullscreen { userExitedFullscreen = true } else { router.minimizePlayer() }
     }
 
     /// AVKit's top-start buttons: their glass shape's height, and its inset from the video's corner (measured 2026-12-15).

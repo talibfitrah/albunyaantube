@@ -18,8 +18,8 @@ enum StreamState {
     /// Ruling 33's terminus, and the reason it is NOT `.idle`: `.idle` is the pre-open value and
     /// `PlayerStateCopy` renders it as "Loading..." with no Retry (`PlayerStateView.swift:28-32`),
     /// so ending a playlist on it is a permanent spinner. This is a real terminal state with real
-    /// copy. NO Retry -- there is nothing to retry; the queue is genuinely finished and Back (or an
-    /// Up Next tap, if any item remains) is the exit. Announced, because a playlist ending while
+    /// copy. NO Retry -- there is nothing to retry; the queue is genuinely finished and ⌄ or ✕ (or an
+    /// Up Next tap, if any item remains) is the way out. Announced, because a playlist ending while
     /// the user is not looking at the screen is exactly the kind of transition spec 6.6's
     /// "Transitions" row exists for.
     case queueEnded
