@@ -117,6 +117,41 @@ final class MiniPlayerChecks: XCTestCase {
         XCTAssertGreaterThanOrEqual(last.frame.maxY - withMini.maxY, window.height, "the end room stayed after ✕")
     }
 
+    /// F3: on a phone the mini window is 45 % of the screen's short edge, the same size turned (Android `miniWidth`). In
+    /// landscape it was 45 % of the long side, and covered most of the room above the tab bar.
+    func testMiniSizeFollowsTheShortEdge() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "a fixed 320 pt on iPad")
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = openPlayer()
+        minimize(app)
+        let mini = app.descendants(matching: .any)["player.mini"], portrait = mini.frame
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(mini.exists, "turning the phone took the mini window away")
+        let landscape = mini.frame, short = min(app.frame.width, app.frame.height)
+        print("MINIPLAYER short edge: app=\(app.frame) portrait=\(portrait) landscape=\(landscape)")
+        XCTAssertLessThanOrEqual(landscape.width, 0.45 * short + 1, "the landscape mini is wider than 45 % of the short edge")
+        XCTAssertEqual(landscape.width, portrait.width, accuracy: 0.1 * portrait.width, "turned, the mini changed size")
+    }
+
+    /// F5: the keyboard is not the tab bar. With it up on Search the mini window stays where it was, above the bar. Needs
+    /// the software keyboard on screen: the Simulator app running, with its hardware keyboard off (a headless simulator
+    /// has one, and keeps the software keyboard off screen):
+    ///
+    ///     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false && open -g -a Simulator
+    func testKeyboardLeavesTheMiniInPlace() throws {
+        let app = openPlayer()
+        minimize(app)
+        let mini = app.descendants(matching: .any)["player.mini"], before = mini.frame
+        app.buttons["Search"].firstMatch.tap()   // Search focuses its field on appear
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard on Search")
+        Thread.sleep(forTimeInterval: 1)
+        print("MINIPLAYER keyboard: before=\(before) with=\(mini.frame) keyboard=\(keyboard.frame) app=\(app.frame)")
+        XCTAssertLessThan(keyboard.frame.minY, app.frame.maxY, "the keyboard is off screen (see the doc comment)")
+        XCTAssertEqual(mini.frame, before, "the keyboard moved the mini window")
+    }
+
     /// iPad: the window resized across 600 pt (rail ↔ tab bar) and back, by dragging its bottom-trailing corner, the way
     /// a user resizes on iPadOS 26. One player playing throughout, its clock never going back.
     func testIPadSplitResizeKeepsOnePlayer() throws {

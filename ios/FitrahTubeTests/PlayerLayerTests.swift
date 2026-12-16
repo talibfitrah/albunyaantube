@@ -4,24 +4,29 @@ import Testing
 
 struct PlayerLayerTests {
     @Test func miniIsAboutHalfThePhoneWidthAt16By9() {
-        let s = PlayerLayer.miniSize(shellWidth: 400, widthClass: .compact)
+        let s = PlayerLayer.miniSize(shell: CGSize(width: 400, height: 800), widthClass: .compact)
         #expect(s.width == 180)
         #expect(s.height == 101.25)
     }
 
+    /// F3: from the short edge, so a phone turned keeps the same mini window (Android `miniWidth`).
+    @Test func aTurnedPhoneKeepsTheMiniSize() {
+        #expect(PlayerLayer.miniSize(shell: CGSize(width: 800, height: 400), widthClass: .compact).width == 180)
+    }
+
     @Test func miniIsFixedOnIPad() {
-        #expect(PlayerLayer.miniSize(shellWidth: 1000, widthClass: .regular) == CGSize(width: 320, height: 180))
+        #expect(PlayerLayer.miniSize(shell: CGSize(width: 1000, height: 800), widthClass: .regular) == CGSize(width: 320, height: 180))
     }
 
     /// Review Focus 6: a list's end clears the mini window (its height and bottom gap) plus a gap; none without one.
     @Test func listEndRoomOnlyWhileMinimized() {
         let mini = NowPlaying(args: PlayerArgs(videoId: "a"), minimized: true)
-        #expect(PlayerLayer.miniRoom(mini, shellWidth: 400, widthClass: .compact) == 133.25) // 101.25 + 2 × 16
-        #expect(PlayerLayer.miniRoom(mini, shellWidth: 1000, widthClass: .regular) == 220) // 180 + 2 × 20
+        #expect(PlayerLayer.miniRoom(mini, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 133.25) // 101.25 + 2 × 16
+        #expect(PlayerLayer.miniRoom(mini, shell: CGSize(width: 1000, height: 800), widthClass: .regular) == 220) // 180 + 2 × 20
         var expanded = mini
         expanded.minimized = false
-        #expect(PlayerLayer.miniRoom(expanded, shellWidth: 400, widthClass: .compact) == 0)
-        #expect(PlayerLayer.miniRoom(nil, shellWidth: 400, widthClass: .compact) == 0)
+        #expect(PlayerLayer.miniRoom(expanded, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
+        #expect(PlayerLayer.miniRoom(nil, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
     }
 
     /// Review Focus 4: the shell's cast strip would stack with the mini window, so it hides while the player exists.

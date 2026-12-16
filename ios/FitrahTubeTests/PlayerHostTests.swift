@@ -410,6 +410,20 @@ struct PlayerHostTests {
         #expect(player.timeControlStatus != .paused, "a waiting player's stall replacement was built paused")
     }
 
+    /// F4: returning from PiP brings the player back expanded (`PlayerScreen` forwards `Router.expandPlayer`) before AVKit's
+    /// completion, so a minimized player does not restore as a mini window.
+    @Test func returningFromPiPExpandsThePlayerFirst() {
+        let coordinator = PlayerHostView.Coordinator(backgroundPlay: true)
+        defer { coordinator.stopMonitoring() }
+        var events: [String] = []
+        coordinator.onPiPRestore = { events.append("expand") }
+        coordinator.playerViewController(AVPlayerViewController(),
+                                         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: {
+                                             events.append("restored \($0)")
+                                         })
+        #expect(events == ["expand", "restored true"])
+    }
+
     /// 1.0.4 I7 (Cubic B5, stage 5 F8): a failure while the network is down says nothing about the
     /// rung, yet a first-frame failure stepped down at once -- a demotion sticky for the session, so a
     /// brief drop between resolve and load kept the video at 360p. Offline, recovery waits instead;

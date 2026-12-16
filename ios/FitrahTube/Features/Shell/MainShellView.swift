@@ -29,8 +29,9 @@ struct MainShellView: View {
     @State private var bannerHeight: CGFloat = 0
     /// The selected tab's bottom bar height (its root's bottom safe area), which the player layer ends above.
     @State private var tabBarInset: CGFloat = 0
-    /// The shell's width, which the mini window's size, and so the lists' end room, comes from (`PlayerLayer.miniRoom`).
-    @State private var shellWidth: CGFloat = 0
+    /// The shell's size without the keyboard: the one measure the mini window's size, and so the lists' end room, comes
+    /// from (`PlayerLayer.miniSize`).
+    @State private var shellSize: CGSize = .zero
     private var bannerInset: CGFloat { container.network.isOnline ? 0 : bannerHeight }
 
     private var shellLayout: ShellLayout { ShellLayout(widthClass) }
@@ -49,7 +50,7 @@ struct MainShellView: View {
             // Outside `layoutBody`, so crossing 600 pt or switching tabs never rebuilds the one player. Below the
             // offline banner, like the stacks' bars (`RailInset`); fullscreen covers everything.
             if let nowPlaying = router.nowPlaying {
-                PlayerLayer(nowPlaying: nowPlaying, tabBarInset: tabBarInset)
+                PlayerLayer(nowPlaying: nowPlaying, tabBarInset: tabBarInset, shell: shellSize)
                     .padding(.leading, railInset)
                     .padding(.top, router.isFullscreen ? 0 : bannerInset)
             }
@@ -68,7 +69,9 @@ struct MainShellView: View {
                 NavigationRailView(selectedTab: router.selectedTab, onSelect: router.select)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shellWidth = $0 }
+        .background {
+            Color.clear.onGeometryChange(for: CGSize.self) { $0.size } action: { shellSize = $0 }.ignoresSafeArea(.keyboard)
+        }
         .tint(.brand) // shell-home.md:A2 — selected tab/rail item is tint-only, brand green, no pill indicator.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: container.network.isOnline)
         .task { router.shellDidAppear() }
@@ -130,12 +133,17 @@ struct MainShellView: View {
         .onChange(of: router.selectedTab) { _, newValue in mountedTabs.insert(newValue) }
     }
 
-    private func measureTabBar(_ inset: CGFloat, _ tab: Tab) {
-        if tab == router.selectedTab { tabBarInset = inset }
+    /// The selected tab's bar height under a screen: its bottom safe area, measured inside `ignoresSafeArea(.keyboard)`,
+    /// as that safe area also counts the keyboard while it shows.
+    private func tabBarProbe(_ tab: Tab) -> some View {
+        Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: {
+            if tab == router.selectedTab { tabBarInset = $0 }
+        }
+        .ignoresSafeArea(.keyboard)
     }
 
     /// The mini window's room at the end of every screen under it (`MiniRoom`); 0 with no window.
-    private var miniRoom: CGFloat { PlayerLayer.miniRoom(router.nowPlaying, shellWidth: shellWidth, widthClass: widthClass) }
+    private var miniRoom: CGFloat { PlayerLayer.miniRoom(router.nowPlaying, shell: shellSize, widthClass: widthClass) }
 
     /// The rail's width, which everything under it is inset by (`body`); none without a rail, or in fullscreen.
     private var railInset: CGFloat {
@@ -152,12 +160,12 @@ struct MainShellView: View {
                     destination(for: $0).modifier(MiniRoom(room: miniRoom))
                         .background(RailInset(leading: railInset, top: bannerInset))
                         .toolbar(router.isFullscreen ? .hidden : .visible, for: .tabBar)
-                        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { measureTabBar($0, tab) }
+                        .background(tabBarProbe(tab))
                 }
                 .background(RailInset(leading: railInset, top: bannerInset))
                 // On the pushed screens too: a stack opened straight onto one never lays its root out, and the mini
                 // window then sat over the tab bar (measured 2026-12-15, `-fitrah-route channel`).
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { measureTabBar($0, tab) }
+                .background(tabBarProbe(tab))
                 // The fullscreen layer covers the bar, but only hiding it (from the stack's top screen, so on every
                 // screen) takes it from VoiceOver: `accessibilityHidden` on the `TabView` does not reach the UIKit bar
                 // (measured 2026-12-15, `testPlayerB5Task4IPhone`).

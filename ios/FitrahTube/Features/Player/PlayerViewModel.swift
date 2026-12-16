@@ -476,8 +476,8 @@ extension StreamState {
     /// therefore finds the screen paused, as it always did. Also set by a pause while the next lecture still resolves
     /// (a lock-screen skip, an auto-advance: `PlayerHostView.policyHandler`), so that lecture lands paused.
     var heldByOpen = false
-    /// The user closed the player (`Router.closePlayer`): its host's teardown then ends a live PiP window instead of
-    /// leaving it playing (`PiPDismantlePolicy`).
+    /// The user closed the player (`Router.closePlayer`) or opened another video or a Short over it (`Router.show`): its
+    /// host's teardown then ends a live PiP window instead of leaving it playing (`PiPDismantlePolicy`).
     var closed = false
     /// Every player screen's model, weakly: what a video open holds.
     static let all = NSHashTable<PlayerViewModel>.weakObjects()

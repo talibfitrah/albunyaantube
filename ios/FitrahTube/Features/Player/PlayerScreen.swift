@@ -349,7 +349,8 @@ struct PlayerScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .topTrailing) {
                         PlayerHostView(state: state, quality: model.selectedQuality,
-                                       audioOnly: model.audioOnly, model: model, isFullscreen: fullscreen)
+                                       audioOnly: model.audioOnly, model: model, isFullscreen: fullscreen,
+                                       onPiPRestore: { router.expandPlayer() })
                         #if DEBUG
                         if UserDefaults.standard.bool(forKey: "fitrah-route-probe") {   // DeviceChecks only
                             AirPlayRouteProbe(model: model, cast: container.castController)

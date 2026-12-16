@@ -7,35 +7,38 @@ import SwiftUI
 struct PlayerLayer: View {
     let nowPlaying: NowPlaying
     let tabBarInset: CGFloat
+    /// The shell's size (`MainShellView.shellSize`), which the mini window's size comes from.
+    let shell: CGSize
 
     @Environment(\.container) private var container
     @Environment(\.router) private var router
     @Environment(\.widthClass) private var widthClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
-    /// The layer's area above the tab bar, which the mini window's size and the drag's travel come from.
+    /// The layer's area above the tab bar, which the drag's travel comes from.
     @State private var area: CGSize = .zero
     /// Where the finger has taken the player while dragging. A box only `FollowsDrag` reads, so a drag's every frame
     /// moves the player without re-running this body (and the `PlayerScreen` under it).
     @State private var drag = DragOffset()
 
-    /// The mini window: about 45% of a phone's width, a fixed 320 pt on tablets; always 16:9.
-    static func miniSize(shellWidth: CGFloat, widthClass: WidthClass) -> CGSize {
-        let width = widthClass == .compact ? shellWidth * 0.45 : 320
+    /// The mini window: 45% of a phone's short edge, the same size turned (Android `miniWidth`); a fixed 320 pt on
+    /// tablets; always 16:9.
+    static func miniSize(shell: CGSize, widthClass: WidthClass) -> CGSize {
+        let width = widthClass == .compact ? min(shell.width, shell.height) * 0.45 : 320
         return CGSize(width: width, height: width * 9 / 16)
     }
 
     /// The room every list under the tabs leaves at its end while the mini window shows: the window's reach above the
     /// tab bar (height and bottom gap) plus a gap, so the last item scrolls clear of it (Android `padListEnds`).
-    static func miniRoom(_ nowPlaying: NowPlaying?, shellWidth: CGFloat, widthClass: WidthClass) -> CGFloat {
+    static func miniRoom(_ nowPlaying: NowPlaying?, shell: CGSize, widthClass: WidthClass) -> CGFloat {
         guard nowPlaying?.minimized == true else { return 0 }
-        return miniSize(shellWidth: shellWidth, widthClass: widthClass).height + 2 * Spacing.md(widthClass)
+        return miniSize(shell: shell, widthClass: widthClass).height + 2 * Spacing.md(widthClass)
     }
 
     var body: some View {
         let fullscreen = router.isFullscreen
         let minimized = nowPlaying.minimized
-        let mini = Self.miniSize(shellWidth: area.width, widthClass: widthClass)
+        let mini = Self.miniSize(shell: shell, widthClass: widthClass)
         let gap = minimized ? Spacing.md(widthClass) : 0
         MainShellView.playerScreen(for: nowPlaying.args, container: container)
             .id(router.playerOpens)   // a new player per open, even of equal args
@@ -54,6 +57,9 @@ struct PlayerLayer: View {
             minimized: minimized, travel: area.height - mini.height, miniSize: mini,
             onChange: { follow($0, minimized: minimized) }, onEnd: release))
         .animation(reduceMotion ? nil : .snappy, value: minimized)
+        // A drag whose end never comes (fullscreen turns the recognizer off mid-drag) must not leave the player offset.
+        .onChange(of: fullscreen) { drag.value = .zero }
+        .onChange(of: nowPlaying) { drag.value = .zero }
     }
 
     /// Expanded the player only follows the finger down; the mini window follows it anywhere. The finger's move is

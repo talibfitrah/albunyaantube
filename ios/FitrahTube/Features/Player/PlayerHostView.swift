@@ -31,6 +31,8 @@ struct PlayerHostView: UIViewControllerRepresentable {
     /// copy of this in the double-tap handler (the centre zone only acts in fullscreen); it never
     /// re-derives size classes itself. Defaulted so `ShortsScreen`'s call site is untouched.
     var isFullscreen = false
+    /// What returning from PiP does first (`PlayerScreen`: expand the mini window).
+    var onPiPRestore: () -> Void = {}
 
     /// B4: the ONE read of the Background play setting this host makes. `.shorts` forces it off
     /// (Android parity, brief 9.5), and every consumer -- the coordinator's initial policy, auto-PiP,
@@ -88,6 +90,7 @@ struct PlayerHostView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        context.coordinator.onPiPRestore = onPiPRestore
         let path = context.coordinator.path
         // The ceilings bind an HLS item only: a pick on the 360p file (while HD is on its way) is for the HD item.
         let isHLS = if case .hls = state.resolved?.stream { true } else { false }
@@ -420,6 +423,9 @@ struct PlayerHostView: UIViewControllerRepresentable {
         /// interruption's begin (fix r4 N-2).
         func dropResumeIntent() { resumeOnNextItem = false }
 
+        /// The host's `onPiPRestore`, for AVKit's restore callback.
+        var onPiPRestore: () -> Void = {}
+
         /// Set when `dismantleUIViewController` ran while a PiP window was still playing, so
         /// `…DidStopPictureInPicture` knows it owes the deferred detach + player release.
         private var dismantledWhilePiP = false
@@ -501,11 +507,12 @@ struct PlayerHostView: UIViewControllerRepresentable {
             finishTeardown(of: controller, hostDismantled: dismantledWhilePiP)
         }
 
-        /// The player screen is still mounted behind the PiP window, so there is nothing to
-        /// restore -- answer `true` immediately or AVKit waits on a completion that never comes.
+        /// The player screen is still mounted behind the PiP window, perhaps as the mini window: expand it first
+        /// (`onPiPRestore`), then answer `true` at once, or AVKit waits on a completion that never comes.
         func playerViewController(_ controller: AVPlayerViewController,
                                   restoreUserInterfaceForPictureInPictureStopWithCompletionHandler
                                   completionHandler: @escaping (Bool) -> Void) {
+            onPiPRestore()
             completionHandler(true)
         }
 
@@ -513,10 +520,9 @@ struct PlayerHostView: UIViewControllerRepresentable {
         /// (`PiPDismantlePolicy`), for both entry points: SwiftUI's dismantle and AVKit's
         /// "PiP stopped". Idempotent -- a second call with nothing owed does nothing.
         ///
-        /// ponytail: PiP survives BACKGROUNDING, not a back-navigation out of the player -- SwiftUI
-        /// pops `PlayerScreen`, which releases the `@State PlayerViewModel`, and once AVKit lets the
-        /// controller go the deferred teardown below never runs. Making PiP outlive the route needs
-        /// an app-scoped player holder; deferred.
+        /// PiP survives backgrounding and minimizing: the router's `nowPlaying` slot is the app-scoped holder that keeps
+        /// `PlayerScreen` mounted (`PlayerLayer`). ✕, a replacing open and a Short end it (`closed`): a live window stops
+        /// here at once instead of deferring.
         func finishTeardown(of controller: AVPlayerViewController, hostDismantled: Bool, closed: Bool = false) {
             let actions = PiPDismantlePolicy.teardown(
                 pictureInPictureActive: background.pictureInPictureActive, hostDismantled: hostDismantled, closed: closed)
@@ -1108,8 +1114,8 @@ struct PiPTeardownActions: Equatable, Sendable {
 /// `dismantleUIViewController` and AVKit's `…DidStopPictureInPicture` -- ask this same question, so
 /// the deferred teardown is one decision, not two hand-mirrored branches.
 enum PiPDismantlePolicy {
-    /// `closed`: the user closed the player (`Router.closePlayer`, the mini window's ✕), which stops a PiP window too
-    /// (owner ruling 2026-12-16): releasing its player ends it.
+    /// `closed`: the user closed the player (the mini window's ✕) or opened another video or a Short over it, which
+    /// stops a PiP window too (owner ruling 2026-12-16): releasing its player ends it.
     static func teardown(pictureInPictureActive: Bool, hostDismantled: Bool, closed: Bool = false) -> PiPTeardownActions {
         // Nothing is owed while the host is still mounted: it owns the player and the session.
         guard hostDismantled else {
