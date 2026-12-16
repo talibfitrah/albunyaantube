@@ -1,0 +1,21 @@
+ios/FitrahTubeUITests/MiniPlayerChecks.swift
+  s_184299b43ef432::t_b5a667aedc4a9a 129,131,150,214-215,226,233,276-277,279-297
+ios/FitrahTubeUITests/ScreenshotTests.swift
+  s_184299b43ef432::t_b550ff67ce3351 227,230-231,262-264,287-288,324,348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "16fc3e672d55a6e7c2d58dae96267aae425eb3f3",
+  "prompts": {},
+  "sessions": {
+    "s_184299b43ef432": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a78fef89f7b88254b",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
