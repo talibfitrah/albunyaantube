@@ -70,12 +70,31 @@ nonisolated struct NowPlaying: Equatable {
     private(set) var catalogToken = 0
 
     private var shellIsReady = false
-    /// The players a video open pauses (`push`). A parameter only so a test can pass its own table
-    /// instead of pausing the suite's parallel players, `RootView.didRoute`'s reason.
+    /// The players a video open pauses (`push`), and that play one at a time (`playsAlone`). A parameter only so a test
+    /// can pass its own table instead of pausing the suite's parallel players, `RootView.didRoute`'s reason.
     private let players: NSHashTable<AVPlayer>
+    /// G1 (Cubic P1): one video plays at a time, however it starts. The mini player outlives the screens under it, so
+    /// a start that is no open (a Short's swipe or its play tap, the mini's Play, AVKit's own button, PiP, the lock
+    /// screen, a resume) must also pause the rest. Every start passes the player's rate, so this watches the rate and
+    /// leaves the call sites alone. Only a start acts: a preloaded or HD-staging player never plays, and a cast
+    /// receiver is no player here (the phone's own stays paused under it, `pausedForCast`).
+    @ObservationIgnored nonisolated(unsafe) private var playsAlone: NSObjectProtocol?
 
     init(players: NSHashTable<AVPlayer> = PlayerHostView.builtPlayers) {
         self.players = players
+        // `.main` from the main thread runs the block before `play()` returns, so no second player is ever heard.
+        playsAlone = NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: nil,
+                                                            queue: .main) { [weak self] note in
+            let started = note.object as? AVPlayer
+            MainActor.assumeIsolated { self?.pauseOthers(started) }
+        }
+    }
+
+    deinit { playsAlone.map(NotificationCenter.default.removeObserver) }
+
+    private func pauseOthers(_ started: AVPlayer?) {
+        guard let started, started.rate != 0, players.contains(started) else { return }
+        players.allObjects.filter { $0 !== started }.forEach { $0.pause() }
     }
 
     nonisolated struct ScrollToTopSignal: Equatable {

@@ -327,6 +327,27 @@ struct RouterTests {
         playing.pause()
     }
 
+    /// G1 (Cubic P1): with the mini player alive, a play that is no open -- a Short's swipe or its play tap, the mini's
+    /// Play, AVKit's or the lock screen's -- also leaves one video playing. Both directions: a Short over the mini, the
+    /// mini over the Short.
+    @Test func startingAnyPlayerPausesTheOthers() {
+        let players = NSHashTable<AVPlayer>.weakObjects()
+        let router = Router(players: players)
+        let mini = Self.playingPlayer(), short = AVPlayer(url: URL(string: "https://127.0.0.1:9/short.m3u8")!)
+        players.add(mini)
+        players.add(short)
+
+        short.play()
+        #expect(short.rate > 0)
+        #expect(mini.rate == 0, "the Short plays over the mini")
+
+        mini.play()
+        #expect(mini.rate > 0)
+        #expect(short.rate == 0, "the mini plays over the Short")
+        mini.pause()
+        withExtendedLifetime(router) {}
+    }
+
     private static func playingPlayer() -> AVPlayer {
         let player = AVPlayer(url: URL(string: "https://127.0.0.1:9/first.m3u8")!)
         player.play()
