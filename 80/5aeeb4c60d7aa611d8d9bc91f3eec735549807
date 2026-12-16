@@ -1,0 +1,32 @@
+ios/FitrahTubeTests/PlayerHostTests.swift
+  s_4e621dc54a08bd::t_b36db2d8805985 881-887
+  s_4e621dc54a08bd::t_e5ba4895cfeefb 879-880
+ios/FitrahTubeUITests/MiniPlayerChecks.swift
+  s_4e621dc54a08bd::t_0def451b6d493f 62-80
+  s_4e621dc54a08bd::t_56588d336ddf6a 81-83
+  s_4e621dc54a08bd::t_d86bb04423617b 84
+.gitignore
+  s_4e621dc54a08bd::t_79168464acbfeb 207
+ios/FitrahTube/App/Router.swift
+  s_4e621dc54a08bd::t_e30892788c734d 153-158
+ios/FitrahTube/Features/Player/PlayerHostView.swift
+  s_4e621dc54a08bd::t_b0369d73bf7630 202,520,522,1111-1113,1120
+ios/FitrahTube/Features/Player/PlayerViewModel.swift
+  s_4e621dc54a08bd::t_03da90e87f0324 479-481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "805aeeb4c60d7aa611d8d9bc91f3eec735549807",
+  "prompts": {},
+  "sessions": {
+    "s_4e621dc54a08bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "464f57b4-52d2-4e17-9302-54968abc276d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
