@@ -83,6 +83,9 @@ nonisolated struct NowPlaying: Equatable {
 
     init(players: NSHashTable<AVPlayer> = PlayerHostView.builtPlayers) {
         self.players = players
+        // The unit-test host never watches the app's own table (H2): its tests build players side by side, and one
+        // starting would pause the others'. A test that needs the watcher passes its own (`Router(players:)`).
+        if players === PlayerHostView.builtPlayers, LaunchArguments.isUnitTestHost { return }
         // `.main` from the main thread runs the block before `play()` returns, so no second player is ever heard.
         playsAlone = NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: nil,
                                                             queue: .main) { [weak self] note in
