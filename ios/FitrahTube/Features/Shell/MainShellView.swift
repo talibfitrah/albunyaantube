@@ -137,7 +137,7 @@ struct MainShellView: View {
     }
 
     /// The mini window's room at the end of every screen under it (`MiniRoom`); 0 with no window.
-    private var miniRoom: CGFloat { PlayerLayer.miniRoom(router.nowPlaying, shell: shellSize, widthClass: widthClass) }
+    private var miniRoom: CGFloat { PlayerLayer.miniRoom(router.nowPlaying, corner: router.miniCorner, shell: shellSize, widthClass: widthClass) }
 
     /// The rail's width, which everything under it is inset by (`body`); none without a rail, or in fullscreen.
     private var railInset: CGFloat {

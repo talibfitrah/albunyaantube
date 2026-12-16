@@ -30,7 +30,6 @@ import com.albunyaan.tube.util.searchAnswer
 import com.albunyaan.tube.util.searchVideo
 import com.albunyaan.tube.util.shown
 import com.albunyaan.tube.util.typeQuery
-import androidx.media3.datasource.cache.SimpleCache
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.CompletableDeferred
@@ -40,7 +39,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import javax.inject.Inject
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -58,10 +56,6 @@ abstract class SearchScreensBase(
 
     @get:Rule
     val hiltRule = HiltAndroidRule(this)
-
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
 
     private var scenario: ActivityScenario<HiltTestActivity>? = null
     private val api get() = TestNetworkModule.fakeContentApi
@@ -81,7 +75,6 @@ abstract class SearchScreensBase(
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.getEmptyLocaleList()
         scenario?.close()
-        simpleCache.release()
     }
 
     private fun resultsListTop(): Int = onResumedActivity {

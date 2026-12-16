@@ -89,9 +89,9 @@ object LocaleManager {
      * @return The locale code that was applied (for later verification)
      */
     fun applyStoredLocaleWithResult(context: Context): String {
-        // Read from synchronous cache (fast, no blocking)
-        val effectiveLocale = SettingsPreferences.getCachedLocale(context)
-            ?: SettingsPreferences.getSystemLocale(context)  // Fall back to detected system locale on cache miss
+        // The cached selection (fast, no blocking); a cache miss follows the device.
+        val selection = SettingsPreferences.getCachedLocale(context) ?: SettingsPreferences.LOCALE_SYSTEM
+        val effectiveLocale = SettingsPreferences.resolveEffectiveLocale(context, selection)
 
         applyLocale(effectiveLocale)
         return effectiveLocale

@@ -24,7 +24,6 @@ import com.albunyaan.tube.util.searchAnswer
 import com.albunyaan.tube.util.searchVideo
 import com.albunyaan.tube.util.typeQuery
 import com.albunyaan.tube.util.viewDisplayed
-import androidx.media3.datasource.cache.SimpleCache
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.CompletableDeferred
@@ -36,7 +35,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import javax.inject.Inject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,10 +50,6 @@ class SearchFragmentTest {
 
     @get:Rule
     var hiltRule = HiltAndroidRule(this)
-
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
 
     private var scenario: ActivityScenario<HiltTestActivity>? = null
 
@@ -80,7 +74,6 @@ class SearchFragmentTest {
         api.resetSearch()
         scenario?.close()
         scenario = null
-        simpleCache.release()
         clearSearchHistory()
     }
 

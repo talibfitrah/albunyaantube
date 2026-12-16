@@ -8,14 +8,16 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.core.view.doOnNextLayout
 import com.albunyaan.tube.R
 import com.albunyaan.tube.ui.utils.isTablet
 import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Hosts the player above the tabs. Expanded, a downward drag on the video shrinks it toward the end corner; the mini
- * window follows the finger. On release [onRelease] gets [MiniDrag]'s decision and the view springs back into place.
+ * Hosts the player above the tabs. Expanded, a downward drag on the video shrinks it toward the end corner; on release
+ * [onRelease] gets [MiniDrag]'s decision and the view springs back into place. The mini window follows the finger
+ * anywhere; on release [onMiniRelease] gets the corner it was thrown to (null: off the side, closed) and it glides there.
  */
 class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     FrameLayout(context, attrs) {
@@ -35,6 +37,8 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
         }
     var dragEnabled = true
     var onRelease: (MiniDrag.Outcome) -> Unit = {}
+    /** Lays the mini window out in the given corner, or closes it (null). */
+    var onMiniRelease: (NowPlaying.MiniCorner?) -> Unit = {}
 
     /** Width of the mini window: fixed on tablets, 45% of the shell's short edge on phones (the same size turned). */
     val miniWidth: Int
@@ -47,6 +51,9 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
     private var downY = 0f
     private var downOnVideo = false
     private var dragging = false
+    /** The mini window's offset when the finger came down: mid-glide, not 0. */
+    private var grabX = 0f
+    private var grabY = 0f
     private var velocity: VelocityTracker? = null
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -56,6 +63,8 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
                 track(ev)
                 dragging = beginsDrag(ev)
             }
+            // A tap (a child's) that caught the mini window mid-glide: it glides on to its corner.
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (translationX != 0f || translationY != 0f) springBack()
         }
         return dragging
     }
@@ -74,7 +83,7 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
             }
             MotionEvent.ACTION_UP -> {
                 track(ev)
-                if (dragging) release(dx, dy)
+                if (dragging) release(dy)
             }
             MotionEvent.ACTION_CANCEL -> if (dragging) springBack()
         }
@@ -82,6 +91,10 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
     }
 
     private fun start(ev: MotionEvent) {
+        // Caught mid-glide, the mini window stays under the finger: a drag carries on from where it is (a tap glides on).
+        if (mode == NowPlaying.Mode.MINIMIZED) animate().cancel()
+        grabX = translationX
+        grabY = translationY
         downX = ev.rawX
         downY = ev.rawY
         downOnVideo = findViewById<View>(R.id.playerContainer)?.let { video ->
@@ -116,8 +129,8 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
 
     private fun follow(dx: Float, dy: Float) {
         if (mode == NowPlaying.Mode.MINIMIZED) {
-            translationX = dx
-            translationY = dy
+            translationX = grabX + dx
+            translationY = grabY + dy
             return
         }
         // Shrink linearly toward the mini width as the finger travels; the top end corner stays under the finger.
@@ -130,14 +143,27 @@ class PlayerOverlayLayout @JvmOverloads constructor(context: Context, attrs: Att
         scaleY = scale
     }
 
-    private fun release(dx: Float, dy: Float) {
+    private fun release(dy: Float) {
         val tracker = velocity ?: return springBack()
         tracker.computeCurrentVelocity(1000)
-        onRelease(
-            if (mode == NowPlaying.Mode.EXPANDED) MiniDrag.expandedRelease(dy, travel(), tracker.yVelocity, fling)
-            else MiniDrag.miniRelease(dx, dy, width.toFloat(), height.toFloat(), tracker.xVelocity, tracker.yVelocity, fling)
-        )
-        springBack()
+        val area = parent as? View
+        if (mode != NowPlaying.Mode.MINIMIZED || area == null) {
+            onRelease(MiniDrag.expandedRelease(dy, travel(), tracker.yVelocity, fling))
+            return springBack()
+        }
+        val corner = MiniDrag.miniRelease(
+            left + translationX + width / 2f, top + translationY + height / 2f, area.width.toFloat(), area.height.toFloat(),
+            tracker.xVelocity, tracker.yVelocity, layoutDirection == LAYOUT_DIRECTION_RTL,
+        ) ?: return onMiniRelease(null).also { springBack() }
+        // Glide from where the finger left it: the new layout moves the view, the offset carries it back, then eases out.
+        val fromX = left + translationX
+        val fromY = top + translationY
+        onMiniRelease(corner)
+        doOnNextLayout {
+            translationX = fromX - left
+            translationY = fromY - top
+            springBack()
+        }
     }
 
     private fun springBack() {

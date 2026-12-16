@@ -1,12 +1,26 @@
 import SwiftUI
 import UIKit
 
+/// A corner of the player layer, leading and trailing as the language reads (Android `NowPlaying.MiniCorner`).
+nonisolated struct MiniCorner: Equatable {
+    var top = false
+    var trailing = true
+
+    var alignment: Alignment { Alignment(horizontal: trailing ? .trailing : .leading, vertical: top ? .top : .bottom) }
+
+    /// The edges the mini window keeps its gap from.
+    var edges: Edge.Set { [top ? .top : .bottom, trailing ? .trailing : .leading] }
+}
+
 /// What a released drag does to the player (Android `MiniDrag`, the same thresholds).
 enum MiniDrag {
-    enum Outcome: Equatable { case minimize, expand, close, stay }
+    enum Outcome: Equatable { case minimize, stay }
 
     /// pt/s: a release faster than this counts as a fling.
     static let fling: CGFloat = 1000
+
+    /// How far ahead a release throws the mini window: its speed for this long.
+    static let throwSeconds: CGFloat = 0.15
 
     /// Expanded: down past a third of the `travel` (layer height − mini height), or a downward fling, minimizes.
     static func expandedRelease(dy: CGFloat, travel: CGFloat, velocityY: CGFloat, fling: CGFloat) -> Outcome {
@@ -19,12 +33,14 @@ enum MiniDrag {
         scrollAtTop && dy > abs(dx)
     }
 
-    /// Mini: a sideways move (past half the width, or flung) closes it; up past half the height, or flung up, expands it.
-    static func miniRelease(dx: CGFloat, dy: CGFloat, width: CGFloat, height: CGFloat,
-                            velocityX: CGFloat, velocityY: CGFloat, fling: CGFloat) -> Outcome {
-        if abs(dx) > abs(dy) && (abs(dx) > width / 2 || abs(velocityX) > fling) { return .close }
-        if -dy > height / 2 || velocityY < -fling { return .expand }
-        return .stay
+    /// Owner 2026-12-16 (as YouTube's floating player): the mini window goes where it is thrown, to the nearest corner
+    /// of `area`; thrown past the side edge it is let go beside, it closes (nil). Centre and speed from the leading edge, as the language reads.
+    static func miniRelease(center: CGPoint, velocity: CGSize, area: CGSize) -> MiniCorner? {
+        let x = center.x + velocity.width * throwSeconds
+        let y = center.y + velocity.height * throwSeconds
+        // Off the side it was let go on: thrown across from the other half, it only crosses to that side's corner.
+        if x < 0 && center.x < area.width / 2 || x > area.width && center.x > area.width / 2 { return nil }
+        return MiniCorner(top: y < area.height / 2, trailing: x > area.width / 2)
     }
 }
 
@@ -34,15 +50,14 @@ enum MiniDrag {
 /// (Android intercepts the same way).
 struct MiniDragRecognizer: UIGestureRecognizerRepresentable {
     let minimized: Bool
-    /// Expanded: how far the player moves to become the mini window (layer height − mini height).
-    let travel: CGFloat
-    let miniSize: CGSize
+    /// The finger's move so far, UIKit's way (x grows rightwards).
     let onChange: (CGSize) -> Void
-    let onEnd: (MiniDrag.Outcome) -> Void
+    /// The finger's whole move and its speed when lifted; a cancelled drag ends unmoved.
+    let onEnd: (_ translation: CGSize, _ velocity: CGSize) -> Void
 
     /// For a player with no drag (fullscreen, or outside `PlayerLayer`): attached all the same, so the video box keeps
     /// one shape and the host under it is never rebuilt, but it moves nothing.
-    static let off = MiniDragRecognizer(minimized: false, travel: 0, miniSize: .zero, onChange: { _ in }, onEnd: { _ in })
+    static let off = MiniDragRecognizer(minimized: false, onChange: { _ in }, onEnd: { _, _ in })
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -63,12 +78,9 @@ struct MiniDragRecognizer: UIGestureRecognizerRepresentable {
             onChange(CGSize(width: t.x, height: t.y))
         case .ended:
             let v = pan.velocity(in: nil)
-            onEnd(minimized
-                  ? MiniDrag.miniRelease(dx: t.x, dy: t.y, width: miniSize.width, height: miniSize.height,
-                                         velocityX: v.x, velocityY: v.y, fling: MiniDrag.fling)
-                  : MiniDrag.expandedRelease(dy: t.y, travel: travel, velocityY: v.y, fling: MiniDrag.fling))
+            onEnd(CGSize(width: t.x, height: t.y), CGSize(width: v.x, height: v.y))
         case .cancelled, .failed:
-            onEnd(.stay)
+            onEnd(.zero, .zero)
         default:
             break
         }

@@ -5,7 +5,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.isVisible
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,10 +42,6 @@ class PlayerDownloadScreenTest {
     @get:Rule
     val hiltRule = HiltAndroidRule(this)
 
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
-
     @Inject
     lateinit var nowPlaying: NowPlaying
 
@@ -61,7 +56,6 @@ class PlayerDownloadScreenTest {
     fun tearDown() {
         scenario?.close()
         TestDownloadModule.fakeRepository.clear()
-        simpleCache.release()
     }
 
     @Test

@@ -228,22 +228,23 @@ final class ScreenshotTests: XCTestCase {
             try write(named: "arrow-\(device)-\(locale.key)-controls-hidden", into: directory)
             box.tap()   // AVKit's own controls show
             let fullscreenButton = box.buttons["Fullscreen Button"]
-            XCTAssertTrue(waitUntil { fullscreenButton.exists && fullscreenButton.isHittable }, "arrow \(locale.key): AVKit's controls never showed")
+            XCTAssertTrue(waitUntil { fullscreenButton.exists }, "arrow \(locale.key): AVKit's controls never showed")
             try write(named: "arrow-\(device)-\(locale.key)-controls-showing", into: directory)
             notes.append("\(locale.key): videoBox=\(box.frame) minimize=\(arrow.frame)")
             XCTAssertTrue(box.frame.contains(arrow.frame), "arrow \(locale.key): the ⌄ is not on the video")
             XCTAssertGreaterThanOrEqual(arrow.frame.width, 44, "arrow \(locale.key): under 44 pt")
-            // Owner ruling C1: the ⌄'s circle (its 44 pt target less 3 pt a side) is AVKit's top-start cluster's height,
-            // shares its start edge, and sits `Spacing.sm` (8) below it. The cluster is AVKit's unlabelled glass shape
-            // holding the fullscreen button, at the start side of the video's top.
+            // Owner 2026-12-16: the ⌄ takes the top start corner, where AVKit's top-start cluster (its unlabelled glass
+            // shape holding the fullscreen button) sits: its circle (the 44 pt target less 3 pt a side) covers the
+            // cluster's start button exactly, and the player's own fullscreen button stands in for it.
             let circle = arrow.frame.insetBy(dx: 3, dy: 3)
             let cluster = box.otherElements.allElementsBoundByIndex.map { $0.frame }.filter {
                 $0.contains(fullscreenButton.frame) && $0.height < 50 && $0.width < box.frame.width / 2
             }.min { $0.width < $1.width }
-            notes.append("\(locale.key): cluster=\(String(describing: cluster)) circle=\(circle)")
+            notes.append("\(locale.key): cluster=\(String(describing: cluster)) circle=\(circle) fs=\(fullscreenButton.frame)")
+            XCTAssertTrue(circle.contains(fullscreenButton.frame.insetBy(dx: 1, dy: 1)), "arrow \(locale.key): AVKit's fullscreen button peeks out")
             if let cluster {
                 XCTAssertEqual(circle.height, cluster.height, accuracy: 1, "arrow \(locale.key): not the cluster's diameter")
-                XCTAssertEqual(circle.minY, cluster.maxY + 8, accuracy: 1, "arrow \(locale.key): not 8 pt below the cluster")
+                XCTAssertEqual(circle.minY, cluster.minY, accuracy: 1, "arrow \(locale.key): not on the cluster's top")
                 if locale.key == "en" {
                     XCTAssertEqual(circle.minX, cluster.minX, accuracy: 1, "arrow en: not on the cluster's left edge")
                 } else {
@@ -252,8 +253,23 @@ final class ScreenshotTests: XCTestCase {
             } else {
                 XCTFail("arrow \(locale.key): AVKit's top-start cluster not found")
             }
+            XCTAssertEqual(circle.minY, box.frame.minY + 8, accuracy: 1, "arrow \(locale.key): not in the top corner")
+            let enter = app.buttons["player.fullscreenEnter"]
+            XCTAssertTrue(enter.exists, "arrow \(locale.key): no fullscreen button")
+            // The app's own fullscreen; an iPhone turns sideways for the 16:9 fixture and back upright on the exit.
+            enter.tap()
+            let exit = app.buttons["player.fullscreenExit"]
+            XCTAssertTrue(exit.waitForExistence(timeout: 5), "fullscreen \(locale.key): never entered")
+            if device == "iphone" {
+                XCTAssertTrue(waitUntil { app.frame.width > app.frame.height }, "fullscreen \(locale.key): the iPhone never turned")
+            }
+            try write(named: "fullscreen-\(device)-\(locale.key)", into: directory)
+            exit.tap()
+            XCTAssertTrue(enter.waitForExistence(timeout: 5), "fullscreen \(locale.key): never left")
+            XCTAssertTrue(waitUntil { app.frame.width < app.frame.height }, "fullscreen \(locale.key): never turned back upright")
+            XCTAssertTrue(waitForSettled { arrow.frame }, "arrow \(locale.key): the ⌄ never settled after fullscreen")
             let videoTop = box.frame.minY
-            arrow.tap()
+            arrow.tap()   // lands on the ⌄, not on AVKit's fullscreen button under it (that would open AVKit's fullscreen)
             let mini = app.descendants(matching: .any)["player.mini"]
             XCTAssertTrue(mini.waitForExistence(timeout: 5), "mini \(locale.key): no mini window")
             let playPause = app.buttons["player.mini.playPause"]

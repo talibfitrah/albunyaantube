@@ -10,6 +10,13 @@ import java.nio.ByteOrder
 
 /** Real playback with no network: plays a minute of generated silence (a mono 8 kHz WAV). Call on the main thread. */
 fun ExoPlayer.playSilence(context: Context) {
+    setMediaItem(MediaItem.fromUri(Uri.fromFile(silenceFile(context))))
+    prepare()
+    play()
+}
+
+/** A minute of silence, written once: a real local file for the player to play. */
+fun silenceFile(context: Context): File {
     val file = File(context.cacheDir, "silence.wav")
     if (!file.exists()) {
         val data = 8_000 * 2 * 60
@@ -21,7 +28,5 @@ fun ExoPlayer.playSilence(context: Context) {
                 .array()
         )
     }
-    setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-    prepare()
-    play()
+    return file
 }

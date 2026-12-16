@@ -36,6 +36,16 @@ struct PlayerFullscreenTests {
                                           videoIsPortrait: false, userExited: true) == false)
     }
 
+    @Test func theFullscreenButtonEntersOnAnyDeviceUntilAnExit() {
+        // Owner 2026-12-16: the ⌄ took AVKit's fullscreen button's corner, so the player's own button enters, iPad too.
+        for width in [WidthClass.compact, .regular, .large] {
+            #expect(PlayerFullscreen.isActive(widthClass: width, deviceIsLandscape: false, videoIsPortrait: false,
+                                              userExited: false, userEntered: true))
+            #expect(PlayerFullscreen.isActive(widthClass: width, deviceIsLandscape: false, videoIsPortrait: false,
+                                              userExited: true, userEntered: true) == false)
+        }
+    }
+
     @Test func gestureZonesAreThirdsOfTheActualViewWidthNotTheScreen() {
         // `PlayerGestureDetector.kt:43-47`: split-screen / multi-window safe.
         #expect(PlayerGestures.zone(x: 10, width: 300) == .back)

@@ -15,7 +15,6 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.NestedScrollView
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -48,7 +47,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import javax.inject.Inject
 
 /**
  * Owner rule: no hand-off to YouTube. A YouTube link in a video description or in a channel's About
@@ -60,10 +58,6 @@ abstract class NoYouTubeLinksScreensBase(private val lang: String) {
 
     @get:Rule
     val hiltRule = HiltAndroidRule(this)
-
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
 
     private var scenario: ActivityScenario<HiltTestActivity>? = null
 
@@ -83,7 +77,6 @@ abstract class NoYouTubeLinksScreensBase(private val lang: String) {
         InstrumentationRegistry.getInstrumentation().targetContext
             .getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.getEmptyLocaleList()
         scenario?.close()
-        simpleCache.release()
     }
 
     /** The colour the row's link icon is drawn in. */

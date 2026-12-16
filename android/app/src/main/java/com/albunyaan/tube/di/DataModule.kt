@@ -1,6 +1,5 @@
 package com.albunyaan.tube.di
 
-import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -27,8 +26,6 @@ import com.albunyaan.tube.data.source.RetrofitContentService
 import com.albunyaan.tube.data.source.RetrofitDownloadService
 import com.albunyaan.tube.data.source.api.ContentApi
 import com.albunyaan.tube.data.source.api.DownloadApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import com.albunyaan.tube.data.source.api.ReportApi
 import com.albunyaan.tube.player.CronetDataSourceFactory
@@ -70,8 +67,6 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
-    private const val MEDIA3_CACHE_LOW_RAM_BYTES = 256L * 1024L * 1024L
-    private const val MEDIA3_CACHE_DEFAULT_BYTES = 512L * 1024L * 1024L
 
     /**
      * Provides an application-scoped CoroutineScope for background work.
@@ -338,25 +333,6 @@ object DataModule {
         globalResolver: GlobalStreamResolver,
     ): PlayerRepository {
         return DefaultPlayerRepository(globalResolver)
-    }
-
-    @OptIn(UnstableApi::class)
-    @Provides
-    @Singleton
-    fun provideSimpleCache(@ApplicationContext context: Context): SimpleCache {
-        val cacheDir = File(context.cacheDir, "media3")
-        val dbProvider = StandaloneDatabaseProvider(context)
-        val evictor = LeastRecentlyUsedCacheEvictor(media3CacheSizeBytes(context))
-        return SimpleCache(cacheDir, evictor, dbProvider)
-    }
-
-    private fun media3CacheSizeBytes(context: Context): Long {
-        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        return if (activityManager?.isLowRamDevice == true) {
-            MEDIA3_CACHE_LOW_RAM_BYTES
-        } else {
-            MEDIA3_CACHE_DEFAULT_BYTES
-        }
     }
 
     @OptIn(UnstableApi::class)

@@ -29,11 +29,21 @@ class NowPlaying @Inject constructor() {
 
     data class State(val mode: Mode = Mode.NONE, val args: Bundle? = null, val openId: Long = 0L)
 
+    /** A corner of the screen, start and end as the language reads. */
+    data class MiniCorner(val top: Boolean = false, val end: Boolean = true)
+
+    /** Where the mini window rests: bottom end at first, then wherever the user last dragged it ([MiniDrag]). */
+    var miniCorner = MiniCorner()
+        set(value) {
+            field = value
+            publishClearance()
+        }
+
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val _miniClearancePx = MutableStateFlow(0)
-    /** Height of the mini window while MINIMIZED, else 0. */
+    /** Height of the mini window while MINIMIZED in a bottom corner, else 0. */
     val miniClearancePx: StateFlow<Int> = _miniClearancePx.asStateFlow()
     private var storedClearancePx = 0
 
@@ -102,7 +112,7 @@ class NowPlaying @Inject constructor() {
     }
 
     private fun publishClearance() {
-        _miniClearancePx.value = if (_state.value.mode == Mode.MINIMIZED) storedClearancePx else 0
+        _miniClearancePx.value = if (_state.value.mode == Mode.MINIMIZED && !miniCorner.top) storedClearancePx else 0
     }
 
     companion object {

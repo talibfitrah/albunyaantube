@@ -5,6 +5,10 @@ stable release.
 
 ## [Unreleased]
 
+- Mini player follow-ups (Android, iOS): drag the mini window to any corner (it settles in the one you throw it toward; thrown off a side it closes; a tap still opens it). Leaving the app over a playing video keeps it playing in the system's floating window, from the mini window too, while Background play is on (Android 12+ on the Home gesture, older Android on leaving; iOS as before, now also from the mini window). Saved videos minimize and play on like any other (both apps, now tested).
+- Player (iOS): the ⌄ sits in the video's top corner, left in English and right in Arabic, where the system's fullscreen button was; the player's own fullscreen button beside the controls stands in for it (an iPhone turns sideways for a landscape video and back upright on exit, not while held sideways).
+- Android: a tablet turned to landscape no longer goes fullscreen; TV remote Back from a channel or playlist opened from the Channels or Playlists tab returns to that row; Import from YouTube no longer asks for consent twice after Android closed the app in the background; with System default language, a changed phone language shows at the next start without a flash; another app can no longer open screens past the sign-in, age and update checks through navigation extras.
+
 - Mini player (Android): drag a playing video down (or press Back) and it shrinks into a small window in the bottom corner (bottom-left in Arabic) that keeps playing while you browse; tap it to bring it back, ✕ or a swipe closes it, and Up next carries on. Opening another video replaces it; Shorts close it. Lists leave room at their end so the last item scrolls clear of it. Links from other apps open inside the running app instead of a second copy; the screen stays on only while a video plays (or buffers); signing out leaves no player notification. TV is unchanged. Android 1.0.14.
 
 - Unavailable-content message (Android, iOS): says the content may have been removed "by the source" (ar: المصدر, nl: de bron) instead of naming the video platform.

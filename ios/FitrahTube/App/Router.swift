@@ -36,6 +36,8 @@ nonisolated struct NowPlaying: Equatable {
     /// The one open regular player, expanded or minimized. A tap on the video it plays now only expands it
     /// (`isPlaying`), any other open replaces it, a Short or sign-out clears it, and any other navigation minimizes it.
     private(set) var nowPlaying: NowPlaying?
+    /// Where the mini window rests: bottom trailing at first, then wherever the user last dragged it (`MiniDrag`).
+    var miniCorner = MiniCorner()
     /// The video the player is on now: the one it opened with, until its screen reports another (Up next, an advance,
     /// the saved copy it chose) or none, once its queue ended (`PlayerViewModel.playingArgs`). Android
     /// `NowPlaying.playingVideoId`.

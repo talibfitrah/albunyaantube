@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.albunyaan.tube.R
+import com.albunyaan.tube.ui.utils.DpadReturnFocus
 import com.albunyaan.tube.app.AppLifecycleTracker
 import com.albunyaan.tube.data.filters.FilterManager
 import com.albunyaan.tube.data.model.ContentItem
@@ -61,9 +62,13 @@ class ChannelsFragmentNew : Fragment(R.layout.fragment_channels_new) {
 
     private val autofillHelper = AutofillPaginationHelper(TAG)
 
+    /** Remote: Back from the screen a row opened focuses that row again, not the first tab (`DpadReturnFocus`). */
+    private val returnFocus = DpadReturnFocus { adapter.currentList.getOrNull(it)?.id }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding = FragmentChannelsNewBinding.bind(view)
+        returnFocus.viewCreated(savedInstanceState)
 
         setupRecyclerView()
         setupSwipeRefresh()
@@ -246,6 +251,21 @@ class ChannelsFragmentNew : Fragment(R.layout.fragment_channels_new) {
     companion object {
         private const val TAG = "ChannelsFragmentNew"
         private const val LOAD_MORE_THRESHOLD = 5
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding?.recyclerView?.let { list -> list.post { returnFocus.restore(list) } }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        returnFocus.remember(binding?.recyclerView)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        returnFocus.save(outState) // the process may die in the background
     }
 
     override fun onDestroyView() {

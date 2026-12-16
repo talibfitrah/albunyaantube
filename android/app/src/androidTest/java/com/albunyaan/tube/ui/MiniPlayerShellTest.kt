@@ -1,7 +1,12 @@
 package com.albunyaan.tube.ui
 
+import android.view.Display
+import android.hardware.display.DisplayManager
+import android.graphics.Point
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.app.Application
+import android.app.UiAutomation
 import android.app.LocaleManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -9,6 +14,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.LocaleList
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -18,12 +24,13 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.PopupMenu
 import android.widget.TextView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
 import androidx.core.os.bundleOf
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -51,8 +58,10 @@ import com.albunyaan.tube.ui.player.NowPlaying
 import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.ui.shorts.VideoOpener
 import com.albunyaan.tube.util.DeviceConfig
+import com.albunyaan.tube.ui.utils.isTablet
 import com.albunyaan.tube.util.eventually
 import com.albunyaan.tube.util.playSilence
+import com.albunyaan.tube.util.silenceFile
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.After
@@ -62,6 +71,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -81,10 +92,6 @@ class MiniPlayerShellTest {
     @Inject
     lateinit var nowPlaying: NowPlaying
 
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
-
     private var scenario: ActivityScenario<HiltTestActivity>? = null
 
     @Before
@@ -96,7 +103,6 @@ class MiniPlayerShellTest {
     fun tearDown() {
         scenario?.close()
         TestDownloadModule.fakeRepository.clear()
-        simpleCache.release()
     }
 
     @Test
@@ -310,6 +316,7 @@ class MiniPlayerShellTest {
     /** Minimizing leaves fullscreen first (a channel link steps aside the same way): never a tiny fullscreen layout. */
     @Test
     fun minimizingFromFullscreenLeavesFullscreen() {
+        assumeFalse("a phone's rule: Android 16 ignores a large screen's orientation request", InstrumentationRegistry.getInstrumentation().targetContext.isTablet())
         launchAndOpen()
         playerShown()
         onView(withId(R.id.fullscreenButton)).perform(click())
@@ -379,6 +386,7 @@ class MiniPlayerShellTest {
     /** A phone turned to landscape while minimized keeps the mini window: no fullscreen, the nav stays. */
     @Test
     fun rotatingWhileMinimizedStaysMinimized() {
+        assumeFalse("a phone's rule: Android 16 ignores a large screen's orientation request", InstrumentationRegistry.getInstrumentation().targetContext.isTablet())
         launchAndOpen()
         playerShown()
         onShell { nowPlaying.minimize() }
@@ -403,6 +411,7 @@ class MiniPlayerShellTest {
     /** A phone in landscape expands the mini window to fullscreen, as opening the player there does. */
     @Test
     fun expandingInLandscapeGoesFullscreen() {
+        assumeFalse("a phone's rule: Android 16 ignores a large screen's orientation request", InstrumentationRegistry.getInstrumentation().targetContext.isTablet())
         launchAndOpen()
         playerShown()
         onShell { nowPlaying.minimize() }
@@ -414,6 +423,35 @@ class MiniPlayerShellTest {
             assertFullscreen()
         } finally {
             turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+        }
+    }
+
+    /** A tablet rests in landscape: turning it leaves the expanded player beside the nav, never fullscreen (a phone's). */
+    @Test
+    fun turningATabletNeverGoesFullscreen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue("a tablet's rule", instrumentation.targetContext.isTablet())
+        launchAndOpen()
+        playerShown()
+        try {
+            // Most tablets are landscape at rotation 0.
+            val display = instrumentation.targetContext.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            val size = Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
+            val landscapeAtZero = (size.x > size.y) == (display.rotation % 2 == 0)
+            val atZero = if (landscapeAtZero) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+            val at90 = if (landscapeAtZero) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE
+            for ((rotation, orientation) in listOf(UiAutomation.ROTATION_FREEZE_90 to at90, UiAutomation.ROTATION_FREEZE_0 to atZero)) {
+                instrumentation.uiAutomation.setRotation(rotation)
+                eventually(timeoutMs = 10_000) { onShell { assertEquals(orientation, it.resources.configuration.orientation) } }
+                instrumentation.waitForIdleSync()
+                onShell { shell ->
+                    val root = shell.requireView()
+                    assertEquals(View.VISIBLE, root.findViewById<View>(R.id.mainBottomNav).visibility)
+                    assertEquals(root.findViewById<View>(R.id.main_shell_nav_host).height, root.findViewById<View>(R.id.playerOverlay).height)
+                }
+            }
+        } finally {
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
     }
 
@@ -435,6 +473,100 @@ class MiniPlayerShellTest {
         eventually { assertFalse(pipShown()) }
         onShell { nowPlaying.expand() }
         eventually { assertTrue(pipShown()) }
+    }
+
+    /** Owner 2026-12-16: a saved video played in the app minimizes like any other, and plays on in the mini window. */
+    @Test
+    fun aSavedVideoPlaysOnInTheMiniWindow() {
+        val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
+        TestDownloadModule.fakeRepository.emit(
+            listOf(
+                DownloadEntry(
+                    request = DownloadRequest("download-9", "Saved lecture", "lecture_9", audioOnly = true),
+                    status = DownloadStatus.COMPLETED,
+                    progress = 100,
+                    filePath = file.absolutePath,
+                )
+            )
+        )
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-9")) }
+        playerShown()
+        val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
+        eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying }) }
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        val at = onShell { player.currentPosition }
+        eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > at }) }
+        onPlayer {
+            assertSame(player, it.findViewById<PlayerView>(R.id.playerView).player)
+            assertTrue(it.findViewById<View>(R.id.miniControls).isShown)
+            assertTrue(it.findViewById<View>(R.id.miniPlayPause).isShown)
+        }
+    }
+
+    /** Owner 2026-12-16 (as YouTube's floating player): the mini window goes to the corner it is dragged to, and stays. */
+    @Test
+    fun draggingTheMiniWindowMovesItToThatCorner() {
+        launchAndOpen()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        dragMini(toX = 0.15f, toY = 0.15f, ms = 1_000)
+        eventually {
+            onShell { shell ->
+                val overlay = shell.requireView().findViewById<View>(R.id.playerOverlay)
+                val bars = ViewCompat.getRootWindowInsets(overlay)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+                val margin = shell.resources.getDimensionPixelSize(R.dimen.spacing_md)
+                assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner)
+                // The shell's CoordinatorLayout (fitsSystemWindows) keeps it clear of the status bar.
+                val rail = (shell.requireView().findViewById<View>(R.id.main_shell_nav_host).layoutParams as ViewGroup.MarginLayoutParams).marginStart
+                assertEquals("left", bars.left + rail + margin, overlay.left) // beside a tablet's rail
+                assertEquals("top", bars.top + margin, overlay.top)
+                assertEquals(0f, overlay.translationX)
+                assertEquals(0f, overlay.translationY)
+                assertEquals(0, nowPlaying.miniClearancePx.value) // no list leaves room at its end for it
+            }
+        }
+        assertEquals(NowPlaying.Mode.MINIMIZED, nowPlaying.state.value.mode)
+    }
+
+    @Test
+    fun throwingTheMiniWindowOffTheSideClosesIt() {
+        launchAndOpen()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = false)
+        dragMini(toX = 0.99f, toY = 0.8f, ms = 60)
+        eventually { assertEquals(NowPlaying.Mode.NONE, nowPlaying.state.value.mode) }
+    }
+
+    /** Owner 2026-12-16 (as YouTube and Netflix): Home over a playing video floats it, from the mini window too. */
+    @Test
+    fun leavingTheAppFloatsThePlayingVideo() {
+        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
+        TestDownloadModule.fakeRepository.emit(
+            listOf(DownloadEntry(DownloadRequest("download-7", "Saved", "lecture_7", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
+        )
+        scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
+        onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-7")) }
+        playerShown()
+        val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
+        eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 2_000 }) }
+        onShell { nowPlaying.minimize() }
+        val before = onShell { player.currentPosition }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        try {
+            eventually(timeoutMs = 10_000) {
+                scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) }
+                assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode) // the video, not the tabs
+                onShell { shell -> assertEquals(View.GONE, shell.requireView().findViewById<View>(R.id.mainBottomNav).visibility) }
+            }
+            val playing = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
+            // Plays on from where it was, not from the start: a tablet's activity is rebuilt for the window.
+            eventually(timeoutMs = 10_000) { assertTrue(onShell { playing.isPlaying && playing.currentPosition > before }) }
+        } finally {
+            scenario!!.onActivity { it.moveTaskToBack(true) }
+        }
     }
 
     /** The error panel would cover the mini window's buttons: hidden while minimized, back on expand. */
@@ -627,6 +759,7 @@ class MiniPlayerShellTest {
     /** The mini window follows the shell's short edge even when only the height changes (a split-screen resize). */
     @Test
     fun aHeightOnlyResizeResizesTheMini() {
+        assumeFalse("a phone's rule: a tablet's mini window has a fixed width", InstrumentationRegistry.getInstrumentation().targetContext.isTablet())
         launchAndOpen()
         playerShown()
         onShell { nowPlaying.minimize() }
@@ -756,6 +889,28 @@ class MiniPlayerShellTest {
         assertTrue(saved)
         assertFalse(staleViewBuilt)
         onShell { assertNull(it.childFragmentManager.findFragmentById(R.id.playerOverlay)) }
+    }
+
+    /** Drags the mini window from its centre to the given share of the shell, over [ms], in screen pixels. */
+    private fun dragMini(toX: Float, toY: Float, ms: Long) {
+        val (from, to) = onShell { shell ->
+            val root = shell.requireView()
+            val overlay = root.findViewById<View>(R.id.playerOverlay)
+            val o = IntArray(2).also(overlay::getLocationOnScreen)
+            val r = IntArray(2).also(root::getLocationOnScreen)
+            Pair(o[0] + overlay.width / 2f to o[1] + overlay.height / 2f, r[0] + root.width * toX to r[1] + root.height * toY)
+        }
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, f: Float, t: Long) {
+            val x = from.first + (to.first - from.first) * f
+            val y = from.second + (to.second - from.second) * f
+            val ev = MotionEvent.obtain(down, down + t, action, x, y, 0)
+            InstrumentationRegistry.getInstrumentation().sendPointerSync(ev)
+            ev.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, 0f, 0)
+        for (step in 1..10) send(MotionEvent.ACTION_MOVE, step / 10f, ms * step / 10)
+        send(MotionEvent.ACTION_UP, 1f, ms)
     }
 
     private fun launchAndOpen() {

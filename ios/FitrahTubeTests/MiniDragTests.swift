@@ -11,12 +11,32 @@ struct MiniDragTests {
         #expect(MiniDrag.expandedRelease(dy: 50, travel: 900, velocityY: -2000, fling: 1000) == .stay)
     }
 
-    @Test func miniRelease() {
-        #expect(MiniDrag.miniRelease(dx: 0, dy: -113, width: 400, height: 225, velocityX: 0, velocityY: 0, fling: 1000) == .expand)
-        #expect(MiniDrag.miniRelease(dx: 0, dy: -50, width: 400, height: 225, velocityX: 0, velocityY: -1001, fling: 1000) == .expand)
-        #expect(MiniDrag.miniRelease(dx: 201, dy: 10, width: 400, height: 225, velocityX: 0, velocityY: 0, fling: 1000) == .close)
-        #expect(MiniDrag.miniRelease(dx: -30, dy: 0, width: 400, height: 225, velocityX: -1001, velocityY: 0, fling: 1000) == .close)
-        #expect(MiniDrag.miniRelease(dx: 40, dy: -40, width: 400, height: 225, velocityX: 0, velocityY: 0, fling: 1000) == .stay)
+    /// A 1000 x 2000 area; the release speed counts for 0.15 s (Android `MiniDragTest`).
+    private func mini(_ x: CGFloat, _ y: CGFloat, vx: CGFloat = 0, vy: CGFloat = 0) -> MiniCorner? {
+        MiniDrag.miniRelease(center: CGPoint(x: x, y: y), velocity: CGSize(width: vx, height: vy),
+                             area: CGSize(width: 1000, height: 2000))
+    }
+
+    @Test func miniSettlesInTheNearestCorner() {
+        #expect(mini(200, 300) == MiniCorner(top: true, trailing: false))
+        #expect(mini(800, 300) == MiniCorner(top: true, trailing: true))
+        #expect(mini(200, 1700) == MiniCorner(top: false, trailing: false))
+        #expect(mini(800, 1700) == MiniCorner(top: false, trailing: true))
+    }
+
+    @Test func miniGoesWhereItIsThrown() {
+        #expect(mini(800, 1700, vx: -4000, vy: -8000) == MiniCorner(top: true, trailing: false))
+    }
+
+    /// A hard throw across the screen from the other half crosses to that corner; only the near side's edge closes.
+    @Test func miniThrownHardAcrossReachesTheFarCorner() {
+        #expect(mini(800, 1700, vx: -8000) == MiniCorner(top: false, trailing: false))   // 800 - 1200, let go right
+    }
+
+    @Test func miniOffTheSideCloses() {
+        #expect(mini(-1, 1700) == nil)
+        #expect(mini(1001, 300) == nil)
+        #expect(mini(800, 1700, vx: 1400) == nil)   // flung out: 800 + 210
     }
 
     /// Expanded the drag starts on a mostly downward move past the touch slop (Android: displacement, not speed), and

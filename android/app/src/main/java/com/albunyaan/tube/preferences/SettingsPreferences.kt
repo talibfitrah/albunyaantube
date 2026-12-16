@@ -180,32 +180,12 @@ class SettingsPreferences(private val context: Context) {
         preferences[LOCALE_KEY] ?: DEFAULT_LOCALE
     }
 
-    /**
-     * The effective locale code ("en", "ar", "nl") - resolved from selection.
-     * Use this for actually applying the locale.
-     */
-    val effectiveLocale: Flow<String> = context.dataStore.data.map { preferences ->
-        val selection = preferences[LOCALE_KEY] ?: DEFAULT_LOCALE
-        resolveEffectiveLocale(context, selection)
-    }
-
-    /**
-     * @deprecated Use localeSelection for UI display or effectiveLocale for application.
-     * This property returns effectiveLocale (resolved locale code).
-     */
-    @Deprecated(
-        message = "Use localeSelection for UI display or effectiveLocale for applying locale",
-        replaceWith = ReplaceWith("effectiveLocale")
-    )
-    val locale: Flow<String> = effectiveLocale
-
     suspend fun setLocale(localeSelection: String) {
         context.dataStore.edit { preferences ->
             preferences[LOCALE_KEY] = localeSelection
         }
-        // Update synchronous cache for fast startup reads (cache the effective locale, not selection)
-        val effectiveLocale = resolveEffectiveLocale(context, localeSelection)
-        updateLocaleCache(context, effectiveLocale)
+        // The selection, not its language: "system" resolves at each cold start, after the device's language changed too.
+        updateLocaleCache(context, localeSelection)
     }
 
     // Audio-only mode

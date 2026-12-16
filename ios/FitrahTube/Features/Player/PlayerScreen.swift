@@ -26,6 +26,8 @@ struct PlayerScreen: View {
     /// B5 Task 3 (reconciliation note 3): the fullscreen exit control's latch. Suppresses the
     /// auto-enter until the device rotates out of the fullscreen orientation; no timers.
     @State private var userExitedFullscreen = false
+    /// The fullscreen button (`fullscreenEnterButton`), until an exit or a turn back to portrait.
+    @State private var userEnteredFullscreen = false
     /// Same flag name Android uses (`PlayerFragment.kt:3473-3484`).
     @AppStorage("fullscreen_zoom_hint_shown") private var zoomHintShown = false
     /// Phase 3 Task 5 (reconciliation note 3): the per-open `offlineAllowed` answer — nil until
@@ -87,7 +89,9 @@ struct PlayerScreen: View {
         // none once the queue ended (`PlayerViewModel.playingArgs`).
         .onChange(of: model.map(\.playingArgs)) { _, live in if let live { router.playingArgs = live } }
         // Reconciliation note 3: rotating out of the fullscreen orientation re-arms the auto-enter.
-        .onChange(of: verticalSizeClass) { _, new in if new != .compact { userExitedFullscreen = false } }
+        .onChange(of: verticalSizeClass) { _, new in
+            if new != .compact { userExitedFullscreen = false; userEnteredFullscreen = false }
+        }
         .onChange(of: fullscreen, initial: true) { _, isFS in
             guard isFS, !zoomHintShown else { return }
             zoomHintShown = true
@@ -284,7 +288,8 @@ struct PlayerScreen: View {
     /// the iPhone-landscape signal (Task 10's existing rule); iPad landscape stays regular.
     private func isFullscreen(_ model: PlayerViewModel) -> Bool {
         PlayerFullscreen.isActive(widthClass: widthClass, deviceIsLandscape: verticalSizeClass == .compact,
-                                  videoIsPortrait: model.videoIsPortrait, userExited: userExitedFullscreen)
+                                  videoIsPortrait: model.videoIsPortrait, userExited: userExitedFullscreen,
+                                  userEntered: userEnteredFullscreen)
     }
 
     @ViewBuilder
@@ -327,24 +332,22 @@ struct PlayerScreen: View {
                         // (`PlayerHostView.HostedCaptions`), so they travel into AVKit's fullscreen.
                         // Not in the mini window, whose corner is the ✕ (`MiniControls`).
                         if !minimized {
-                            // Owner 2026-12-15 (Android `minimizeButton`): the ⌄ sits on the video at the top start
-                            // corner, opposite this column; no bar is reserved above the video for it. AVKit's own
-                            // top-start cluster (fullscreen; on iPad with PiP) holds the corner itself: a 38 pt glass
-                            // shape 8 pt in from it (measured 2026-12-15, iPhone 17 and iPad Pro 13"). The ⌄ reads as
-                            // part of it (owner ruling C1): the same diameter and backing, the same start edge, one
-                            // `Spacing.sm` below it.
+                            // Owner 2026-12-15/16 (Android `minimizeButton`): the ⌄ sits on the video in its top start
+                            // corner, opposite this column; no bar is reserved above the video for it. That corner is
+                            // where AVKit draws its own top-start cluster (fullscreen; on iPad with PiP), a 38 pt glass
+                            // shape 8 pt in, which no public API moves or hides (safe-area insets move only its bottom
+                            // bar, measured 2026-12-16). So the ⌄ takes its place at its size, over AVKit's fullscreen
+                            // button, and `fullscreenEnterButton` in this column stands in for that button.
                             minimizeButton(fullscreen: fullscreen)
                                 .padding(.leading, Self.avKitInset - Self.minimizeSlop)
-                                .padding(.top, Self.avKitInset + Self.avKitButton + Spacing.sm - Self.minimizeSlop)
+                                .padding(.top, Self.avKitInset - Self.minimizeSlop)
                                 .padding(fullscreen ? geo.safeAreaInsets : EdgeInsets())
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            // B5 Task 3: the fullscreen button sits beside this column, never over the controls,
+                            // which stay available in fullscreen; beside, not first in it, so the column is no
+                            // taller on a small iPhone's video (2026-12-16).
+                            HStack(alignment: .top, spacing: 8) {
                             VStack(alignment: .trailing, spacing: 8) {
-                                // B5 Task 3: FIRST in this same column so it never overlaps the
-                                // controls below, which stay available in fullscreen. Ruling 45's first
-                                // step; forces no orientation (reconciliation note 3).
-                                if fullscreen {
-                                    fullscreenExitButton
-                                }
                                 // While audio-only there is no video rendition to cap, no subtitle
                                 // track and no alternate audible group on an m4a item -- every one of
                                 // these controls would be inert, so none of them is shown. The
@@ -377,6 +380,12 @@ struct PlayerScreen: View {
                                 }
                                 if PlayerViewModel.audioOnlyAvailable(for: state) {
                                     audioOnlyButton(model)
+                                }
+                            }
+                                if fullscreen {
+                                    fullscreenExitButton
+                                } else {
+                                    fullscreenEnterButton(model)
                                 }
                             }
                             .padding()
@@ -596,7 +605,19 @@ struct PlayerScreen: View {
 
     /// The ⌄ and VoiceOver's escape (the old navigation Back): leave fullscreen first, else minimize.
     private func minimize(fullscreen: Bool) {
-        if fullscreen { userExitedFullscreen = true } else { router.minimizePlayer() }
+        if fullscreen { exitFullscreen() } else { router.minimizePlayer() }
+    }
+
+    /// A fullscreen the button turned sideways turns back upright, as YouTube's does: the screen is sideways and the
+    /// phone is not held so. Held sideways, the screen would follow it back, and that portrait moment clears the exit.
+    /// Lying flat (or unknown) counts as not sideways: it comes back upright rather than stay sideways with no fullscreen.
+    private func exitFullscreen() {
+        if userEnteredFullscreen, widthClass == .compact, verticalSizeClass == .compact,
+           !UIDevice.current.orientation.isLandscape {
+            OrientationLock.request(.portrait)
+        }
+        userExitedFullscreen = true
+        userEnteredFullscreen = false
     }
 
     /// AVKit's top-start buttons: their glass shape's height, and its inset from the video's corner (measured 2026-12-15).
@@ -609,7 +630,7 @@ struct PlayerScreen: View {
     /// `qualityMenu`, never on bare video (spec §14). Action: the latch only.
     private var fullscreenExitButton: some View {
         Button {
-            userExitedFullscreen = true
+            exitFullscreen()
         } label: {
             Image(systemName: "arrow.down.right.and.arrow.up.left")
                 .foregroundStyle(.white)
@@ -617,6 +638,23 @@ struct PlayerScreen: View {
                 .background(.black.opacity(0.55), in: Circle())
         }
         .accessibilityIdentifier("player.fullscreenExit")
+        .accessibilityLabel(String(localized: "player_action_fullscreen"))
+    }
+
+    /// The way into fullscreen, standing in for AVKit's own button under the ⌄. On an iPhone a landscape video turns the
+    /// screen sideways, where the auto-enter takes it (YouTube's button does the same); turning back or the exit ends it.
+    private func fullscreenEnterButton(_ model: PlayerViewModel) -> some View {
+        Button {
+            userExitedFullscreen = false
+            userEnteredFullscreen = true
+            if widthClass == .compact, !model.videoIsPortrait { OrientationLock.request(.landscape) }
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .foregroundStyle(.white)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(.black.opacity(0.55), in: Circle())
+        }
+        .accessibilityIdentifier("player.fullscreenEnter")
         .accessibilityLabel(String(localized: "player_action_fullscreen"))
     }
 

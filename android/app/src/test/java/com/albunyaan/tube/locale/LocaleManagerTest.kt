@@ -232,12 +232,13 @@ class LocaleManagerTest {
 
     @Test
     @Config(sdk = [35], shadows = [DutchDeviceLocaleManager::class])
-    fun `choosing system default after Arabic caches the device language`() {
+    fun `choosing system default after Arabic starts next time in the device language`() {
         val context = RuntimeEnvironment.getApplication()
         withAppInArabic {
             runBlocking { LocaleManager.saveAndApplyLocale(context, SettingsPreferences.LOCALE_SYSTEM) }
         }
-        // cached_locale is what the next cold start applies (applyStoredLocaleWithResult).
-        assertEquals("nl", SettingsPreferences.getCachedLocale(context))
+        // The selection is cached, so a device language changed meanwhile is the one the next cold start applies.
+        assertEquals(SettingsPreferences.LOCALE_SYSTEM, SettingsPreferences.getCachedLocale(context))
+        assertEquals("nl", LocaleManager.applyStoredLocaleWithResult(context))
     }
 }

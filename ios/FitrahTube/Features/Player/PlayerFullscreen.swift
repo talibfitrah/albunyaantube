@@ -2,9 +2,11 @@ import Foundation
 import SwiftUI
 
 /// Ruling 42 / spec §10, as one pure function (B5 Task 3). iPhone auto-enters fullscreen when the
-/// device and the video agree on orientation; iPad never auto-enters (AVKit's stock button is its
-/// only fullscreen); a deliberate exit suppresses the auto-enter until the device rotates out of
-/// the fullscreen orientation (reconciliation note 3 -- no orientation is ever forced).
+/// device and the video agree on orientation; iPad never auto-enters; the player's fullscreen button
+/// (`userEntered`, owner 2026-12-16: the ⌄ took AVKit's button's corner) enters on any device; a
+/// deliberate exit wins until the device rotates out of the fullscreen orientation (reconciliation note 3).
+///
+/// Without the button or an exit:
 ///
 /// | width   | deviceIsLandscape | videoIsPortrait | active |
 /// |---------|-------------------|-----------------|--------|
@@ -15,8 +17,8 @@ import SwiftUI
 /// | regular / large             | any             | no     |
 nonisolated enum PlayerFullscreen {
     static func isActive(widthClass: WidthClass, deviceIsLandscape: Bool,
-                         videoIsPortrait: Bool, userExited: Bool) -> Bool {
-        widthClass == .compact && !userExited && (deviceIsLandscape != videoIsPortrait)
+                         videoIsPortrait: Bool, userExited: Bool, userEntered: Bool = false) -> Bool {
+        !userExited && (userEntered || widthClass == .compact && deviceIsLandscape != videoIsPortrait)
     }
 }
 

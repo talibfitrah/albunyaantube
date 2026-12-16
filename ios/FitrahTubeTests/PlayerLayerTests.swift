@@ -18,15 +18,19 @@ struct PlayerLayerTests {
         #expect(PlayerLayer.miniSize(shell: CGSize(width: 1000, height: 800), widthClass: .regular) == CGSize(width: 320, height: 180))
     }
 
-    /// Review Focus 6: a list's end clears the mini window (its height and bottom gap) plus a gap; none without one.
-    @Test func listEndRoomOnlyWhileMinimized() {
+    /// Review Focus 6: a list's end clears the mini window (its height and bottom gap) plus a gap; none without one, nor
+    /// for one dragged to a top corner (owner 2026-12-16).
+    @Test func listEndRoomOnlyWhileMinimizedAtTheBottom() {
         let mini = NowPlaying(args: PlayerArgs(videoId: "a"), minimized: true)
-        #expect(PlayerLayer.miniRoom(mini, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 133.25) // 101.25 + 2 × 16
-        #expect(PlayerLayer.miniRoom(mini, shell: CGSize(width: 1000, height: 800), widthClass: .regular) == 220) // 180 + 2 × 20
+        let bottom = MiniCorner()
+        #expect(PlayerLayer.miniRoom(mini, corner: bottom, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 133.25) // 101.25 + 2 × 16
+        #expect(PlayerLayer.miniRoom(mini, corner: bottom, shell: CGSize(width: 1000, height: 800), widthClass: .regular) == 220) // 180 + 2 × 20
+        #expect(PlayerLayer.miniRoom(mini, corner: MiniCorner(top: true, trailing: false), shell: CGSize(width: 400, height: 800),
+                                     widthClass: .compact) == 0)
         var expanded = mini
         expanded.minimized = false
-        #expect(PlayerLayer.miniRoom(expanded, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
-        #expect(PlayerLayer.miniRoom(nil, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
+        #expect(PlayerLayer.miniRoom(expanded, corner: bottom, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
+        #expect(PlayerLayer.miniRoom(nil, corner: bottom, shell: CGSize(width: 400, height: 800), widthClass: .compact) == 0)
     }
 
     /// Review Focus 4: the shell's cast strip would stack with the mini window, so it hides while the player exists.

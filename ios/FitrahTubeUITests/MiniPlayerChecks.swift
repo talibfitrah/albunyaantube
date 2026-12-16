@@ -95,6 +95,105 @@ final class MiniPlayerChecks: XCTestCase {
         assertOnePlayerPlaying(app, from: before)
     }
 
+    /// Owner 2026-12-16 (as YouTube's floating player): the mini window goes to the corner it is dragged to, playing on;
+    /// thrown off the side, it closes.
+    func testMiniDragsToAnyCornerAndOffTheSide() throws { try dragsToAnyCorner(language: "en", locale: "en_US") }
+
+    /// In Arabic the window starts at the bottom left (trailing) and goes to the top right all the same.
+    func testMiniDragsToAnyCornerInArabic() throws { try dragsToAnyCorner(language: "ar", locale: "ar") }
+
+    private func dragsToAnyCorner(language: String, locale: String) throws {
+        let rtl = language == "ar"
+        let app = openPlayer(language: language, locale: locale)
+        let at = try time(app)
+        minimize(app)
+        let mini = app.descendants(matching: .any)["player.mini"]
+        let start = mini.frame
+        let centre = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The opposite side's top corner: the top left, the top right in Arabic.
+        let across = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.85 : 0.15, dy: 0.15))
+        centre.press(forDuration: 0.1, thenDragTo: across, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitUntil { abs(mini.frame.midX - start.midX) > 100 && mini.frame.minY < start.minY - 100 },
+                      "the mini window never moved across and up: \(mini.frame) from \(start)")
+        let moved = mini.frame
+        if rtl {
+            XCTAssertGreaterThan(moved.maxX, app.frame.width * 3 / 4, "not in the top right: \(moved)")
+        } else {
+            XCTAssertLessThan(moved.minX, app.frame.width / 4, "not in the top left: \(moved)")
+        }
+        XCTAssertLessThan(moved.minY, app.frame.height / 4, "not in a top corner: \(moved)")
+        _ = assertOnePlayerPlaying(app, from: at)
+        let fling = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        fling.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.02 : 0.98, dy: 0.15)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(probe(app).waitForNonExistence(timeout: 5), "thrown off the side, the player stayed")
+    }
+
+    /// Owner 2026-12-16 (as YouTube and Netflix): Home over the playing mini window floats the video. iPad only: the
+    /// simulator's iPhone has no PiP.
+    func testLeavingTheAppFloatsTheMiniWindow() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the simulator's iPhone has no PiP")
+        let app = openPlayer()
+        _ = try time(app)
+        minimize(app)
+        XCUIDevice.shared.press(.home)
+        let pip = XCUIApplication(bundleIdentifier: "com.apple.springboard").windows["PIP-SBInteractionPassThroughView"]
+        XCTAssertTrue(pip.waitForExistence(timeout: 10), "leaving the app did not float the video")
+        app.activate()
+        XCTAssertTrue(probe(app).waitForExistence(timeout: 10), "coming back lost the player")
+    }
+
+    /// Owner 2026-12-16: the ⌄ took AVKit's fullscreen button's corner, and the player's own button stands in. Going in and
+    /// out plays on, on the iPad too (AVKit's own fullscreen paused on its exit there). An iPhone turns and turns back.
+    func testFullscreenButtonPlaysOn() throws {
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = openPlayer()
+        var at = try time(app)
+        app.buttons["player.fullscreenEnter"].tap()
+        XCTAssertTrue(app.buttons["player.fullscreenExit"].waitForExistence(timeout: 10), "never went fullscreen")
+        at = assertOnePlayerPlaying(app, from: at)
+        app.buttons["player.fullscreenExit"].tap()
+        XCTAssertTrue(app.buttons["player.fullscreenEnter"].waitForExistence(timeout: 10), "never left fullscreen")
+        XCTAssertTrue(waitUntil { app.frame.width < app.frame.height || UIDevice.current.userInterfaceIdiom == .pad },
+                      "the iPhone never turned back upright")
+        at = assertOnePlayerPlaying(app, from: at)
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        // Held sideways, the exit stays out: the screen keeps the phone's way, and no turn re-enters.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["player.fullscreenExit"].waitForExistence(timeout: 10), "sideways never went fullscreen")
+        app.buttons["player.fullscreenExit"].tap()
+        XCTAssertTrue(app.buttons["player.fullscreenEnter"].waitForExistence(timeout: 10), "never left fullscreen sideways")
+        XCTAssertFalse(waitUntil(timeout: 4) { app.buttons["player.fullscreenExit"].exists }, "the exit re-entered")
+        XCTAssertGreaterThan(app.frame.width, app.frame.height, "the exit turned a phone held sideways upright")
+        assertOnePlayerPlaying(app, from: at)
+    }
+
+    /// Owner 2026-12-16: a saved video played in the app minimizes like any other. The seeded completed row's file is the
+    /// 2 s fixture, so this reads the probe's saved-copy flag and clock, not a long play: the mini window keeps the same
+    /// player on the saved copy, its Play plays it there, and a tap expands it.
+    func testSavedVideoMinimizes() throws {
+        let app = launch(["-fitrah-seed-offline", "-fitrah-seed-offline-file", "-fitrah-route", "offline"])
+        let open = app.buttons.matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "Open", "Seeded Lecture")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 20), "no saved row to open")
+        open.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { self.probes(app).contains { $0.contains("offline=true") && (Self.field("time", in: $0) ?? 0) >= 1 } },
+                      "the saved copy never played\n\(probes(app))")
+        let before = try time(app)
+        minimize(app)
+        let saved = probes(app)
+        XCTAssertEqual(saved.count, 1, "not one player\n\(saved)")
+        XCTAssertTrue(saved.first?.contains("offline=true") == true, "the mini window left the saved copy\n\(saved)")
+        XCTAssertGreaterThanOrEqual(try time(app), before, "minimizing restarted the saved video")
+        let playPause = app.buttons["player.mini.playPause"]
+        XCTAssertTrue(waitUntil { self.probes(app).first.flatMap { Self.field("playing", in: $0) } == 0 }, "the 2 s clip never ended")
+        playPause.tap()
+        XCTAssertTrue(waitUntil { self.probes(app).first.flatMap { Self.field("playing", in: $0) } == 1 },
+                      "the mini's Play did not play the saved copy\n\(probes(app))")
+        app.descendants(matching: .any)["player.mini"].tap()
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "tapping the mini window did not expand it")
+        XCTAssertTrue(probes(app).first?.contains("offline=true") == true, "expanding left the saved copy\n\(probes(app))")
+    }
+
     /// A finite playlist (one page of 20) longer than the screen: its last row ends above the window, and without the
     /// window the list's end comes down by at least the window's height, so the room went with it.
     func testListEndsAboveMini() throws {
@@ -185,8 +284,8 @@ final class MiniPlayerChecks: XCTestCase {
         return app
     }
 
-    private func openPlayer() -> XCUIApplication {
-        let app = launch(["-fitrah-route", "player", Self.video])
+    private func openPlayer(language: String = "en", locale: String = "en_US") -> XCUIApplication {
+        let app = launch(["-fitrah-route", "player", Self.video], language: language, locale: locale)
         XCTAssertTrue(waitPlaying(app) { $0.hasPrefix("video=\(Self.video);") }, "the fixture never played\n\(probes(app))")
         return app
     }

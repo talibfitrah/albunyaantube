@@ -1,6 +1,7 @@
 package com.albunyaan.tube.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -31,6 +32,7 @@ import com.albunyaan.tube.locale.LocaleManager
 import com.albunyaan.tube.player.PlaybackService
 import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.ui.player.NowPlaying
+import com.albunyaan.tube.ui.player.PlayerFragment
 import com.albunyaan.tube.update.MinVersionGate
 import com.albunyaan.tube.util.DeviceConfig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -98,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private var startupLocale: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        intent?.dropNavigationExtras()
         // An instance that hands off (below) changes no app-wide setting on its way out: with the root's delegate alive,
         // its locale apply is the one that commits after a fresh install, and that relaunches every screen in the task.
         val root = isTaskRoot
@@ -303,7 +306,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Home, Recents or another app over a playing video: it floats on (`PlayerFragment.enterPictureInPictureOnLeave`). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val shell = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            ?.childFragmentManager?.primaryNavigationFragment as? MainShellFragment
+        (shell?.childFragmentManager?.findFragmentById(R.id.playerOverlay) as? PlayerFragment)?.enterPictureInPictureOnLeave()
+    }
+
     public override fun onNewIntent(intent: Intent) {
+        intent.dropNavigationExtras()
         super.onNewIntent(intent)
         setIntent(intent) // Update intent for future reference
         handleIntent(intent)
@@ -621,10 +633,11 @@ class MainActivity : AppCompatActivity() {
                     // Recheck lifecycle in case theme correction was skipped but activity state changed
                     if (isFinishing || isDestroyed) return@launch
 
-                    val storedLocale = preferences.effectiveLocale.first()
+                    val selection = preferences.localeSelection.first()
+                    val storedLocale = SettingsPreferences.resolveEffectiveLocale(this@MainActivity, selection)
 
                     // Update cache to prevent future mismatches (even if values match)
-                    SettingsPreferences.updateLocaleCache(this@MainActivity, storedLocale)
+                    SettingsPreferences.updateLocaleCache(this@MainActivity, selection)
 
                     if (storedLocale != appliedLocale) {
                         // Recheck lifecycle before applying (applyLocale may trigger recreation)
@@ -709,3 +722,20 @@ class MainActivity : AppCompatActivity() {
 
 private const val KEY_PENDING_DEEP_LINK = "pendingDeepLink"
 private const val EXTRA_HANDED_OFF = "com.albunyaan.tube.HANDED_OFF"
+
+/**
+ * This activity is exported, and a NavController opens the destinations an intent's own navigation extras name when its
+ * graph is set: any app could start past the splash's sign-in, age and update gates. The app never sends them (no
+ * NavDeepLinkBuilder), so they go before any graph reads the intent; links still route by their URI.
+ */
+@SuppressLint("RestrictedApi") // compile-time constants: the keys NavController reads, so these drop exactly those
+internal fun Intent.dropNavigationExtras() {
+    try {
+        removeExtra(NavController.KEY_DEEP_LINK_IDS)
+        removeExtra(NavController.KEY_DEEP_LINK_ARGS)
+        removeExtra(NavController.KEY_DEEP_LINK_EXTRAS)
+    } catch (e: RuntimeException) {
+        // Before Android 13 a removal unpacks every extra: a class this app lacks throws. None of them are ours.
+        replaceExtras(null as Bundle?)
+    }
+}

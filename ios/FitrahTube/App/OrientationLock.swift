@@ -27,7 +27,9 @@ import UIKit
         request(unlocked)   // hands control back to the device; does not force a rotation
     }
 
-    private static func request(_ orientations: UIInterfaceOrientationMask) {
+    /// Alone (the player's fullscreen button and its exit), a one-time turn that leaves the mask, so the device's own
+    /// turns still turn the screen after.
+    static func request(_ orientations: UIInterfaceOrientationMask) {
         // The foreground-active scene, not `.first` (M5): with more than one connected scene the
         // first is not necessarily the one on screen.
         guard let scene = UIApplication.shared.connectedScenes

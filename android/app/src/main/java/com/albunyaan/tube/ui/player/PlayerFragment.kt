@@ -1,5 +1,6 @@
 package com.albunyaan.tube.ui.player
 
+import android.content.pm.PackageManager
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Intent
@@ -42,6 +43,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.albunyaan.tube.data.extractor.QualityConstraintMode
+import com.albunyaan.tube.preferences.SettingsPreferences
 import com.albunyaan.tube.player.AspectPolicy
 import com.albunyaan.tube.player.OrientationPolicy
 import com.albunyaan.tube.player.QualityTrackSelector
@@ -705,6 +707,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // In fullscreen it acts as Back: fullscreen first (a mini window can't hold the fullscreen layout).
         binding.minimizeButton.setOnClickListener { if (!exitFullscreenIfActive()) nowPlaying.stepAside(isTv) }
         binding.miniControls.setOnClickListener { nowPlaying.expand() }
+        viewLifecycleOwner.lifecycleScope.launch {
+            SettingsPreferences(requireContext()).backgroundPlay.collect {
+                backgroundPlay = it
+                syncAutoPictureInPicture()
+            }
+        }
         binding.miniClose.setOnClickListener { nowPlaying.close() }
         binding.miniPlayPause.setOnClickListener { player?.let { androidx.media3.common.util.Util.handlePlayPauseButtonAction(it) } }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -779,7 +787,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         collectViewState(binding)
         collectUiEvents()
 
-        fullscreenIfLandscape()
+        if (requireActivity().isInPictureInPictureMode) fitPictureInPicture(true) else fullscreenIfLandscape()
     }
 
     /**
@@ -866,6 +874,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // 9:16 source. Skip the auto-toggle and let the explicit button drive it.
             if (isPortraitVideo) {
                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "onConfigurationChanged: portrait video, skipping auto-toggle")
+            } else if (requireActivity().isInPictureInPictureMode) {
+                // The floating window's fullscreen is [fitPictureInPicture]'s, whatever its shape (a square video's
+                // window reports portrait).
+            } else if (isLandscape && requireContext().isTablet()) {
+                // A tablet turned rests in landscape, as [fullscreenIfLandscape] says.
             } else if (isLandscape && userDismissedFullscreen) {
                 // Don't auto-enter fullscreen if user explicitly exited via button while in landscape.
                 // This prevents the "exit → orientation unlock → re-enter" loop.
@@ -938,6 +951,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     override fun onDestroyView() {
+        syncAutoPictureInPicture(allowed = false) // the activity keeps its params: a closed player floats nothing
         keepScreenOn(false) // The player's listener goes before its last state change (releasePlayerAsync).
         val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
         pendingFullscreenExit = false
@@ -1448,6 +1462,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                     keepScreenOn(keepsScreenOn(player.playWhenReady, player.playbackState))
+                    syncAutoPictureInPicture() // playing, buffering included: Home floats it
                 }
             }
 
@@ -1485,6 +1500,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                syncAutoPictureInPicture() // the floating window takes the new video's shape (Up next)
                 if (BuildConfig.DEBUG) android.util.Log.d("PlayerFragment", "onVideoSizeChanged: width=${videoSize.width}, height=${videoSize.height}, " +
                     "pixelWidthHeightRatio=${videoSize.pixelWidthHeightRatio}, " +
                     "playerViewResizeMode=${binding?.playerView?.resizeMode}")
@@ -1672,6 +1688,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.collectLatest { state ->
                 binding.audioOnlyToggle.isChecked = state.audioOnly
+                syncAutoPictureInPicture()
                 updatePlayerStatus(binding, state)
                 val currentItem = state.currentItem
                 // A later open of this video expands this player rather than restarting it: as soon as it is shown,
@@ -2213,27 +2230,72 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         binding?.audioOnlyToggle?.isEnabled = !isInPictureInPictureMode
+        fitPictureInPicture(isInPictureInPictureMode)
+        // The floating window closed (not opened back into the app, which resumes it): the video stops, as on YouTube.
+        if (!isInPictureInPictureMode && lifecycle.currentState == Lifecycle.State.CREATED) player?.pause()
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
     }
 
-    private fun enterPictureInPicture() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val player = this.player ?: return
-
-            // Calculate aspect ratio from video
-            val videoFormat = player.videoFormat
-            val aspectRatio = if (videoFormat != null && videoFormat.width > 0 && videoFormat.height > 0) {
-                android.util.Rational(videoFormat.width, videoFormat.height)
-            } else {
-                android.util.Rational(16, 9) // Default 16:9
+    /**
+     * The floating window shows the player, never the tabs: a mini window floats as the full video. A fullscreen put on
+     * for the window comes off with it (a tablet's landscape never turned it on). Also from a view built inside the
+     * window, should the activity be recreated there (MainActivity's configChanges leave out smallestScreenSize).
+     */
+    private fun fitPictureInPicture(isInPictureInPictureMode: Boolean) {
+        if (isInPictureInPictureMode) {
+            nowPlaying.expand()
+            if (!isFullscreen) {
+                fullscreenForPip = true
+                isFullscreen = true
+                updateFullscreenUi()
             }
-
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(aspectRatio)
-                .build()
-
-            requireActivity().enterPictureInPictureMode(params)
+        } else if (fullscreenForPip) {
+            fullscreenForPip = false
+            if (isFullscreen) {
+                isFullscreen = false
+                updateFullscreenUi()
+            }
         }
+    }
+
+    /** [onPictureInPictureModeChanged] turned fullscreen on for the floating window. */
+    private var fullscreenForPip = false
+
+    /** The Background play setting, for [floatsOnLeave]. */
+    private var backgroundPlay = SettingsPreferences.DEFAULT_BACKGROUND_PLAY
+
+    /**
+     * Owner 2026-12-16 (as YouTube and Netflix): leaving the app over a playing video floats it in the system's window,
+     * from the mini window too. Not audio-only, whose sound plays on in the background anyway; not on TV; not with
+     * Background play off (iOS ruling 34 too).
+     */
+    private fun floatsOnLeave(): Boolean = isAdded && player?.let { keepsScreenOn(it.playWhenReady, it.playbackState) } == true &&
+        !viewModel.state.value.audioOnly && backgroundPlay && !DeviceConfig.isTV(requireContext()) &&
+        requireContext().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) // Android 8 throws without
+
+    /** Android 12+: the system floats the video on its own Home gesture, and only then (not for a share sheet). */
+    private fun syncAutoPictureInPicture(allowed: Boolean = floatsOnLeave()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            activity?.setPictureInPictureParams(pictureInPictureParams().setAutoEnterEnabled(allowed).build())
+        }
+    }
+
+    /**
+     * Before Android 12, from [MainActivity.onUserLeaveHint].
+     * ponytail: there the hint also comes for a screen the app opens itself (a share sheet, Import's Google consent), which then floats a playing video too; Android 12+
+     * ([syncAutoPictureInPicture]) does not. Upgrade if it matters: skip the hint after the app's own startActivity.
+     */
+    fun enterPictureInPictureOnLeave() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && floatsOnLeave()) enterPictureInPicture()
+    }
+
+    private fun pictureInPictureParams(): PictureInPictureParams.Builder {
+        val format = player?.videoFormat
+        return PictureInPictureParams.Builder().setAspectRatio(pictureInPictureRatio(format?.width ?: 0, format?.height ?: 0))
+    }
+
+    private fun enterPictureInPicture() {
+        if (player != null) requireActivity().enterPictureInPictureMode(pictureInPictureParams().build())
     }
 
     private fun updatePlayerStatus(binding: FragmentPlayerBinding, state: PlayerState) {
@@ -4684,3 +4746,17 @@ internal fun PlayerView.keepPinned(visibility: Int) {
 /** The screen stays on while a video plays or stalls to play on (a rebuffer), not when paused, ended or failed. */
 internal fun keepsScreenOn(playWhenReady: Boolean, playbackState: Int) =
     playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY)
+
+/**
+ * The video's shape for the floating window, 16:9 when unknown. Clamped to what the system takes (2.39:1 either way): it
+ * throws for a wider film or a taller video, and the params are set as soon as one plays.
+ */
+internal fun pictureInPictureRatio(width: Int, height: Int): android.util.Rational {
+    if (width <= 0 || height <= 0) return android.util.Rational(16, 9)
+    val ratio = width.toFloat() / height
+    return when {
+        ratio > 2.39f -> android.util.Rational(239, 100)
+        ratio < 1 / 2.39f -> android.util.Rational(100, 239)
+        else -> android.util.Rational(width, height)
+    }
+}

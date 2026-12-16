@@ -44,7 +44,6 @@ import javax.inject.Inject
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.albunyaan.tube.util.playSilence
@@ -93,10 +92,6 @@ class DeepLinkNavigationTest {
 
     @Inject
     lateinit var shortsDetector: ShortsDetector
-
-    // Each test builds its own Hilt component, and SimpleCache allows one instance per folder per process.
-    @Inject
-    lateinit var simpleCache: SimpleCache
 
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -168,7 +163,6 @@ class DeepLinkNavigationTest {
         // Attempt to close the scenario without risking a hang (MediaSessionService can block).
         closeScenarioSafely()
         scenario = null
-        simpleCache.release()
     }
 
     private fun closeScenarioSafely() {
@@ -250,6 +244,28 @@ class DeepLinkNavigationTest {
         scenario = ActivityScenario.launch(intent)
 
         waitForDestination(R.id.playlistDetailFragment, "playlistDetailFragment")
+    }
+
+    /**
+     * MainActivity is exported: the destination ids another app puts in a launch intent's navigation extras must not
+     * open, or it could start past the splash's sign-in, age and update gates. Followed, this one parks on Update
+     * required and the shell never shows.
+     */
+    @Test
+    fun coldStart_navigationExtrasFromAnotherAppOpenNothing() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN)
+            .putExtra(NavController.KEY_DEEP_LINK_IDS, intArrayOf(R.id.app_nav_graph, R.id.updateRequiredFragment))
+
+        scenario = ActivityScenario.launch(intent)
+
+        waitForMainShellReady()
+        scenario!!.onActivity { activity ->
+            val nav = (activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment).navController
+            assertEquals(R.id.mainShellFragment, nav.currentDestination?.id)
+            assertFalse(activity.intent.hasExtra(NavController.KEY_DEEP_LINK_IDS))
+        }
     }
 
     // endregion

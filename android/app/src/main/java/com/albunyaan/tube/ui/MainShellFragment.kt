@@ -86,12 +86,12 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             // tappable). Material's style sets the nav's elevation (3dp), not the layout's android:elevation. A rail
             // sits beside the player, never over it.
             (navigationView as? BottomNavigationView)?.let { elevation = it.elevation }
-            onRelease = {
-                when (it) {
-                    MiniDrag.Outcome.MINIMIZE -> nowPlaying.minimize()
-                    MiniDrag.Outcome.EXPAND -> nowPlaying.expand()
-                    MiniDrag.Outcome.CLOSE -> nowPlaying.close()
-                    MiniDrag.Outcome.STAY -> Unit
+            onRelease = { if (it == MiniDrag.Outcome.MINIMIZE) nowPlaying.minimize() }
+            onMiniRelease = { corner ->
+                if (corner == null) nowPlaying.close()
+                else {
+                    nowPlaying.miniCorner = corner
+                    layOutPlayer(NowPlaying.Mode.MINIMIZED)
                 }
             }
         }
@@ -278,7 +278,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
         playerOverlay?.dragEnabled = !DeviceConfig.isTV(requireContext()) && navigationView?.visibility == View.VISIBLE
     }
 
-    /** Full size beside the nav, or the mini window in the end corner above the bottom nav. */
+    /** Full size beside the nav, or the mini window in its corner ([NowPlaying.miniCorner]): above the bottom nav, beside the rail. */
     private fun layOutPlayer(mode: NowPlaying.Mode) {
         val overlay = playerOverlay ?: return
         val params = overlay.layoutParams as CoordinatorLayout.LayoutParams
@@ -286,10 +286,13 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             val gap = resources.getDimensionPixelSize(R.dimen.spacing_md)
             params.width = overlay.miniWidth
             params.height = params.width * 9 / 16
-            params.gravity = Gravity.BOTTOM or Gravity.END
-            params.marginStart = 0
-            params.marginEnd = gap
-            params.bottomMargin = resources.getDimensionPixelSize(R.dimen.bottom_nav_height) + gap
+            val corner = nowPlaying.miniCorner
+            val rail = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+            params.gravity = (if (corner.top) Gravity.TOP else Gravity.BOTTOM) or (if (corner.end) Gravity.END else Gravity.START)
+            params.marginStart = if (corner.end) 0 else rail + gap
+            params.marginEnd = if (corner.end) gap else 0
+            params.topMargin = if (corner.top) gap else 0
+            params.bottomMargin = if (corner.top) 0 else resources.getDimensionPixelSize(R.dimen.bottom_nav_height) + gap
             nowPlaying.setMiniClearance(params.height + gap)
         } else {
             params.width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -298,6 +301,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             // Beside the rail like the tabs, or over it in fullscreen (setBottomNavVisibility moves the tabs).
             params.marginStart = (navHostFragment?.layoutParams as? ViewGroup.MarginLayoutParams)?.marginStart ?: 0
             params.marginEnd = 0
+            params.topMargin = 0
             params.bottomMargin = 0
         }
         overlay.layoutParams = params

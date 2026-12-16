@@ -2,10 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- HiltTestActivity for fragment testing with Hilt DI. Rotates in place like MainActivity (the player's
-             fullscreen relies on it); scenario.recreate() still recreates. -->
+        <!-- HiltTestActivity for fragment testing with Hilt DI. Rotates in place and floats like MainActivity (the player's
+             fullscreen and floating window rely on it); scenario.recreate() still recreates. -->
         <activity
             android:name=".HiltTestActivity"
+            android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false" />
     </application>

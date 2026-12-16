@@ -478,7 +478,10 @@ struct FitrahTubeApp: App {
                 completedAt: status == .completed ? Date() : nil)
             // 1.0.4 I9: the completed row has a saved thumbnail copy behind a URL nothing answers, so
             // the capture shows the copy standing in for the network.
-            if status == .completed { seedDebugThumbnailCopy(for: item) }
+            if status == .completed {
+                seedDebugThumbnailCopy(for: item)
+                if LaunchArguments.debug.contains("-fitrah-seed-offline-file") { seedDebugSavedFile(for: item) }
+            }
             try? container.offlineStore.insert(item)
         }
         #endif
@@ -495,6 +498,15 @@ struct FitrahTubeApp: App {
         }
         try? OfflineManager.prepareDirectory(OfflineStorage.directoryURL(base: container.offlineBase))
         try? card.write(to: OfflineStorage.thumbnailURL(itemId: item.id, base: container.offlineBase))
+    }
+
+    /// `-fitrah-seed-offline-file`: the completed row plays, the fixture clip as its saved file
+    /// (`MiniPlayerChecks.testSavedVideoMinimizes`).
+    private func seedDebugSavedFile(for item: OfflineItem) {
+        guard let clip = Bundle.main.url(forResource: "player-fixture", withExtension: "mp4") else { return }
+        let name = OfflineStorage.fileName(itemId: item.id, kind: .mp4)
+        try? FileManager.default.copyItem(at: clip, to: OfflineStorage.fileURL(relativePath: name, base: container.offlineBase))
+        item.localPath = name
     }
     #endif
 

@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Draws the one `PlayerScreen` for `Router.nowPlaying` over the tabs (`MainShellView.body`), so opening other
 /// screens, switching tabs or crossing 600 pt never tears the player down. Expanded it ends at the tab bar's top
-/// (`tabBarInset`), leaving the bar usable; fullscreen covers everything. Minimized it is the mini window in the bottom
-/// trailing corner, above the bar or rail: the same view, only its frame and modifiers change, so the `AVPlayer` lives on.
+/// (`tabBarInset`), leaving the bar usable; fullscreen covers everything. Minimized it is the mini window in its corner
+/// (`Router.miniCorner`, bottom trailing at first), above the bar, beside the rail: the same view, only its frame and
+/// modifiers change, so the `AVPlayer` lives on.
 struct PlayerLayer: View {
     let nowPlaying: NowPlaying
     let tabBarInset: CGFloat
@@ -30,8 +31,8 @@ struct PlayerLayer: View {
 
     /// The room every list under the tabs leaves at its end while the mini window shows: the window's reach above the
     /// tab bar (height and bottom gap) plus a gap, so the last item scrolls clear of it (Android `padListEnds`).
-    static func miniRoom(_ nowPlaying: NowPlaying?, shell: CGSize, widthClass: WidthClass) -> CGFloat {
-        guard nowPlaying?.minimized == true else { return 0 }
+    static func miniRoom(_ nowPlaying: NowPlaying?, corner: MiniCorner, shell: CGSize, widthClass: WidthClass) -> CGFloat {
+        guard nowPlaying?.minimized == true, !corner.top else { return 0 }
         return miniSize(shell: shell, widthClass: widthClass).height + 2 * Spacing.md(widthClass)
     }
 
@@ -40,6 +41,7 @@ struct PlayerLayer: View {
         let minimized = nowPlaying.minimized
         let mini = Self.miniSize(shell: shell, widthClass: widthClass)
         let gap = minimized ? Spacing.md(widthClass) : 0
+        let corner = router.miniCorner
         MainShellView.playerScreen(for: nowPlaying.args, container: container)
             .id(router.playerOpens)   // a new player per open, even of equal args
         .background(Color.background)
@@ -47,15 +49,15 @@ struct PlayerLayer: View {
         .clipShape(RoundedRectangle(cornerRadius: minimized ? 8 : 0))
         .shadow(color: .black.opacity(minimized ? 0.3 : 0), radius: 8)
         .modifier(FollowsDrag(drag: drag))
-        .padding([.trailing, .bottom], gap)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(corner.edges, gap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { area = $0 }
         .padding(.bottom, fullscreen ? 0 : tabBarInset)
         .ignoresSafeArea(edges: fullscreen ? .all : .bottom)
         .environment(\.playerMinimized, minimized)
         .environment(\.playerDrag, fullscreen ? nil : MiniDragRecognizer(
-            minimized: minimized, travel: area.height - mini.height, miniSize: mini,
-            onChange: { follow($0, minimized: minimized) }, onEnd: release))
+            minimized: minimized, onChange: { follow($0, minimized: minimized) },
+            onEnd: { release($0, velocity: $1, minimized: minimized, mini: mini, gap: gap) }))
         .animation(reduceMotion ? nil : .snappy, value: minimized)
         // A drag whose end never comes (fullscreen turns the recognizer off mid-drag) must not leave the player offset.
         .onChange(of: fullscreen) { drag.value = .zero }
@@ -69,15 +71,28 @@ struct PlayerLayer: View {
         drag.value = minimized ? CGSize(width: x, height: translation.height) : CGSize(width: 0, height: max(0, translation.height))
     }
 
-    private func release(_ outcome: MiniDrag.Outcome) {
-        withAnimation(reduceMotion ? nil : .snappy) {
-            drag.value = .zero
-            switch outcome {
-            case .minimize: router.minimizePlayer()
-            case .expand: router.expandPlayer()
-            case .close: router.closePlayer()
-            case .stay: break
+    /// Expanded, a long or quick drag down minimizes. The mini window glides to the corner it was thrown to, or closes
+    /// off a side edge (`MiniDrag.miniRelease`); a tap, not a drag, expands it.
+    private func release(_ translation: CGSize, velocity: CGSize, minimized: Bool, mini: CGSize, gap: CGFloat) {
+        let animation: Animation? = reduceMotion ? nil : .snappy
+        guard minimized else {
+            let outcome = MiniDrag.expandedRelease(dy: translation.height, travel: area.height - mini.height,
+                                                   velocityY: velocity.height, fling: MiniDrag.fling)
+            return withAnimation(animation) {
+                drag.value = .zero
+                if outcome == .minimize { router.minimizePlayer() }
             }
+        }
+        let mirror: CGFloat = layoutDirection == .rightToLeft ? -1 : 1
+        let from = router.miniCorner
+        let center = CGPoint(
+            x: (from.trailing ? area.width - gap - mini.width / 2 : gap + mini.width / 2) + mirror * translation.width,
+            y: (from.top ? gap + mini.height / 2 : area.height - gap - mini.height / 2) + translation.height)
+        let corner = MiniDrag.miniRelease(center: center, velocity: CGSize(width: mirror * velocity.width, height: velocity.height),
+                                          area: area)
+        withAnimation(animation) {
+            drag.value = .zero
+            if let corner { router.miniCorner = corner } else { router.closePlayer() }
         }
     }
 }

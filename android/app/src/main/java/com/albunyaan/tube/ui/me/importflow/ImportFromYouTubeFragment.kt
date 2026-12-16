@@ -49,11 +49,29 @@ class ImportFromYouTubeFragment : Fragment(R.layout.fragment_import_youtube) {
     private val consentLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        consentPending = false
         viewModel.onConsentResult(result.data)
     }
 
     // Track whether start() has been called so we auto-start only once.
     private var startedOnce = false
+
+    /**
+     * Google's consent screen is up and its answer not back yet. Saved: Android may end the process meanwhile, and the
+     * screen then comes back with a fresh (Idle) ViewModel while the answer is still on its way to [consentLauncher];
+     * starting over then would ask for consent a second time.
+     */
+    private var consentPending = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        consentPending = savedInstanceState?.getBoolean(KEY_CONSENT_PENDING) == true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_CONSENT_PENDING, consentPending)
+    }
 
     /** Held so it can be dismissed in onDestroyView — avoids a WindowLeaked warning on rotation. */
     private var cautionDialog: androidx.appcompat.app.AlertDialog? = null
@@ -84,7 +102,7 @@ class ImportFromYouTubeFragment : Fragment(R.layout.fragment_import_youtube) {
         // Auto-start on first Idle observation (entry point).
         if (state is ImportUiState.Idle && !startedOnce) {
             startedOnce = true
-            viewModel.start()
+            if (!consentPending) viewModel.start()
             return
         }
 
@@ -92,6 +110,7 @@ class ImportFromYouTubeFragment : Fragment(R.layout.fragment_import_youtube) {
         if (state is ImportUiState.NeedsConsent) {
             val request = IntentSenderRequest.Builder(state.pendingIntent.intentSender).build()
             consentLauncher.launch(request)
+            consentPending = true
             // cubic-P3: leave NeedsConsent so a config-change re-render doesn't relaunch consent.
             viewModel.onConsentLaunched()
             return
@@ -219,3 +238,5 @@ class ImportFromYouTubeFragment : Fragment(R.layout.fragment_import_youtube) {
         _binding = null
     }
 }
+
+private const val KEY_CONSENT_PENDING = "importConsentPending"
