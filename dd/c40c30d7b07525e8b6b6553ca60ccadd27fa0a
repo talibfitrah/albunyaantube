@@ -1,0 +1,36 @@
+android/app/src/androidTest/java/com/albunyaan/tube/ui/OwnScreensNotLeavingTest.kt
+  s_85f51f07df09b6::t_416515b9999ec5 1-28,30-48
+  s_85f51f07df09b6::t_f28686eed5df00 29
+CHANGELOG.md
+  s_85f51f07df09b6::t_8ae64c1ff7621e 8
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_85f51f07df09b6::t_8ea7c90a3b0651 7,11,13-14,16-17,19,29-30,57,63,69-71,536-561,601-656
+android/app/src/main/java/com/albunyaan/tube/ui/MainActivity.kt
+  s_85f51f07df09b6::t_08917ebea04257 6,318-330
+android/app/src/main/java/com/albunyaan/tube/ui/MainShellFragment.kt
+  s_85f51f07df09b6::t_722a73a0ac9f49 285,302
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_85f51f07df09b6::t_40c958b3107e34 2276,2278-2280,2285
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerOverlayLayout.kt
+  s_85f51f07df09b6::t_8b7580225e3063 86,88
+android/app/src/test/java/com/albunyaan/tube/ui/player/NowPlayingTest.kt
+  s_85f51f07df09b6::t_4247a45de95eba 56-61
+ios/FitrahTube/Features/Player/PlayerScreen.swift
+  s_85f51f07df09b6::t_ec475c43163b86 340,350-382,393,630-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddc40c30d7b07525e8b6b6553ca60ccadd27fa0a",
+  "prompts": {},
+  "sessions": {
+    "s_85f51f07df09b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b70bfad-e205-4957-ac10-3d1423b8cda9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
