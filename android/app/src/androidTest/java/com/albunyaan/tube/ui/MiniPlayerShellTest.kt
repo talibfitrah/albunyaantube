@@ -598,6 +598,10 @@ class MiniPlayerShellTest {
                 scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) }
                 assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode) // the video, not the tabs
                 onShell { shell -> assertEquals(View.GONE, shell.requireView().findViewById<View>(R.id.mainBottomNav).visibility) }
+                onPlayer { // no controls in a window that takes no tap
+                    assertFalse(it.findViewById<PlayerView>(R.id.playerView).isControllerFullyVisible)
+                    assertFalse(it.findViewById<View>(R.id.playerOverlayControls).isShown)
+                }
             }
             // Plays on from where it was, not from the start: a tablet's activity is rebuilt for the window. Whichever
             // player is current, for 4 s it never shows a position before the one it left at (a restart would).

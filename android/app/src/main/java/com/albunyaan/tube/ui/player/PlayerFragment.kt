@@ -460,10 +460,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        savedInstanceState?.getString(STATE_RESUME_STREAM)?.let {
-            pendingResumeStreamId = it
-            pendingResumePositionMs = savedInstanceState.getLong(STATE_RESUME_POSITION).takeIf { ms -> ms > 0L }
-            pendingResumePlayWhenReady = savedInstanceState.getBoolean(STATE_RESUME_PLAY)
+        viewModel.resumeAfterRebuild?.let { (stream, position, play) ->
+            pendingResumeStreamId = stream
+            pendingResumePositionMs = position.takeIf { it > 0L }
+            pendingResumePlayWhenReady = play
+            viewModel.resumeAfterRebuild = null
         }
         // Use MenuProvider API instead of deprecated setHasOptionsMenu(true)
         requireActivity().addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
@@ -956,6 +957,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     override fun onDestroyView() {
+        // Rebuilt, not closed: the new view resumes the live position (the player is released below).
+        if (activity?.isChangingConfigurations == true) {
+            viewModel.resumeAfterRebuild = player?.let { p -> preparedStreamKey?.first?.let { Triple(it, p.currentPosition, p.playWhenReady) } }
+        }
         syncAutoPictureInPicture(allowed = false) // the activity keeps its params: a closed player floats nothing
         keepScreenOn(false) // The player's listener goes before its last state change (releasePlayerAsync).
         val leavingFullscreen = isFullscreen || pendingFullscreenExit // a deferred exit hasn't restored the UI yet
@@ -2247,6 +2252,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * window, should the activity be recreated there (MainActivity's configChanges leave out smallestScreenSize).
      */
     private fun fitPictureInPicture(isInPictureInPictureMode: Boolean) {
+        binding?.let {
+            val controls = !isInPictureInPictureMode && !isMini // the floating window takes no tap
+            it.playerView.useController = controls
+            if (controls) it.playerView.showController() else it.playerOverlayControls.isVisible = false
+        }
         if (isInPictureInPictureMode) {
             nowPlaying.expand()
             if (!isFullscreen) {
@@ -2536,15 +2546,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     private fun currentHasMuxedFallback(): Boolean =
         hasMuxedFallback((viewModel.state.value.streamState as? StreamState.Ready)?.selection?.resolved)
-
-    /** A rebuilt activity (a tablet's floating window crosses sw600dp; process death) resumes the video where it was. */
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        val player = player ?: return
-        outState.putString(STATE_RESUME_STREAM, preparedStreamKey?.first ?: return)
-        outState.putLong(STATE_RESUME_POSITION, player.currentPosition)
-        outState.putBoolean(STATE_RESUME_PLAY, player.playWhenReady)
-    }
 
     /** Save where to resume and drop the prepared-source state so the next prepare rebuilds. */
     private fun captureResumeAndResetPrepared(streamId: String, resumePosition: Long, playWhenReady: Boolean) {
@@ -3683,9 +3684,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         isMini = mini
         requireActivity().invalidateMenu() // onPrepareMenu hides the mini's items; a panel prepared before is stale
         binding.playerScrollView.isVisible = !mini
-        binding.playerView.useController = !mini
-        binding.playerOverlayControls.isVisible = !mini
-        if (!mini) binding.playerView.showController()
+        val controls = !mini && !requireActivity().isInPictureInPictureMode // nothing in the floating window takes a tap
+        binding.playerView.useController = controls
+        binding.playerOverlayControls.isVisible = controls
+        if (controls) binding.playerView.showController()
         binding.miniControls.isVisible = mini
         updatePlayerStatus(binding, viewModel.state.value) // panels and mini play/pause
         binding.appBarLayout.setExpanded(true, false)
@@ -4682,9 +4684,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         /** Nav arg: id of a completed download to play from its local file (see [PlayerViewModel.loadDownload]). */
         const val ARG_DOWNLOAD_ID = "downloadId"
-        private const val STATE_RESUME_STREAM = "resumeStream"
-        private const val STATE_RESUME_POSITION = "resumePosition"
-        private const val STATE_RESUME_PLAY = "resumePlay"
 
         /** Nav args of a live play: the live heartbeat and recovery ([ARG_LIVE_CHANNEL_ID], [ARG_LIVE_LINK]) and the
          * report bucket ([ARG_CONTENT_SUBTYPE], LIVESTREAM from a channel's Live tab). */

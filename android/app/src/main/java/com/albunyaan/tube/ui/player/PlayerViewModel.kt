@@ -87,6 +87,9 @@ class PlayerViewModel @Inject constructor(
     private val castWatch: CastRemovalWatch,
     private val exclusions: com.albunyaan.tube.data.source.Exclusions,
 ) : ViewModel() {
+    /** Where the video was when the activity was rebuilt (a tablet's floating window crosses sw600dp), for the new view. */
+    var resumeAfterRebuild: Triple<String, Long, Boolean>? = null
+
 
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
 
