@@ -126,8 +126,9 @@ final class MiniPlayerChecks: XCTestCase {
         minimize(app)
         let mini = app.descendants(matching: .any)["player.mini"], portrait = mini.frame
         XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(waitUntil { app.frame.width > app.frame.height }, "the app never turned")
         XCTAssertTrue(mini.exists, "turning the phone took the mini window away")
+        XCTAssertTrue(waitForSettled { mini.frame }, "the mini window never settled")
         let landscape = mini.frame, short = min(app.frame.width, app.frame.height)
         print("MINIPLAYER short edge: app=\(app.frame) portrait=\(portrait) landscape=\(landscape)")
         XCTAssertLessThanOrEqual(landscape.width, 0.45 * short + 1, "the landscape mini is wider than 45 % of the short edge")
@@ -146,7 +147,7 @@ final class MiniPlayerChecks: XCTestCase {
         app.buttons["Search"].firstMatch.tap()   // Search focuses its field on appear
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard on Search")
-        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(waitForSettled { keyboard.frame }, "the keyboard never settled")
         print("MINIPLAYER keyboard: before=\(before) with=\(mini.frame) keyboard=\(keyboard.frame) app=\(app.frame)")
         try XCTSkipUnless(keyboard.frame.minY < app.frame.maxY,
                           "the software keyboard is off screen: run the Simulator app with its hardware keyboard off (see the doc comment)")
@@ -209,9 +210,9 @@ final class MiniPlayerChecks: XCTestCase {
         let rtl = language == "ar"
         app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.995 : 0.005, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.1 : 0.9, dy: 0.5)))
-        Thread.sleep(forTimeInterval: 1)
-        minimize(app)
         let tab = app.descendants(matching: .any)["channel.tab.videos"]
+        _ = waitForSettled { tab.exists ? tab.frame : .zero }   // a pop's animation, had the swipe started one
+        minimize(app)
         XCTAssertTrue(tab.exists && tab.isHittable, "the edge swipe popped the channel under the player (\(language))")
     }
 
@@ -222,14 +223,14 @@ final class MiniPlayerChecks: XCTestCase {
         XCTAssertTrue(grabber.waitForExistence(timeout: 5), "no resize grabber")
         grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.5, thenDragTo: springboard.coordinate(withNormalizedOffset: point))
-        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(waitForSettled { grabber.exists ? grabber.frame : .zero }, "the window never settled after the resize")
     }
 
     private func scrollToEnd(_ app: XCUIApplication, _ last: XCUIElement) {
         for _ in 0..<20 where !(last.exists && last.isHittable) { app.swipeUp() }
         app.swipeUp(); app.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(last.exists, "never reached the list's end")
+        XCTAssertTrue(waitForSettled { last.frame }, "the list never stopped scrolling")
     }
 
     /// Five samples a second apart: exactly one player playing, the same clock never going back past `from` and moving
@@ -272,16 +273,27 @@ final class MiniPlayerChecks: XCTestCase {
     }
 
     /// A matching probe reports a clock of at least 3 s that is still moving.
-    private func waitPlaying(_ app: XCUIApplication, timeout: TimeInterval = 30, _ matches: (String) -> Bool) -> Bool {
+    private func waitPlaying(_ app: XCUIApplication, timeout: TimeInterval = 30,
+                             _ matches: @escaping (String) -> Bool) -> Bool {
         func time() -> Int? { probes(app).first(where: matches).flatMap { Self.field("time", in: $0) } }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if let t0 = time(), t0 >= 3 {
-                Thread.sleep(forTimeInterval: 2)
-                if let t1 = time(), t1 > t0 { return true }
-            }
-            Thread.sleep(forTimeInterval: 1)
-        }
-        return false
+        var t0 = 0
+        guard waitUntil(timeout: timeout, { t0 = time() ?? 0; return t0 >= 3 }) else { return false }
+        return waitUntil(timeout: 5) { (time() ?? 0) > t0 }
+    }
+}
+
+/// Waits until `condition` holds, polled by XCTest's predicate expectation (AGENTS.md: no sleeps in tests).
+func waitUntil(timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) -> Bool {
+    let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+    return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+}
+
+/// Waits until `frame` reads the same twice running: an animation (a turn, a scroll, the keyboard, a resize) has ended.
+func waitForSettled(timeout: TimeInterval = 10, _ frame: @escaping () -> CGRect) -> Bool {
+    var last = CGRect.null
+    return waitUntil(timeout: timeout) {
+        let now = frame()
+        defer { last = now }
+        return now == last
     }
 }

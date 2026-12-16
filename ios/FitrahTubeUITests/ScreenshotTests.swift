@@ -224,10 +224,11 @@ final class ScreenshotTests: XCTestCase {
             // Owner 2026-12-15: the ⌄ is on the video at its top start corner, and no bar sits above the video.
             let box = app.otherElements["player.videoBox"], arrow = app.buttons["player.minimize"]
             XCTAssertTrue(box.waitForExistence(timeout: 20), "mini \(locale.key): no video")
-            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(waitForSettled { arrow.frame }, "arrow \(locale.key): the ⌄ never settled")
             try write(named: "arrow-\(device)-\(locale.key)-controls-hidden", into: directory)
             box.tap()   // AVKit's own controls show
-            Thread.sleep(forTimeInterval: 0.5)
+            let fullscreenButton = box.buttons["Fullscreen Button"]
+            XCTAssertTrue(waitUntil { fullscreenButton.exists && fullscreenButton.isHittable }, "arrow \(locale.key): AVKit's controls never showed")
             try write(named: "arrow-\(device)-\(locale.key)-controls-showing", into: directory)
             notes.append("\(locale.key): videoBox=\(box.frame) minimize=\(arrow.frame)")
             XCTAssertTrue(box.frame.contains(arrow.frame), "arrow \(locale.key): the ⌄ is not on the video")
@@ -236,7 +237,6 @@ final class ScreenshotTests: XCTestCase {
             // shares its start edge, and sits `Spacing.sm` (8) below it. The cluster is AVKit's unlabelled glass shape
             // holding the fullscreen button, at the start side of the video's top.
             let circle = arrow.frame.insetBy(dx: 3, dy: 3)
-            let fullscreenButton = box.buttons["Fullscreen Button"]
             let cluster = box.otherElements.allElementsBoundByIndex.map { $0.frame }.filter {
                 $0.contains(fullscreenButton.frame) && $0.height < 50 && $0.width < box.frame.width / 2
             }.min { $0.width < $1.width }
@@ -259,8 +259,9 @@ final class ScreenshotTests: XCTestCase {
             let playPause = app.buttons["player.mini.playPause"]
             XCTAssertTrue(app.buttons["player.mini.close"].exists && playPause.waitForExistence(timeout: 5),
                           "mini \(locale.key): ✕ or play/pause missing")
-            // The 2 s fixture has played to its end (time=2) by now; a rebuilt player would start again from 0.
-            Thread.sleep(forTimeInterval: 3)
+            // The 2 s fixture plays to its end (nothing playing); a rebuilt player would start again from 0.
+            XCTAssertTrue(waitUntil { (probe.value as? String)?.hasSuffix("playing=0") == true },
+                          "mini \(locale.key): the fixture never ended")
             let before = probe.value as? String ?? ""
             notes.append("\(locale.key): play/pause label=\(playPause.label.debugDescription)")
             // No strip above the video: its top is the layer's, the safe-area top, where the tab's navigation bar starts.
@@ -282,9 +283,9 @@ final class ScreenshotTests: XCTestCase {
             let last = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "p2-19")).firstMatch
             for _ in 0..<40 where !(last.exists && last.isHittable) { app.swipeUp() }
             app.swipeUp(); app.swipeUp()
-            Thread.sleep(forTimeInterval: 1)
-            notes.append("\(locale.key): last row=\(last.frame) mini=\(mini.frame)")
             XCTAssertTrue(last.exists, "mini \(locale.key): never reached the list's end")
+            XCTAssertTrue(waitForSettled { last.frame }, "mini \(locale.key): the list never stopped scrolling")
+            notes.append("\(locale.key): last row=\(last.frame) mini=\(mini.frame)")
             XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY, "mini \(locale.key): the last row ends under the window")
             try write(named: "mini-\(device)-\(locale.key)-list-end", into: directory)
 
@@ -320,7 +321,7 @@ final class ScreenshotTests: XCTestCase {
             guard mini.waitForExistence(timeout: 5) else {
                 XCTFail("mini \(locale.key): dragging down did not minimize"); continue
             }
-            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(waitForSettled { mini.frame }, "mini \(locale.key): the window never settled in its corner")
             let side = mini.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             side.press(forDuration: 0.05, thenDragTo: side.withOffset(CGVector(dx: -300, dy: 0)))
             XCTAssertTrue(mini.waitForNonExistence(timeout: 5), "mini \(locale.key): a sideways fling did not close it")
@@ -344,7 +345,7 @@ final class ScreenshotTests: XCTestCase {
         let last = app.descendants(matching: .any)["channel.videos.row.video-1-11"]
         for _ in 0..<40 where !(last.exists && last.isHittable) { app.swipeUp() }
         app.swipeUp(); app.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(waitForSettled { last.frame }, "mini channel: the list never stopped scrolling")
         notes.append("channel: last row=\(last.frame) mini=\(mini.frame) bar=\(bar)")
         XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY, "mini channel: the last row ends under the window")
         try write(named: "mini-\(device)-en-channel-end", into: directory)
