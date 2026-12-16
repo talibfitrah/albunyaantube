@@ -984,7 +984,7 @@ private struct AVKitBacking: ViewModifier {
 
 /// The mini window's controls over the video (spec: tap to expand, play/pause, ✕ at the top end). Play/pause is hidden
 /// during a cast, so a tap can never start local audio: the TV plays.
-private struct MiniControls: View {
+struct MiniControls: View {
     let model: PlayerViewModel?
 
     @Environment(\.container) private var container
@@ -1025,13 +1025,23 @@ private struct MiniControls: View {
         }
     }
 
-    /// As `ShortsOverlay.togglePlayPause`; a Play is the user's, so it lifts the open's hold (`ShortsScreen.swipe`).
+    /// A Play is the user's, so it lifts the hold here, as `ShortsScreen.swipe` does (the Shorts tap's is lifted by its
+    /// host's time observer, `PlayerViewModel.heldByOpen`).
     private func toggle(_ player: AVPlayer, _ model: PlayerViewModel) {
         if player.rate > 0 {
             player.pause()
         } else {
             model.heldByOpen = false
-            player.play()
+            Self.play(player)
         }
+    }
+
+    /// J1: an item that played to its end starts again from the top. A single video stays on its last frame
+    /// (`PlayerViewModel.playToEnd`) for AVKit's replay, which the mini window hides, and `play()` there does nothing.
+    static func play(_ player: AVPlayer) {
+        if let item = player.currentItem, item.duration.isNumeric, player.currentTime() >= item.duration {
+            player.seek(to: .zero)
+        }
+        player.play()
     }
 }

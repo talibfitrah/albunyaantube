@@ -1246,6 +1246,26 @@ struct PlayerHostTests {
         return try #require(model.currentPlayer, "the host never built a player")
     }
 
+    /// J1 (Cubic P2): a single video plays to its end and stays on its last frame; the mini window hides AVKit's replay,
+    /// so its Play starts the video again from the top. `play()` alone on an ended item does nothing.
+    @Test(.timeLimit(.minutes(1))) func theMiniPlayReplaysAnEndedVideo() async throws {
+        let player = AVPlayer(url: try Self.fixtureURL())
+        defer { player.pause() }
+        let item = try #require(player.currentItem)
+        let ended = Task { for await _ in NotificationCenter.default.notifications(named: .AVPlayerItemDidPlayToEndTime, object: item) { return } }
+        player.play()
+        await ended.value
+
+        MiniControls.play(player)
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !(player.rate > 0 && player.currentTime() < item.duration), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(player.rate > 0, "the Play did not start the ended video")
+        #expect(player.currentTime() < item.duration, "the Play left the video on its end")
+    }
+
     // MARK: - Task 5: the delegate wiring
 
     @Test func pipStateFlipsOnWillStartNotDidStart() {
