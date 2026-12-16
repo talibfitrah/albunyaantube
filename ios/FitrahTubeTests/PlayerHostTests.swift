@@ -998,8 +998,9 @@ struct PlayerHostTests {
         let opening = Task { await covered.open() }
         await resolver.waitUntilCalled(count: 1)
 
-        let players = NSHashTable<AVPlayer>.weakObjects()
-        let router = Router(players: players)
+        let players = NSHashTable<AVPlayer>.weakObjects(), models = NSHashTable<PlayerViewModel>.weakObjects()
+        models.add(covered)
+        let router = Router(players: players, models: models)
         let (started, server) = try await Self.openedPlayer()
         defer { started.pause(); server.stop() }
         started.pause()

@@ -81,8 +81,13 @@ nonisolated struct NowPlaying: Equatable {
     /// receiver is no player here (the phone's own stays paused under it, `pausedForCast`).
     @ObservationIgnored nonisolated(unsafe) private var playsAlone: NSObjectProtocol?
 
-    init(players: NSHashTable<AVPlayer> = PlayerHostView.builtPlayers) {
+    /// The player screens an open, ✕ and a start hold or close (`PlayerViewModel.all`), a parameter for `players`' reason.
+    private let models: NSHashTable<PlayerViewModel>
+
+    init(players: NSHashTable<AVPlayer> = PlayerHostView.builtPlayers,
+         models: NSHashTable<PlayerViewModel> = PlayerViewModel.all) {
         self.players = players
+        self.models = models
         // The unit-test host never watches the app's own table (H2): its tests build players side by side, and one
         // starting would pause the others'. A test that needs the watcher passes its own (`Router(players:)`).
         if players === PlayerHostView.builtPlayers, LaunchArguments.isUnitTestHost { return }
@@ -101,7 +106,7 @@ nonisolated struct NowPlaying: Equatable {
         players.allObjects.filter { $0 !== started }.forEach { $0.pause() }
         // And holds their screens, as an open does (H1): a start already in flight on one (its stream landing, an advance,
         // recovery, the cast hand-back) must not take over from the one just started. The user's Play releases it.
-        PlayerViewModel.all.allObjects.filter { $0.currentPlayer !== started }.forEach { $0.heldByOpen = true }
+        models.allObjects.filter { $0.currentPlayer !== started }.forEach { $0.heldByOpen = true }
     }
 
     nonisolated struct ScrollToTopSignal: Equatable {
@@ -163,7 +168,7 @@ nonisolated struct NowPlaying: Equatable {
             BackgroundPlaybackController.userAskedToPlay()
             players.allObjects.forEach { $0.pause() }
             // And ends the replaced player's live PiP window, as ✕ does (`closePlayer`).
-            PlayerViewModel.all.allObjects.forEach { $0.heldByOpen = true; $0.closed = true }
+            models.allObjects.forEach { $0.heldByOpen = true; $0.closed = true }
         }
         switch route {
         case .player(let args):
@@ -196,7 +201,7 @@ nonisolated struct NowPlaying: Equatable {
     /// Also ends a live PiP window (`PlayerViewModel.closed`). Every model, like `pauseForOpen`'s hold: the slot holds the
     /// one player screen, and a Shorts screen never has a PiP window (no controls, no auto-PiP).
     func closePlayer() {
-        PlayerViewModel.all.allObjects.forEach { $0.closed = true }
+        models.allObjects.forEach { $0.closed = true }
         nowPlaying = nil
     }
 

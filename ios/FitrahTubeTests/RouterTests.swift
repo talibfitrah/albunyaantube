@@ -332,7 +332,7 @@ struct RouterTests {
     /// mini over the Short.
     @Test func startingAnyPlayerPausesTheOthers() {
         let players = NSHashTable<AVPlayer>.weakObjects()
-        let router = Router(players: players)
+        let router = Router(players: players, models: NSHashTable<PlayerViewModel>.weakObjects())
         let mini = Self.playingPlayer(), short = AVPlayer(url: URL(string: "https://127.0.0.1:9/short.m3u8")!)
         players.add(mini)
         players.add(short)
@@ -346,6 +346,30 @@ struct RouterTests {
         #expect(short.rate == 0, "the mini plays over the Short")
         mini.pause()
         withExtendedLifetime(router) {}
+    }
+
+    /// J2: the watcher holds only its own router's screens. A test's router passes its own table, so a start in one
+    /// test never holds another test's player screen.
+    @Test func theHoldStaysInTheRoutersOwnModels() {
+        let players = NSHashTable<AVPlayer>.weakObjects(), models = NSHashTable<PlayerViewModel>.weakObjects()
+        let router = Router(players: players, models: models)
+        let mine = Self.model(), other = Self.model()
+        models.add(mine)
+        let started = AVPlayer(url: URL(string: "https://127.0.0.1:9/started.m3u8")!)
+        players.add(started)
+
+        started.play()
+
+        #expect(mine.heldByOpen, "the router's own screen was not held")
+        #expect(!other.heldByOpen, "a screen outside the router's table was held")
+        started.pause()
+        withExtendedLifetime(router) {}
+    }
+
+    private static func model() -> PlayerViewModel {
+        PlayerViewModel(resolver: RecordingResolver(.hls),
+                        settings: UserDefaultsSettingsStore(defaults: UserDefaults(suiteName: "RouterTests.\(UUID())")!),
+                        args: PlayerArgs(videoId: "held"))
     }
 
     private static func playingPlayer() -> AVPlayer {
