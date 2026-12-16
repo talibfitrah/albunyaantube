@@ -135,8 +135,8 @@ final class MiniPlayerChecks: XCTestCase {
     }
 
     /// F5: the keyboard is not the tab bar. With it up on Search the mini window stays where it was, above the bar. Needs
-    /// the software keyboard on screen: the Simulator app running, with its hardware keyboard off (a headless simulator
-    /// has one, and keeps the software keyboard off screen):
+    /// the software keyboard on screen, else skipped: the Simulator app running, with its hardware keyboard off (a
+    /// headless simulator has one, and keeps the software keyboard off screen):
     ///
     ///     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false && open -g -a Simulator
     func testKeyboardLeavesTheMiniInPlace() throws {
@@ -148,7 +148,8 @@ final class MiniPlayerChecks: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "no keyboard on Search")
         Thread.sleep(forTimeInterval: 1)
         print("MINIPLAYER keyboard: before=\(before) with=\(mini.frame) keyboard=\(keyboard.frame) app=\(app.frame)")
-        XCTAssertLessThan(keyboard.frame.minY, app.frame.maxY, "the keyboard is off screen (see the doc comment)")
+        try XCTSkipUnless(keyboard.frame.minY < app.frame.maxY,
+                          "the software keyboard is off screen: run the Simulator app with its hardware keyboard off (see the doc comment)")
         XCTAssertEqual(mini.frame, before, "the keyboard moved the mini window")
     }
 

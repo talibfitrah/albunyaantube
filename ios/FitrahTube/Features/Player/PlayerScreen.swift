@@ -588,8 +588,10 @@ struct PlayerScreen: View {
                 .padding(Self.minimizeSlop)   // a 44 pt target around the 38 pt circle
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(String(localized: fullscreen ? "player_action_fullscreen" : "player_action_minimize"))
+        .accessibilityLabel(String(localized: "player_action_minimize"))
         .accessibilityIdentifier("player.minimize")
+        // In fullscreen it does what `fullscreenExitButton` does: one element per action for VoiceOver (G4).
+        .accessibilityHidden(fullscreen)
     }
 
     /// The ⌄ and VoiceOver's escape (the old navigation Back): leave fullscreen first, else minimize.
