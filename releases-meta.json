@@ -1,4 +1,9 @@
 {
+  "1.0.15": {
+    "en": "Mini player: drag it to any corner. Leaving the app keeps your video playing in a floating window.",
+    "ar": "المشغل المصغّر: اسحبه إلى أي زاوية. عند مغادرة التطبيق يستمر الفيديو في نافذة عائمة.",
+    "nl": "Miniplayer: sleep hem naar elke hoek. Verlaat je de app, dan speelt je video verder in een zwevend venster."
+  },
   "1.0.14": {
     "en": "Mini player: drag a video down to keep watching in a small window while you browse. Tap ✕ to close.",
     "ar": "المشغل المصغّر: اسحب الفيديو للأسفل لتتابع المشاهدة في نافذة صغيرة أثناء التصفح. اضغط ✕ للإغلاق.",
