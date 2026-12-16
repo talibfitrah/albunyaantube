@@ -1,0 +1,21 @@
+ios/FitrahTube/Features/Player/PlayerScreen.swift
+  s_184299b43ef432::t_876854619de336 65-66,617,621,627,631-635
+ios/FitrahTube/Features/Player/PlayerState.swift
+  s_184299b43ef432::t_f3f12c14cb487e 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f5f7bbb93ffa6d4a8217cfa89a5fc8fa4ab6f4d",
+  "prompts": {},
+  "sessions": {
+    "s_184299b43ef432": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a78fef89f7b88254b",
+        "model": "unknown"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
