@@ -1,0 +1,228 @@
+import XCTest
+
+/// The mini player's behaviours a unit test cannot see: one player across minimize, browsing, expand and an iPad window
+/// resize; ✕ stops it; the edge swipe on the expanded player leaves the tab's stack alone; a finite list ends above the
+/// window. Fixture container and player, no network: `-fitrah-fake-player-long` plays the fixture clip for 10 minutes,
+/// so `player.debugRoute`'s clock shows "still playing" and "not restarted". Opt-in, like `SinglePlayerChecks`:
+///
+///     TEST_RUNNER_FITRAH_PLAYER_CHECKS=1 xcodebuild test-without-building -project ios/FitrahTube.xcodeproj \
+///       -scheme FitrahTube -derivedDataPath ios/DerivedData -testPlan FitrahTubeUITests \
+///       -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:FitrahTubeUITests/MiniPlayerChecks
+final class MiniPlayerChecks: XCTestCase {
+    private static let video = "fixture-video"
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["FITRAH_PLAYER_CHECKS"] == "1",
+                          "opt-in: FITRAH_PLAYER_CHECKS=1")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    func testMinimizeKeepsPlaying() throws {
+        let app = openPlayer()
+        let before = try time(app)
+        let box = app.otherElements["player.videoBox"]
+        let down = box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: 0, dy: 450)))
+        XCTAssertTrue(app.descendants(matching: .any)["player.mini"].waitForExistence(timeout: 5), "dragging down did not minimize")
+        assertOnePlayerPlaying(app, from: before)
+    }
+
+    func testBrowseWhileMinimized() throws {
+        let app = openPlayer()
+        let before = try time(app)
+        minimize(app)
+        for tab in ["Videos", "Channels"] {   // the tab bar and the iPad rail alike
+            let button = app.buttons[tab].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(tab) tab")
+            button.tap()
+        }
+        // A link, not a Channels row: the fixture catalog's rows are all videos. It pushes onto the Channels tab. Through
+        // the system, not `app.open`, which launches the app again (measured: the clock restarted from 0).
+        XCUIDevice.shared.system.open(URL(string: "albunyaantube://channel/UCmMcOjsVehVlEOteyrhjI2Q")!)
+        XCTAssertTrue(app.descendants(matching: .any)["channel.tab.videos"].waitForExistence(timeout: 20), "the channel never opened")
+        XCTAssertTrue(app.descendants(matching: .any)["player.mini"].exists, "the mini window left while browsing")
+        assertOnePlayerPlaying(app, from: before)
+    }
+
+    /// The probe lives in the player, so it leaves with it; the next video opened is then the only player playing.
+    func testMiniCloseStops() throws {
+        let app = openPlayer()
+        minimize(app)
+        app.buttons["player.mini.close"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["player.mini"].waitForNonExistence(timeout: 5), "✕ left the mini window")
+        XCTAssertTrue(probe(app).waitForNonExistence(timeout: 5), "✕ left the player mounted")
+        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "s1-0")).firstMatch   // Home
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "Home's card s1-0 never appeared")
+        card.tap()
+        XCTAssertTrue(waitPlaying(app) { !$0.hasPrefix("video=\(Self.video);") }, "the next video never played\n\(probes(app))")
+        assertOnePlayerPlaying(app, from: 0)
+    }
+
+    func testEdgeSwipeOnExpandedPlayerDoesNotPopTab() { edgeSwipeLeavesTheChannel(language: "en", locale: "en_US") }
+
+    func testEdgeSwipeOnExpandedPlayerDoesNotPopTabInArabic() { edgeSwipeLeavesTheChannel(language: "ar", locale: "ar") }
+
+    func testTapMiniExpands() throws {
+        let app = openPlayer()
+        let before = try time(app)
+        minimize(app)
+        app.descendants(matching: .any)["player.mini"].tap()
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5), "tapping the mini window did not expand it")
+        assertOnePlayerPlaying(app, from: before)
+    }
+
+    /// A finite playlist (one page of 20) longer than the screen: its last row ends above the window, and without the
+    /// window the list's end comes down by at least the window's height, so the room went with it.
+    func testListEndsAboveMini() throws {
+        let app = launch(["-fitrah-fake-player-queue", "-fitrah-fake-browse-pages", "1", "20",
+                          "-fitrah-route", "playlist", "PLfixture", "Fixture Playlist"])
+        let first = app.descendants(matching: .any)["playlist.row.1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "the playlist never listed its rows")
+        first.tap()
+        minimize(app)
+        let mini = app.descendants(matching: .any)["player.mini"], window = mini.frame
+        let last = app.descendants(matching: .any)["playlist.row.20"]
+        scrollToEnd(app, last)
+        let withMini = last.frame
+        print("MINIPLAYER list end: last=\(withMini) mini=\(window)")
+        XCTAssertLessThanOrEqual(withMini.maxY, window.minY, "the last row ends under the mini window")
+        app.buttons["player.mini.close"].tap()
+        XCTAssertTrue(mini.waitForNonExistence(timeout: 5))
+        scrollToEnd(app, last)
+        print("MINIPLAYER list end without the mini: last=\(last.frame)")
+        XCTAssertGreaterThanOrEqual(last.frame.maxY - withMini.maxY, window.height, "the end room stayed after ✕")
+    }
+
+    /// iPad: the window resized across 600 pt (rail ↔ tab bar) and back, by dragging its bottom-trailing corner, the way
+    /// a user resizes on iPadOS 26. One player playing throughout, its clock never going back.
+    func testIPadSplitResizeKeepsOnePlayer() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "a window resize is the iPad's")
+        addTeardownBlock { Self.resizeWindow(to: CGVector(dx: 1, dy: 1)) }   // the window keeps its size across launches
+        let app = openPlayer()
+        let rail = app.descendants(matching: .any)["navigationRail"]
+        XCTAssertTrue(rail.exists, "no rail before the resize")
+        var before = try time(app)
+        Self.resizeWindow(to: CGVector(dx: 0.45, dy: 0.7))
+        XCTAssertTrue(rail.waitForNonExistence(timeout: 10), "the window never went under 600 pt: \(app.frame)")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10), "no tab bar under 600 pt")
+        print("MINIPLAYER compact window=\(app.frame)")
+        before = assertOnePlayerPlaying(app, from: before)
+        Self.resizeWindow(to: CGVector(dx: 1, dy: 1))
+        XCTAssertTrue(rail.waitForExistence(timeout: 10), "the window never came back over 600 pt: \(app.frame)")
+        print("MINIPLAYER regular window=\(app.frame)")
+        assertOnePlayerPlaying(app, from: before)
+    }
+
+    // MARK: - Helpers
+
+    private func launch(_ extra: [String], language: String = "en", locale: String = "en_US") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fitrah-fake-container", "-fitrah-fake-auth", "active", "-theme", "light",
+                               "-onboarding_completed", "YES", "-AppleLanguages", "(\(language))", "-AppleLocale", locale,
+                               "-fitrah-fake-player", "-fitrah-fake-player-long", "-fitrah-route-probe", "YES"] + extra
+        app.launch()
+        return app
+    }
+
+    private func openPlayer() -> XCUIApplication {
+        let app = launch(["-fitrah-route", "player", Self.video])
+        XCTAssertTrue(waitPlaying(app) { $0.hasPrefix("video=\(Self.video);") }, "the fixture never played\n\(probes(app))")
+        return app
+    }
+
+    private func minimize(_ app: XCUIApplication) {
+        let arrow = app.buttons["player.minimize"]
+        XCTAssertTrue(arrow.waitForExistence(timeout: 20), "no player")
+        arrow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["player.mini"].waitForExistence(timeout: 5), "no mini window")
+    }
+
+    /// From the screen's very edge (`ShortsGestureChecks.edgeSwipe`): the pop edge is the leading one, the right in
+    /// Arabic. Then the ⌄ still minimizes (the player stayed open) and the channel the player was opened from is there.
+    private func edgeSwipeLeavesTheChannel(language: String, locale: String) {
+        let app = launch(["-fitrah-fake-browse-pages", "3", "6", "-fitrah-route", "channel", "UCfixturechannel", "Fixture Channel"],
+                         language: language, locale: locale)
+        let row = app.descendants(matching: .any)["channel.videos.row.video-0-0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "no channel videos")
+        row.tap()
+        XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 20), "no player")
+        let rtl = language == "ar"
+        app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.995 : 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.1 : 0.9, dy: 0.5)))
+        Thread.sleep(forTimeInterval: 1)
+        minimize(app)
+        let tab = app.descendants(matching: .any)["channel.tab.videos"]
+        XCTAssertTrue(tab.exists && tab.isHittable, "the edge swipe popped the channel under the player (\(language))")
+    }
+
+    /// Drags iPadOS 26's resize grabber (SpringBoard's, at the window's bottom-right corner) to `point` of the screen.
+    private static func resizeWindow(to point: CGVector) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let grabber = springboard.otherElements["resize-grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5), "no resize grabber")
+        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: springboard.coordinate(withNormalizedOffset: point))
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    private func scrollToEnd(_ app: XCUIApplication, _ last: XCUIElement) {
+        for _ in 0..<20 where !(last.exists && last.isHittable) { app.swipeUp() }
+        app.swipeUp(); app.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(last.exists, "never reached the list's end")
+    }
+
+    /// Five samples a second apart: exactly one player playing, the same clock never going back past `from` and moving
+    /// on. Returns the last time read.
+    @discardableResult
+    private func assertOnePlayerPlaying(_ app: XCUIApplication, from: Int) -> Int {
+        var samples: [String] = [], last = from
+        for _ in 0..<5 {
+            Thread.sleep(forTimeInterval: 1)
+            samples.append(probes(app).joined(separator: " | "))
+        }
+        print("MINIPLAYER from=\(from) samples:\n" + samples.joined(separator: "\n"))
+        let times = samples.compactMap { Self.field("time", in: $0) }
+        XCTAssertTrue(samples.allSatisfy { Self.field("playing", in: $0) == 1 }, "not exactly one player playing:\n\(samples)")
+        XCTAssertEqual(times.count, samples.count, "a sample had no probe:\n\(samples)")
+        XCTAssertEqual(times, times.sorted(), "the clock went back:\n\(samples)")
+        if let first = times.first, let end = times.last {
+            XCTAssertGreaterThanOrEqual(first, from, "restarted: \(from) -> \(first)")
+            XCTAssertGreaterThan(end, first, "the clock stood still:\n\(samples)")
+            last = end
+        }
+        return last
+    }
+
+    private func time(_ app: XCUIApplication) throws -> Int {
+        try XCTUnwrap(probes(app).first.flatMap { Self.field("time", in: $0) }, "no probe\n\(probes(app))")
+    }
+
+    private func probe(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["player.debugRoute"] }
+
+    private func probes(_ app: XCUIApplication) -> [String] {
+        app.descendants(matching: .any).matching(identifier: "player.debugRoute").allElementsBoundByIndex
+            .compactMap { $0.value as? String }
+    }
+
+    private static func field(_ name: String, in probe: String) -> Int? {
+        probe.components(separatedBy: CharacterSet(charactersIn: ";|"))
+            .first { $0.trimmingCharacters(in: .whitespaces).hasPrefix(name + "=") }
+            .flatMap { Int($0.trimmingCharacters(in: .whitespaces).dropFirst(name.count + 1)) }
+    }
+
+    /// A matching probe reports a clock of at least 3 s that is still moving.
+    private func waitPlaying(_ app: XCUIApplication, timeout: TimeInterval = 30, _ matches: (String) -> Bool) -> Bool {
+        func time() -> Int? { probes(app).first(where: matches).flatMap { Self.field("time", in: $0) } }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let t0 = time(), t0 >= 3 {
+                Thread.sleep(forTimeInterval: 2)
+                if let t1 = time(), t1 > t0 { return true }
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return false
+    }
+}

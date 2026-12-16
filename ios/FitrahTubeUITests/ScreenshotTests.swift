@@ -1468,15 +1468,14 @@ final class ScreenshotTests: XCTestCase {
         let rearmed = exit.waitForExistence(timeout: 10)
         notes.append("iphone-en latch: re-armed after portrait->landscape=\(rearmed)")
         XCTAssertTrue(rearmed, "b5t4 latch: rotating out and back must re-enter fullscreen")
-        // Step two: exit, then the edge swipe pops.
+        // Step two: exit; the player is a shell layer now, not a pushed screen, so the edge swipe leaves it open (the ⌄
+        // minimizes it; `MiniPlayerChecks.testEdgeSwipeOnExpandedPlayerDoesNotPopTab` owns the stack under it).
         exit.tap()
         XCTAssertTrue(app.buttons["player.minimize"].waitForExistence(timeout: 5))
         edgeStart.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         let popped = box.waitForNonExistence(timeout: 5)
         notes.append("iphone-en edge swipe after exit: popped=\(popped)")
-        XCTExpectFailure("mini player T3/T4: the player is a shell layer, not a pushed screen; Task 4 decides the edge swipe") {
-            XCTAssertTrue(popped, "b5t4 ruling 45 step two: the edge swipe must pop once out of fullscreen")
-        }
+        XCTAssertFalse(popped, "b5t4 step two: the edge swipe closed the expanded player")
         XCUIDevice.shared.orientation = .portrait
 
         // -- B. Safe Mode OFF: end-of-clip auto-advances.

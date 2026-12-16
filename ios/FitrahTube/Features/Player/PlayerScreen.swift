@@ -736,7 +736,7 @@ struct PlayerScreen: View {
             return FixtureCooldownResolver()
         }
         if LaunchArguments.debug.contains("-fitrah-fake-player") {
-            return FixturePlayerResolver()
+            return FixturePlayerResolver(long: LaunchArguments.debug.contains("-fitrah-fake-player-long"))
         }
         #endif
         // The `#if DEBUG` fixture resolvers above are returned UNWRAPPED -- the screenshot rig must
@@ -824,7 +824,11 @@ private struct FixtureHLSPlayerResolver: StreamResolving {
 /// dependency in the UI-test rig). `.progressive`, not `.hls`: the fixture is a plain local file,
 /// which AVPlayer plays natively without an HLS manifest -- `PlayerScreen` routes `.rung2Progressive`
 /// through the same `PlayerHostView` as `.ready`, so this still exercises the real playback path.
+/// `long` (`-fitrah-fake-player-long`, `MiniPlayerChecks`): the same clip repeated to 10 minutes, so a probe can tell
+/// "still playing" and "not restarted" from the clock.
 private struct FixturePlayerResolver: StreamResolving {
+    var long = false
+
     func resolve(_ videoId: String, purpose: Purpose, kind: RequestKind,
                  sourceChannelId: String?, forceRefresh: Bool,
                  requiresMuxed: Bool, requiresHLS: Bool) async throws -> Resolved {
@@ -833,11 +837,31 @@ private struct FixturePlayerResolver: StreamResolving {
         guard let url = Bundle.main.url(forResource: "player-fixture", withExtension: "mp4") else {
             throw ExtractionError.transport("player-fixture.mp4 missing from the app bundle")
         }
-        return Resolved(stream: .progressive(url: url, label: "360p"), client: .visionos,
-                         userAgent: "FitrahTube/DebugFixture", resolvedAt: Date(), expiresAt: nil)
+        return Resolved(stream: .progressive(url: long ? try await Self.repeated(url) : url, label: "360p"),
+                        client: .visionos, userAgent: "FitrahTube/DebugFixture", resolvedAt: Date(), expiresAt: nil)
     }
 
     func demote(_ videoId: String, failed: ClientFamily) async {}
+
+    /// The clip 300 times over, remuxed once per install (passthrough, no re-encode) into Caches. Exported to a unique
+    /// name and then moved, so a concurrent resolve or a killed export never leaves a half file under the final name.
+    private static func repeated(_ clip: URL) async throws -> URL {
+        let out = URL.cachesDirectory.appending(path: "player-fixture-long.mp4")
+        if FileManager.default.fileExists(atPath: out.path) { return out }
+        let asset = AVURLAsset(url: clip)
+        let range = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
+        let composition = AVMutableComposition()
+        for _ in 0..<300 { try await composition.insertTimeRange(range, of: asset, at: composition.duration) }
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw ExtractionError.transport("no passthrough export for the fixture clip")
+        }
+        let partial = URL.cachesDirectory.appending(path: "\(UUID().uuidString).mp4")
+        try await export.export(to: partial, as: .mp4)
+        if (try? FileManager.default.moveItem(at: partial, to: out)) == nil {   // another resolve won the race
+            try? FileManager.default.removeItem(at: partial)
+        }
+        return out
+    }
 }
 
 /// Task 9 screenshot rig: `.transport` maps to `.error(messageKey: "player_error_message")` --
@@ -970,8 +994,6 @@ private struct FixtureQueueSource: PlaylistQueueSource {
 }
 #endif
 
-/// The mini window's controls over the video (spec: tap to expand, play/pause, ✕ at the top end). Play/pause is hidden
-/// during a cast, so a tap can never start local audio: the TV plays.
 /// AVKit's button backing: its glass on iOS 26, which AVKit draws there; the player's scrim circle before it.
 private struct AVKitBacking: ViewModifier {
     func body(content: Content) -> some View {
@@ -983,6 +1005,8 @@ private struct AVKitBacking: ViewModifier {
     }
 }
 
+/// The mini window's controls over the video (spec: tap to expand, play/pause, ✕ at the top end). Play/pause is hidden
+/// during a cast, so a tap can never start local audio: the TV plays.
 private struct MiniControls: View {
     let model: PlayerViewModel?
 
