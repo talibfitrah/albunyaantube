@@ -32,6 +32,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -132,13 +133,18 @@ class MiniPlayerShellTest {
 
     // The per-app language, as Settings sets it: LocaleTestRule does not reach an AppCompatActivity.
     @Test
-    fun minimizingShrinksToTheEndCornerInArabic() {
+    fun minimizingShrinksToTheEndCornerInArabic() = inArabic {
+        launchAndOpen()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = true)
+    }
+
+    private fun inArabic(test: () -> Unit) {
+        assumeTrue("the per-app language is Android 13+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         val locales = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(LocaleManager::class.java)
         try {
             locales.applicationLocales = LocaleList.forLanguageTags("ar")
-            launchAndOpen()
-            onShell { nowPlaying.minimize() }
-            assertMiniInEndCorner(rtl = true)
+            test()
         } finally {
             locales.applicationLocales = LocaleList.getEmptyLocaleList()
         }
@@ -431,11 +437,21 @@ class MiniPlayerShellTest {
 
     /** A tablet rests in landscape: turning it leaves the expanded player beside the nav, never fullscreen (a phone's). */
     @Test
-    fun turningATabletNeverGoesFullscreen() {
+    fun turningATabletNeverGoesFullscreen() = turningATablet(fullscreen = false)
+
+    /** ...nor leaves the fullscreen its button put on. */
+    @Test
+    fun turningATabletKeepsTheButtonsFullscreen() = turningATablet(fullscreen = true)
+
+    private fun turningATablet(fullscreen: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue("a tablet's rule", instrumentation.targetContext.isTablet())
         launchAndOpen()
         playerShown()
+        if (fullscreen) {
+            onView(withId(R.id.fullscreenButton)).perform(click())
+            assertFullscreen()
+        }
         try {
             // Most tablets are landscape at rotation 0.
             val display = instrumentation.targetContext.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
@@ -447,7 +463,7 @@ class MiniPlayerShellTest {
                 instrumentation.uiAutomation.setRotation(rotation)
                 eventually(timeoutMs = 10_000) { onShell { assertEquals(orientation, it.resources.configuration.orientation) } }
                 instrumentation.waitForIdleSync()
-                onShell { shell ->
+                if (fullscreen) assertFullscreen() else onShell { shell ->
                     val root = shell.requireView()
                     assertEquals(View.VISIBLE, root.findViewById<View>(R.id.mainBottomNav).visibility)
                     assertEquals(root.findViewById<View>(R.id.main_shell_nav_host).height, root.findViewById<View>(R.id.playerOverlay).height)
@@ -535,27 +551,21 @@ class MiniPlayerShellTest {
 
     /** In Arabic the screen's left is the end: the corner keeps the language's sides, clear of the rail on the right. */
     @Test
-    fun draggingTheMiniWindowMovesItToThatCornerInArabic() {
-        val locales = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(LocaleManager::class.java)
-        try {
-            locales.applicationLocales = LocaleList.forLanguageTags("ar")
-            launchAndOpen()
-            onShell { nowPlaying.minimize() }
-            assertMiniInEndCorner(rtl = true)
-            dragMini(toX = 0.85f, toY = 0.15f, ms = 1_000)
-            eventually {
-                onShell { shell ->
-                    val overlay = shell.requireView().findViewById<View>(R.id.playerOverlay)
-                    val bars = ViewCompat.getRootWindowInsets(overlay)!!.getInsets(WindowInsetsCompat.Type.systemBars())
-                    val margin = shell.resources.getDimensionPixelSize(R.dimen.spacing_md)
-                    val rail = (shell.requireView().findViewById<View>(R.id.main_shell_nav_host).layoutParams as ViewGroup.MarginLayoutParams).marginStart
-                    assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner)
-                    assertEquals("right", (overlay.parent as View).width - bars.right - rail - margin, overlay.right)
-                    assertEquals("top", bars.top + margin, overlay.top)
-                }
+    fun draggingTheMiniWindowMovesItToThatCornerInArabic() = inArabic {
+        launchAndOpen()
+        onShell { nowPlaying.minimize() }
+        assertMiniInEndCorner(rtl = true)
+        dragMini(toX = 0.85f, toY = 0.15f, ms = 1_000)
+        eventually {
+            onShell { shell ->
+                val overlay = shell.requireView().findViewById<View>(R.id.playerOverlay)
+                val bars = ViewCompat.getRootWindowInsets(overlay)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+                val margin = shell.resources.getDimensionPixelSize(R.dimen.spacing_md)
+                val rail = (shell.requireView().findViewById<View>(R.id.main_shell_nav_host).layoutParams as ViewGroup.MarginLayoutParams).marginStart
+                assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner)
+                assertEquals("right", (overlay.parent as View).width - bars.right - rail - margin, overlay.right)
+                assertEquals("top", bars.top + margin, overlay.top)
             }
-        } finally {
-            locales.applicationLocales = LocaleList.getEmptyLocaleList()
         }
     }
 
@@ -571,7 +581,6 @@ class MiniPlayerShellTest {
     /** Owner 2026-12-16 (as YouTube and Netflix): Home over a playing video floats it, from the mini window too. */
     @Test
     fun leavingTheAppFloatsThePlayingVideo() {
-        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
         TestDownloadModule.fakeRepository.emit(
             listOf(DownloadEntry(DownloadRequest("download-7", "Saved", "lecture_7", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
@@ -583,7 +592,7 @@ class MiniPlayerShellTest {
         eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 2_000 }) }
         onShell { nowPlaying.minimize() }
         val before = onShell { player.currentPosition }
-        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        leaveTheApp()
         try {
             eventually(timeoutMs = 10_000) {
                 scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) }
@@ -601,7 +610,6 @@ class MiniPlayerShellTest {
     /** Closing the floating window stops the video, as on YouTube: no sound plays on with nothing on screen. */
     @Test
     fun closingTheFloatingWindowStopsTheVideo() {
-        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
         TestDownloadModule.fakeRepository.emit(
             listOf(DownloadEntry(DownloadRequest("download-10", "Saved", "lecture_10", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
@@ -613,18 +621,24 @@ class MiniPlayerShellTest {
         val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
         eventually(timeoutMs = 10_000) { assertTrue("never played", audio.isMusicActive) }
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        leaveTheApp()
         eventually(timeoutMs = 10_000) { scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) } }
-        SystemClock.sleep(1_500) // the window settles in its corner
-        val window = IntArray(2)
-        scenario!!.onActivity {
-            val decor = it.window.decorView
-            decor.getLocationOnScreen(window)
-            window[0] += decor.width / 2
-            window[1] += decor.height / 2
+        val screen = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        fun windowCentre(): List<Int> {
+            val at = IntArray(2)
+            var size = listOf(0, 0)
+            scenario!!.onActivity { it.window.decorView.run { getLocationOnScreen(at); size = listOf(width, height) } }
+            return listOf(at[0] + size[0] / 2, at[1] + size[1] / 2, size[0])
+        }
+        // The window has settled in its corner once it has shrunk and stops moving.
+        var window = windowCentre()
+        eventually(timeoutMs = 10_000) {
+            val now = windowCentre()
+            val settled = now == window && now[2] < screen.width()
+            window = now
+            assertTrue(settled)
         }
         // Drag the window onto the system's dismiss target, bottom centre, as a user closes it.
-        val screen = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         automation.executeShellCommand("input swipe ${window[0]} ${window[1]} ${screen.centerX()} ${screen.bottom - screen.height() / 12} 1500").close()
         eventually(timeoutMs = 10_000) { assertFalse("still playing after the window closed", audio.isMusicActive) }
     }
@@ -632,7 +646,6 @@ class MiniPlayerShellTest {
     /** With Background play off, leaving the app never floats the video: the setting is the user's no. */
     @Test
     fun leavingWithBackgroundPlayOffDoesNotFloat() {
-        assumeTrue("Android 12+ floats on the system's own Home", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = SettingsPreferences(context)
         runBlocking { prefs.setBackgroundPlay(false) }
@@ -646,8 +659,9 @@ class MiniPlayerShellTest {
             playerShown()
             val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
             eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying }) }
-            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            SystemClock.sleep(3_000) // the system floats within a second when it does
+            leaveTheApp()
+            // A floated activity only pauses; one that did not float stops.
+            eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.CREATED, scenario!!.state) }
             scenario!!.onActivity { assertFalse("floated with Background play off", it.isInPictureInPictureMode) }
         } finally {
             runBlocking { prefs.setBackgroundPlay(SettingsPreferences.DEFAULT_BACKGROUND_PLAY) }
@@ -1043,6 +1057,15 @@ class MiniPlayerShellTest {
             assertEquals(root.width, overlay.width)
             assertEquals(root.height, overlay.height)
         }
+    }
+
+    /**
+     * The user leaving the app: the system's Home. Before Android 12 the float comes from MainActivity's leave hint, which
+     * this test's host activity lacks, so the player is asked as MainActivity would ask it.
+     */
+    private fun leaveTheApp() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) onShell { playerIn(it).enterPictureInPictureOnLeave() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
     private fun playerIn(shell: MainShellFragment) =

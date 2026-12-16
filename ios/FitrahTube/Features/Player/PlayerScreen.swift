@@ -70,6 +70,7 @@ struct PlayerScreen: View {
         // the app with no tab bar.
         .onDisappear {
             router.isFullscreen = false
+            turnBackUpright() // the player went (a sign-out, another video) in the button's fullscreen
             // A claimant that goes away must give its stamp back, or the NEXT video the user opens
             // during the same session cannot claim it and never casts — the phone plays locally
             // while the TV keeps the old video.
@@ -612,12 +613,17 @@ struct PlayerScreen: View {
     /// phone is not held so. Held sideways, the screen would follow it back, and that portrait moment clears the exit.
     /// Lying flat (or unknown) counts as not sideways: it comes back upright rather than stay sideways with no fullscreen.
     private func exitFullscreen() {
+        turnBackUpright()
+        userExitedFullscreen = true
+        userEnteredFullscreen = false
+    }
+
+    /// The fullscreen button turned an upright iPhone sideways: back upright, unless the phone is held sideways.
+    private func turnBackUpright() {
         if userEnteredFullscreen, widthClass == .compact, verticalSizeClass == .compact,
            !UIDevice.current.orientation.isLandscape {
             OrientationLock.request(.portrait)
         }
-        userExitedFullscreen = true
-        userEnteredFullscreen = false
     }
 
     /// AVKit's top-start buttons: their glass shape's height, and its inset from the video's corner (measured 2026-12-15).

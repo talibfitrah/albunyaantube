@@ -7,6 +7,7 @@ import android.content.IntentSender
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import androidx.annotation.VisibleForTesting
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -310,23 +311,42 @@ class MainActivity : AppCompatActivity() {
     /** Home, Recents or another app over a playing video: it floats on (`PlayerFragment.enterPictureInPictureOnLeave`). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (openingOwnScreen) {
+            openingOwnScreen = false
+            return
+        }
         val shell = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
             ?.childFragmentManager?.primaryNavigationFragment as? MainShellFragment
         (shell?.childFragmentManager?.findFragmentById(R.id.playerOverlay) as? PlayerFragment)?.enterPictureInPictureOnLeave()
     }
 
-    // A screen the app opens itself (a share sheet, Google's consent) is not the user leaving: no hint, no float.
+    /**
+     * Before Android 12 the leave hint also comes for a screen the app opens itself (a share sheet, Google's consent, whose
+     * PendingIntent takes no flags): that is not the user leaving, so the video does not float. Android 12+ floats only on
+     * the system's Home (checked on Android 16).
+     */
+    @VisibleForTesting
+    internal var openingOwnScreen = false
+        private set
+
+    private inline fun openOwnScreen(start: () -> Unit) {
+        openingOwnScreen = true
+        try {
+            start()
+        } catch (e: Exception) { // a start that failed (IntentSender.SendIntentException) left nothing open
+            openingOwnScreen = false
+            throw e
+        }
+    }
+
     @Deprecated("Fragments and result launchers still start through it")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) =
-        super.startActivityForResult(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), requestCode, options)
+        openOwnScreen { super.startActivityForResult(intent, requestCode, options) }
 
     @Deprecated("IntentSender result launchers still start through it")
     override fun startIntentSenderForResult(
         intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?,
-    ) = super.startIntentSenderForResult(
-        intent, requestCode, fillInIntent,
-        flagsMask or Intent.FLAG_ACTIVITY_NO_USER_ACTION, flagsValues or Intent.FLAG_ACTIVITY_NO_USER_ACTION, extraFlags, options,
-    )
+    ) = openOwnScreen { super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options) }
 
     public override fun onNewIntent(intent: Intent) {
         intent.dropNavigationExtras()
@@ -581,6 +601,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        openingOwnScreen = false
         // Verify that startup theme/locale are correct (in case timeout caused fallback)
         // This happens after the initial fast startup, so we can take more time to read DataStore
         verifyAndCorrectStartupSettings()

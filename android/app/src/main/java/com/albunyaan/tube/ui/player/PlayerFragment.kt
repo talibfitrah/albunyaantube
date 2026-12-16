@@ -877,8 +877,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             } else if (requireActivity().isInPictureInPictureMode) {
                 // The floating window's fullscreen is [fitPictureInPicture]'s, whatever its shape (a square video's
                 // window reports portrait).
-            } else if (isLandscape && requireContext().isTablet()) {
-                // A tablet turned rests in landscape, as [fullscreenIfLandscape] says.
+            } else if (requireContext().isTablet()) {
+                // A tablet's turn neither enters nor leaves fullscreen ([fullscreenIfLandscape]): its button does.
             } else if (isLandscape && userDismissedFullscreen) {
                 // Don't auto-enter fullscreen if user explicitly exited via button while in landscape.
                 // This prevents the "exit → orientation unlock → re-enter" loop.

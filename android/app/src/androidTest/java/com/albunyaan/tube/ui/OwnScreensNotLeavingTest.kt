@@ -1,48 +1,64 @@
 package com.albunyaan.tube.ui
 
-import android.app.Activity
-import android.app.Instrumentation
+import android.app.PendingIntent
 import android.content.Intent
+import android.view.KeyEvent
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.atomic.AtomicReference
 
-/** A share sheet the app opens is not the user leaving it: no leave hint, so a playing video never floats for it. */
+/**
+ * Before Android 12 a screen the app opens itself (a share sheet, Google's consent through a PendingIntent) also brings
+ * the leave hint: MainActivity marks it as its own, so a playing video does not float for it.
+ */
 @HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class OwnScreensNotLeavingTest {
     @get:Rule
     val hiltRule = HiltAndroidRule(this)
 
+    private val chooser get() = Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "x"), null)
+
     @Test
-    fun aScreenTheAppOpensIsNotTheUserLeaving() {
+    fun aScreenTheAppOpensIsItsOwn() = opens { it.startActivity(chooser) }
+
+    @Test
+    fun aPendingIntentTheAppOpensIsItsOwn() = opens { activity ->
+        val pending = PendingIntent.getActivity(activity, 0, chooser, PendingIntent.FLAG_IMMUTABLE)
+        @Suppress("DEPRECATION") activity.startIntentSenderForResult(pending.intentSender, 1, null, 0, 0, 0, null)
+    }
+
+    @Test
+    fun aStartThatFailsLeavesNothingOpen() {
         hiltRule.inject()
-        val started = AtomicReference<Intent>()
-        val monitor = object : Instrumentation.ActivityMonitor() { // sees every start, blocks none
-            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.action == Intent.ACTION_CHOOSER) started.set(intent)
-                return if (intent.action == Intent.ACTION_CHOOSER) Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null) else null
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val pending = PendingIntent.getActivity(activity, 0, chooser, PendingIntent.FLAG_IMMUTABLE).apply { cancel() }
+                runCatching { @Suppress("DEPRECATION") activity.startIntentSenderForResult(pending.intentSender, 1, null, 0, 0, 0, null) }
+                assertFalse(activity.openingOwnScreen)
             }
         }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.addMonitor(monitor)
-        try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { it.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain"), null)) }
-            }
-        } finally {
-            instrumentation.removeMonitor(monitor)
+    }
+
+    private fun opens(start: (MainActivity) -> Unit) {
+        hiltRule.inject()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // Read before the main thread gets to the pause and its hint.
+            scenario.onActivity { start(it); assertTrue("not marked as the app's own", it.openingOwnScreen) }
+            eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.STARTED, scenario.state) }
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent ${KeyEvent.KEYCODE_BACK}").close()
+            eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.RESUMED, scenario.state) }
+            scenario.onActivity { assertFalse("still marked after coming back", it.openingOwnScreen) }
         }
-        val intent = started.get()
-        assertNotNull("the chooser never started", intent)
-        assertTrue("no FLAG_ACTIVITY_NO_USER_ACTION", intent.flags and Intent.FLAG_ACTIVITY_NO_USER_ACTION != 0)
     }
 }
