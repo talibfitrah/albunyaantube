@@ -211,7 +211,7 @@ final class MiniPlayerChecks: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.995 : 0.005, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.1 : 0.9, dy: 0.5)))
         let tab = app.descendants(matching: .any)["channel.tab.videos"]
-        _ = waitForSettled { tab.exists ? tab.frame : .zero }   // a pop's animation, had the swipe started one
+        XCTAssertTrue(waitForSettled { tab.exists ? tab.frame : .zero }, "the screen never settled after the edge swipe")
         minimize(app)
         XCTAssertTrue(tab.exists && tab.isHittable, "the edge swipe popped the channel under the player (\(language))")
     }
@@ -266,7 +266,7 @@ final class MiniPlayerChecks: XCTestCase {
             .compactMap { $0.value as? String }
     }
 
-    private static func field(_ name: String, in probe: String) -> Int? {
+    static func field(_ name: String, in probe: String) -> Int? {
         probe.components(separatedBy: CharacterSet(charactersIn: ";|"))
             .first { $0.trimmingCharacters(in: .whitespaces).hasPrefix(name + "=") }
             .flatMap { Int($0.trimmingCharacters(in: .whitespaces).dropFirst(name.count + 1)) }

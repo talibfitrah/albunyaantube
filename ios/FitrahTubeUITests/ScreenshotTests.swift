@@ -259,9 +259,11 @@ final class ScreenshotTests: XCTestCase {
             let playPause = app.buttons["player.mini.playPause"]
             XCTAssertTrue(app.buttons["player.mini.close"].exists && playPause.waitForExistence(timeout: 5),
                           "mini \(locale.key): ✕ or play/pause missing")
-            // The 2 s fixture plays to its end (nothing playing); a rebuilt player would start again from 0.
-            XCTAssertTrue(waitUntil { (probe.value as? String)?.hasSuffix("playing=0") == true },
-                          "mini \(locale.key): the fixture never ended")
+            // The 2 s fixture plays to its end (nothing playing, its clock at 2 s); a rebuilt player would start again from 0.
+            XCTAssertTrue(waitUntil {
+                let value = probe.value as? String ?? ""
+                return MiniPlayerChecks.field("playing", in: value) == 0 && (MiniPlayerChecks.field("time", in: value) ?? 0) >= 2
+            }, "mini \(locale.key): the fixture never ended")
             let before = probe.value as? String ?? ""
             notes.append("\(locale.key): play/pause label=\(playPause.label.debugDescription)")
             // No strip above the video: its top is the layer's, the safe-area top, where the tab's navigation bar starts.
