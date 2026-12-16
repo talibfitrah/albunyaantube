@@ -589,7 +589,7 @@ class MiniPlayerShellTest {
         onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-7")) }
         playerShown()
         val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
-        eventually(timeoutMs = 10_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 2_000 }) }
+        eventually(timeoutMs = 15_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 6_000 }) }
         onShell { nowPlaying.minimize() }
         val before = onShell { player.currentPosition }
         leaveTheApp()
@@ -599,9 +599,17 @@ class MiniPlayerShellTest {
                 assertEquals(NowPlaying.Mode.EXPANDED, nowPlaying.state.value.mode) // the video, not the tabs
                 onShell { shell -> assertEquals(View.GONE, shell.requireView().findViewById<View>(R.id.mainBottomNav).visibility) }
             }
-            val playing = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
-            // Plays on from where it was, not from the start: a tablet's activity is rebuilt for the window.
-            eventually(timeoutMs = 10_000) { assertTrue(onShell { playing.isPlaying && playing.currentPosition > before }) }
+            // Plays on from where it was, not from the start: a tablet's activity is rebuilt for the window. Whichever
+            // player is current, for 4 s it never shows a position before the one it left at (a restart would).
+            fun playingAt() = runCatching { // mid-rebuild there is no player view yet
+                onPlayer { (it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer?)?.takeIf { p -> p.isPlaying }?.currentPosition }
+            }.getOrNull()
+            repeat(40) {
+                val position = playingAt()
+                if (position != null) assertTrue("restarted at $position, was at $before", position >= before)
+                SystemClock.sleep(100)
+            }
+            eventually(timeoutMs = 10_000) { assertTrue((playingAt() ?: 0) > before) }
         } finally {
             scenario!!.onActivity { it.moveTaskToBack(true) }
         }

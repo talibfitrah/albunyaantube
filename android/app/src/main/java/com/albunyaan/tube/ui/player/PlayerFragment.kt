@@ -460,6 +460,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        savedInstanceState?.getString(STATE_RESUME_STREAM)?.let {
+            pendingResumeStreamId = it
+            pendingResumePositionMs = savedInstanceState.getLong(STATE_RESUME_POSITION).takeIf { ms -> ms > 0L }
+            pendingResumePlayWhenReady = savedInstanceState.getBoolean(STATE_RESUME_PLAY)
+        }
         // Use MenuProvider API instead of deprecated setHasOptionsMenu(true)
         requireActivity().addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
         val binding = FragmentPlayerBinding.bind(view).also { binding = it }
@@ -2531,6 +2536,15 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     private fun currentHasMuxedFallback(): Boolean =
         hasMuxedFallback((viewModel.state.value.streamState as? StreamState.Ready)?.selection?.resolved)
+
+    /** A rebuilt activity (a tablet's floating window crosses sw600dp; process death) resumes the video where it was. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val player = player ?: return
+        outState.putString(STATE_RESUME_STREAM, preparedStreamKey?.first ?: return)
+        outState.putLong(STATE_RESUME_POSITION, player.currentPosition)
+        outState.putBoolean(STATE_RESUME_PLAY, player.playWhenReady)
+    }
 
     /** Save where to resume and drop the prepared-source state so the next prepare rebuilds. */
     private fun captureResumeAndResetPrepared(streamId: String, resumePosition: Long, playWhenReady: Boolean) {
@@ -4668,6 +4682,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         /** Nav arg: id of a completed download to play from its local file (see [PlayerViewModel.loadDownload]). */
         const val ARG_DOWNLOAD_ID = "downloadId"
+        private const val STATE_RESUME_STREAM = "resumeStream"
+        private const val STATE_RESUME_POSITION = "resumePosition"
+        private const val STATE_RESUME_PLAY = "resumePlay"
 
         /** Nav args of a live play: the live heartbeat and recovery ([ARG_LIVE_CHANNEL_ID], [ARG_LIVE_LINK]) and the
          * report bucket ([ARG_CONTENT_SUBTYPE], LIVESTREAM from a channel's Live tab). */
