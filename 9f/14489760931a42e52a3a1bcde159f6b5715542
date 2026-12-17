@@ -1,0 +1,23 @@
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_85f51f07df09b6::t_5d69b59e5640b0 583-585,587-592
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_85f51f07df09b6::t_9abcf6a4e9a36b 464,467,996,2291,2313-2316
+ios/FitrahTube/Features/Player/PlayerScreen.swift
+  s_85f51f07df09b6::t_99d540caae1ee3 31-32,98,625,627-628,659-662
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f14489760931a42e52a3a1bcde159f6b5715542",
+  "prompts": {},
+  "sessions": {
+    "s_85f51f07df09b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b70bfad-e205-4957-ac10-3d1423b8cda9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
