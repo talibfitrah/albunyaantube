@@ -651,6 +651,7 @@ class MiniPlayerShellTest {
     /** Closing the floating window stops the video, as on YouTube: no sound plays on with nothing on screen. */
     @Test
     fun closingTheFloatingWindowStopsTheVideo() {
+        assumeTrue("the dismiss target is found from the window metrics, Android 11+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         val file = silenceFile(InstrumentationRegistry.getInstrumentation().targetContext)
         TestDownloadModule.fakeRepository.emit(
             listOf(DownloadEntry(DownloadRequest("download-10", "Saved", "lecture_10", audioOnly = false), DownloadStatus.COMPLETED, 100, filePath = file.absolutePath))
