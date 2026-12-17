@@ -578,23 +578,19 @@ class MiniPlayerShellTest {
     /** Offline, the banner runs across the top: a mini window in a top corner sits below it, its ✕ uncovered. */
     @Test
     fun aTopCornerMiniSitsBelowTheOfflineBanner() {
-        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
         launchAndOpen()
         onShell { nowPlaying.minimize() }
+        // The banner as the offline state shows it (the network itself is not this test's).
+        onShell { it.requireView().findViewById<View>(R.id.offlineBanner).visibility = View.VISIBLE }
+        eventually { onShell { assertTrue(it.requireView().findViewById<View>(R.id.offlineBanner).height > 0) } }
         dragMini(toX = 0.15f, toY = 0.15f, ms = 1_000)
-        eventually { assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner) }
-        try {
-            shell.executeShellCommand("cmd connectivity airplane-mode enable").close()
-            eventually(timeoutMs = 15_000) {
-                onShell { s ->
-                    val banner = s.requireView().findViewById<View>(R.id.offlineBanner)
-                    val overlay = s.requireView().findViewById<View>(R.id.playerOverlay)
-                    assertEquals(View.VISIBLE, banner.visibility)
-                    assertTrue("mini at ${overlay.top} under the banner ending at ${banner.bottom}", overlay.top >= banner.bottom)
-                }
+        eventually {
+            assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner)
+            onShell { s ->
+                val banner = s.requireView().findViewById<View>(R.id.offlineBanner)
+                val overlay = s.requireView().findViewById<View>(R.id.playerOverlay)
+                assertTrue("mini at ${overlay.top} under the banner ending at ${banner.bottom}", overlay.top >= banner.bottom)
             }
-        } finally {
-            shell.executeShellCommand("cmd connectivity airplane-mode disable").close()
         }
     }
 

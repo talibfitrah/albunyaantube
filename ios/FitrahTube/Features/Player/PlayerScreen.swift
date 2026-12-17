@@ -28,6 +28,8 @@ struct PlayerScreen: View {
     @State private var userExitedFullscreen = false
     /// The fullscreen button (`fullscreenEnterButton`), until an exit or a turn back to portrait.
     @State private var userEnteredFullscreen = false
+    /// The fullscreen button turned an upright iPhone sideways for a landscape video (`turnBackUpright` undoes it).
+    @State private var buttonTurnedSideways = false
     /// Same flag name Android uses (`PlayerFragment.kt:3473-3484`).
     @AppStorage("fullscreen_zoom_hint_shown") private var zoomHintShown = false
     /// Phase 3 Task 5 (reconciliation note 3): the per-open `offlineAllowed` answer — nil until
@@ -93,7 +95,7 @@ struct PlayerScreen: View {
         .onChange(of: minimized) { _, mini in if mini { turnBackUpright(); userEnteredFullscreen = false } }
         // Reconciliation note 3: rotating out of the fullscreen orientation re-arms the auto-enter.
         .onChange(of: verticalSizeClass) { _, new in
-            if new != .compact { userExitedFullscreen = false; userEnteredFullscreen = false }
+            if new != .compact { userExitedFullscreen = false; userEnteredFullscreen = false; buttonTurnedSideways = false }
         }
         .onChange(of: fullscreen, initial: true) { _, isFS in
             guard isFS, !zoomHintShown else { return }
@@ -620,12 +622,10 @@ struct PlayerScreen: View {
         userEnteredFullscreen = false
     }
 
-    /// The fullscreen button turned an upright iPhone sideways: back upright, unless the phone is held sideways.
+    /// Undoes the fullscreen button's turn sideways, unless the phone is held sideways.
     private func turnBackUpright() {
-        if userEnteredFullscreen, widthClass == .compact, verticalSizeClass == .compact,
-           !UIDevice.current.orientation.isLandscape {
-            OrientationLock.request(.portrait)
-        }
+        if buttonTurnedSideways, !UIDevice.current.orientation.isLandscape { OrientationLock.request(.portrait) }
+        buttonTurnedSideways = false
     }
 
     /// AVKit's top-start buttons: their glass shape's height, and its inset from the video's corner (measured 2026-12-15).
@@ -656,7 +656,10 @@ struct PlayerScreen: View {
         Button {
             userExitedFullscreen = false
             userEnteredFullscreen = true
-            if widthClass == .compact, !model.videoIsPortrait { OrientationLock.request(.landscape) }
+            if widthClass == .compact, !model.videoIsPortrait {
+                OrientationLock.request(.landscape)
+                buttonTurnedSideways = true
+            }
         } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .foregroundStyle(.white)

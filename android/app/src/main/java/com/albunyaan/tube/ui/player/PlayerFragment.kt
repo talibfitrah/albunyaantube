@@ -461,10 +461,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        viewModel.resumeAfterRebuild?.let { (stream, position, play, floating) ->
+        viewModel.resumeAfterRebuild?.let { (stream, position, play, wasFloating) ->
             // The floating window ended in the rebuild, which brings no picture-in-picture callback: expanded or
             // closed, told apart only by the window focus ([playOnFocus]).
-            val windowEnded = floating && !requireActivity().isInPictureInPictureMode
+            val windowEnded = wasFloating && !requireActivity().isInPictureInPictureMode
             playOnFocus = play && windowEnded
             pendingResumeStreamId = stream
             pendingResumePositionMs = position.takeIf { it > 0L }
@@ -993,7 +993,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         if (activity?.isChangingConfigurations == true) {
             viewModel.resumeAfterRebuild = player?.let { p ->
                 preparedStreamKey?.first?.let {
-                    PlayerViewModel.RebuildResume(it, p.currentPosition, p.playWhenReady, activity?.isInPictureInPictureMode == true)
+                    PlayerViewModel.RebuildResume(it, p.currentPosition, p.playWhenReady, floating)
                 }
             }
         }
@@ -2288,6 +2288,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * window, should the activity be recreated there (MainActivity's configChanges leave out smallestScreenSize).
      */
     private fun fitPictureInPicture(isInPictureInPictureMode: Boolean) {
+        floating = isInPictureInPictureMode
         binding?.let {
             val controls = !isInPictureInPictureMode && !isMini // the floating window takes no tap
             it.playerView.useController = controls
@@ -2308,6 +2309,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
         }
     }
+
+    /** This view shows the floating window. Its own record: before Android 11 the activity asks the system live, and a
+     *  screen being rebuilt is no longer reported floating ([onDestroyView]). */
+    private var floating = false
 
     /** [onPictureInPictureModeChanged] turned fullscreen on for the floating window. */
     private var fullscreenForPip = false
