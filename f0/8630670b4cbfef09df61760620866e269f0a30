@@ -1,0 +1,27 @@
+android/app/src/androidTest/java/com/albunyaan/tube/ui/MiniPlayerShellTest.kt
+  s_85f51f07df09b6::t_b979464bad880c 5,104,110,114-117,598,638,659-665,688,1094-1105
+android/app/src/androidTest/java/com/albunyaan/tube/ui/OwnScreensNotLeavingTest.kt
+  s_85f51f07df09b6::t_670156c243ae97 9-11,32-33,36,40,49,61-71
+android/app/src/main/java/com/albunyaan/tube/ui/MainActivity.kt
+  s_85f51f07df09b6::t_dda94adf804084 326
+android/app/src/main/java/com/albunyaan/tube/ui/player/PlayerFragment.kt
+  s_85f51f07df09b6::t_ec39fbb4501fd1 467
+ios/FitrahTube/Features/Player/PlayerScreen.swift
+  s_85f51f07df09b6::t_fdc8d9df6f10a7 92-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f08630670b4cbfef09df61760620866e269f0a30",
+  "prompts": {},
+  "sessions": {
+    "s_85f51f07df09b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b70bfad-e205-4957-ac10-3d1423b8cda9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
