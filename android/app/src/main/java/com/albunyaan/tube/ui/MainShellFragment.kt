@@ -128,7 +128,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
                 networkMonitor.isOnline.collect { online ->
                     offlineBanner?.visibility = if (online) View.GONE else View.VISIBLE
                     // A mini window in a top corner sits below the banner.
-                    if (nowPlaying.state.value.mode == NowPlaying.Mode.MINIMIZED) offlineBanner?.post { layOutPlayer(NowPlaying.Mode.MINIMIZED) }
+                    if (nowPlaying.state.value.mode == NowPlaying.Mode.MINIMIZED) offlineBanner?.post { layOutPlayer(nowPlaying.state.value.mode) }
                 }
             }
         }
