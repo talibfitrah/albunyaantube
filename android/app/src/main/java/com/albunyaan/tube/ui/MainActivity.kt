@@ -323,7 +323,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * Before Android 12 the leave hint also comes for a screen the app opens itself (a share sheet, Google's consent, whose
      * PendingIntent takes no flags): that is not the user leaving, so the video does not float. Android 12+ floats only on
-     * the system's Home (checked on Android 16).
+     * the system's Home, not for a screen the app opens, opaque or not (checked on Android 14 and 16).
      */
     @VisibleForTesting
     internal var openingOwnScreen = false

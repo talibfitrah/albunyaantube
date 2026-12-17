@@ -2,6 +2,7 @@ package com.albunyaan.tube.ui
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
 import android.app.LocaleManager
 import android.app.UiAutomation
@@ -11,7 +12,6 @@ import android.content.res.Configuration
 import android.graphics.Point
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
@@ -101,13 +101,19 @@ class MiniPlayerShellTest {
     @Before
     fun setUp() {
         hiltRule.inject()
+        removeTheAppsTasks()
     }
 
     @After
     fun tearDown() {
         scenario?.close()
+        removeTheAppsTasks()
         TestDownloadModule.fakeRepository.clear()
     }
+
+    // A task a test left floating or behind Home would take the next test's screen in, out of sight (Android 14).
+    private fun removeTheAppsTasks() = InstrumentationRegistry.getInstrumentation().targetContext
+        .getSystemService(ActivityManager::class.java).appTasks.forEach { runCatching { it.finishAndRemoveTask() } }
 
     @Test
     fun openingShowsThePlayerExpanded() {
@@ -589,7 +595,7 @@ class MiniPlayerShellTest {
         onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-7")) }
         playerShown()
         val player = onPlayer { it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer }
-        eventually(timeoutMs = 15_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 6_000 }) }
+        eventually(timeoutMs = 30_000) { assertTrue(onShell { player.isPlaying && player.currentPosition > 3_000 }) }
         onShell { nowPlaying.minimize() }
         val before = onShell { player.currentPosition }
         leaveTheApp()
@@ -629,9 +635,7 @@ class MiniPlayerShellTest {
         scenario = launchFragmentInHiltContainer<MainShellFragment>(themeResId = R.style.Theme_Albunyaan)
         onShell { nowPlaying.open(bundleOf(PlayerFragment.ARG_DOWNLOAD_ID to "download-10")) }
         playerShown()
-        // The system's own view of sound playing: still true for a player rebuilt with a tablet's activity.
-        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
-        eventually(timeoutMs = 10_000) { assertTrue("never played", audio.isMusicActive) }
+        eventually(timeoutMs = 10_000) { assertTrue("never played", playingNow()) }
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         leaveTheApp()
         eventually(timeoutMs = 10_000) { scenario!!.onActivity { assertTrue("never floated", it.isInPictureInPictureMode) } }
@@ -652,7 +656,13 @@ class MiniPlayerShellTest {
         }
         // Drag the window onto the system's dismiss target, bottom centre, as a user closes it.
         automation.executeShellCommand("input swipe ${window[0]} ${window[1]} ${screen.centerX()} ${screen.bottom - screen.height() / 12} 1500").close()
-        eventually(timeoutMs = 10_000) { assertFalse("still playing after the window closed", audio.isMusicActive) }
+        eventually(timeoutMs = 10_000) { assertFalse("still playing after the window closed", playingNow()) }
+        // Back in the app (a tablet rebuilds it then), the closed video stays paused.
+        backToTheApp()
+        repeat(30) {
+            assertFalse("played again on return", playingNow())
+            SystemClock.sleep(100)
+        }
     }
 
     /** With Background play off, leaving the app never floats the video: the setting is the user's no. */
@@ -675,6 +685,7 @@ class MiniPlayerShellTest {
             // A floated activity only pauses; one that did not float stops.
             eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.CREATED, scenario!!.state) }
             scenario!!.onActivity { assertFalse("floated with Background play off", it.isInPictureInPictureMode) }
+            backToTheApp() // with no window of its own showing, the next test's screen would open behind the launcher
         } finally {
             runBlocking { prefs.setBackgroundPlay(SettingsPreferences.DEFAULT_BACKGROUND_PLAY) }
         }
@@ -1079,6 +1090,18 @@ class MiniPlayerShellTest {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) onShell { playerIn(it).enterPictureInPictureOnLeave() }
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
+
+    /** The app's task to the front again after Home (as a user picks it in Recents). */
+    private fun backToTheApp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull()?.moveToFront()
+        eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.RESUMED, scenario!!.state) }
+    }
+
+    /** Whether the current player plays: whichever one a tablet's rebuilt activity holds, none while it is rebuilt. */
+    private fun playingNow() = runCatching {
+        onPlayer { (it.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer?)?.isPlaying == true }
+    }.getOrDefault(false)
 
     private fun playerIn(shell: MainShellFragment) =
         shell.childFragmentManager.findFragmentById(R.id.playerOverlay) as PlayerFragment

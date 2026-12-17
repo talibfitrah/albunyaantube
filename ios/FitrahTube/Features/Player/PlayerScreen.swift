@@ -89,6 +89,8 @@ struct PlayerScreen: View {
         // The video on screen now (Up next, an advance, the saved copy), which a tap on it only expands (`Router.isPlaying`);
         // none once the queue ended (`PlayerViewModel.playingArgs`).
         .onChange(of: model.map(\.playingArgs)) { _, live in if let live { router.playingArgs = live } }
+        // Minimized from the button's fullscreen (a drag, a link): the mini window comes back upright, as the ⌄ does.
+        .onChange(of: minimized) { _, mini in if mini { turnBackUpright(); userEnteredFullscreen = false } }
         // Reconciliation note 3: rotating out of the fullscreen orientation re-arms the auto-enter.
         .onChange(of: verticalSizeClass) { _, new in
             if new != .compact { userExitedFullscreen = false; userEnteredFullscreen = false }

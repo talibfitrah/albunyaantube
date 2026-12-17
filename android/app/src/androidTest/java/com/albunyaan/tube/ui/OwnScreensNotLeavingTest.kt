@@ -2,11 +2,13 @@ package com.albunyaan.tube.ui
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.albunyaan.tube.HiltTestActivity
 import com.albunyaan.tube.util.eventually
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -27,14 +29,15 @@ class OwnScreensNotLeavingTest {
     @get:Rule
     val hiltRule = HiltAndroidRule(this)
 
-    private val chooser get() = Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "x"), null)
+    // A screen of the app's own, closed again by the test, so no other window is left behind.
+    private fun MainActivity.own() = Intent(this, HiltTestActivity::class.java)
 
     @Test
-    fun aScreenTheAppOpensIsItsOwn() = opens { it.startActivity(chooser) }
+    fun aScreenTheAppOpensIsItsOwn() = opens { it.startActivity(it.own()) }
 
     @Test
     fun aPendingIntentTheAppOpensIsItsOwn() = opens { activity ->
-        val pending = PendingIntent.getActivity(activity, 0, chooser, PendingIntent.FLAG_IMMUTABLE)
+        val pending = PendingIntent.getActivity(activity, 0, activity.own(), PendingIntent.FLAG_IMMUTABLE)
         @Suppress("DEPRECATION") activity.startIntentSenderForResult(pending.intentSender, 1, null, 0, 0, 0, null)
     }
 
@@ -43,7 +46,7 @@ class OwnScreensNotLeavingTest {
         hiltRule.inject()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val pending = PendingIntent.getActivity(activity, 0, chooser, PendingIntent.FLAG_IMMUTABLE).apply { cancel() }
+                val pending = PendingIntent.getActivity(activity, 0, activity.own(), PendingIntent.FLAG_IMMUTABLE).apply { cancel() }
                 runCatching { @Suppress("DEPRECATION") activity.startIntentSenderForResult(pending.intentSender, 1, null, 0, 0, 0, null) }
                 assertFalse(activity.openingOwnScreen)
             }
@@ -55,10 +58,17 @@ class OwnScreensNotLeavingTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             // Read before the main thread gets to the pause and its hint.
             scenario.onActivity { start(it); assertTrue("not marked as the app's own", it.openingOwnScreen) }
-            eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.STARTED, scenario.state) }
-            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent ${KeyEvent.KEYCODE_BACK}").close()
-            eventually(timeoutMs = 10_000) { assertEquals(Lifecycle.State.RESUMED, scenario.state) }
-            scenario.onActivity { assertFalse("still marked after coming back", it.openingOwnScreen) }
+            eventually(timeoutMs = 10_000) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    val top = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single()
+                    assertTrue(top is HiltTestActivity)
+                    top.finish()
+                }
+            }
+            eventually(timeoutMs = 10_000) {
+                assertEquals(Lifecycle.State.RESUMED, scenario.state)
+                scenario.onActivity { assertFalse("still marked after coming back", it.openingOwnScreen) }
+            }
         }
     }
 }

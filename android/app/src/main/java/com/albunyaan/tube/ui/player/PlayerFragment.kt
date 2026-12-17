@@ -464,6 +464,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             pendingResumeStreamId = stream
             pendingResumePositionMs = position.takeIf { it > 0L }
             pendingResumePlayWhenReady = play
+            userWantsToPlay = play // onStart re-applies it: a paused video stays paused
             viewModel.resumeAfterRebuild = null
         }
         // Use MenuProvider API instead of deprecated setHasOptionsMenu(true)
