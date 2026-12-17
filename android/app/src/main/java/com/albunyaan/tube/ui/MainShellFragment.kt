@@ -127,6 +127,8 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 networkMonitor.isOnline.collect { online ->
                     offlineBanner?.visibility = if (online) View.GONE else View.VISIBLE
+                    // A mini window in a top corner sits below the banner.
+                    if (nowPlaying.state.value.mode == NowPlaying.Mode.MINIMIZED) offlineBanner?.post { layOutPlayer(NowPlaying.Mode.MINIMIZED) }
                 }
             }
         }
@@ -291,7 +293,7 @@ class MainShellFragment : Fragment(R.layout.fragment_main_shell) {
             params.gravity = (if (corner.top) Gravity.TOP else Gravity.BOTTOM) or (if (corner.end) Gravity.END else Gravity.START)
             params.marginStart = if (corner.end) 0 else rail + gap
             params.marginEnd = if (corner.end) gap else 0
-            params.topMargin = if (corner.top) gap else 0
+            params.topMargin = if (corner.top) gap + (offlineBanner?.takeIf { it.visibility == View.VISIBLE }?.height ?: 0) else 0
             params.bottomMargin = if (corner.top) 0 else resources.getDimensionPixelSize(R.dimen.bottom_nav_height) + gap
             nowPlaying.setMiniClearance(params.height + gap)
         } else {

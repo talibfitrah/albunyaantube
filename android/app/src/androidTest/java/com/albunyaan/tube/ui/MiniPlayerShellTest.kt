@@ -575,6 +575,29 @@ class MiniPlayerShellTest {
         }
     }
 
+    /** Offline, the banner runs across the top: a mini window in a top corner sits below it, its ✕ uncovered. */
+    @Test
+    fun aTopCornerMiniSitsBelowTheOfflineBanner() {
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+        launchAndOpen()
+        onShell { nowPlaying.minimize() }
+        dragMini(toX = 0.15f, toY = 0.15f, ms = 1_000)
+        eventually { assertEquals(NowPlaying.MiniCorner(top = true, end = false), nowPlaying.miniCorner) }
+        try {
+            shell.executeShellCommand("cmd connectivity airplane-mode enable").close()
+            eventually(timeoutMs = 15_000) {
+                onShell { s ->
+                    val banner = s.requireView().findViewById<View>(R.id.offlineBanner)
+                    val overlay = s.requireView().findViewById<View>(R.id.playerOverlay)
+                    assertEquals(View.VISIBLE, banner.visibility)
+                    assertTrue("mini at ${overlay.top} under the banner ending at ${banner.bottom}", overlay.top >= banner.bottom)
+                }
+            }
+        } finally {
+            shell.executeShellCommand("cmd connectivity airplane-mode disable").close()
+        }
+    }
+
     @Test
     fun throwingTheMiniWindowOffTheSideClosesIt() {
         launchAndOpen()
@@ -620,6 +643,10 @@ class MiniPlayerShellTest {
                 SystemClock.sleep(100)
             }
             eventually(timeoutMs = 10_000) { assertTrue((playingAt() ?: 0) > before) }
+            // Expanding the window back into the app plays on from where it is (a tablet rebuilds again).
+            val floating = playingAt() ?: before
+            backToTheApp()
+            eventually(timeoutMs = 10_000) { assertTrue("stopped on expand", (playingAt() ?: 0) > floating) }
         } finally {
             scenario!!.onActivity { it.moveTaskToBack(true) }
         }
@@ -657,11 +684,19 @@ class MiniPlayerShellTest {
         // Drag the window onto the system's dismiss target, bottom centre, as a user closes it.
         automation.executeShellCommand("input swipe ${window[0]} ${window[1]} ${screen.centerX()} ${screen.bottom - screen.height() / 12} 1500").close()
         eventually(timeoutMs = 10_000) { assertFalse("still playing after the window closed", playingNow()) }
-        // Back in the app (a tablet rebuilds it then), the closed video stays paused.
-        backToTheApp()
+        // A tablet rebuilds the screen for the close: the rebuilt player must not start on its own either.
         repeat(30) {
-            assertFalse("played again on return", playingNow())
+            assertFalse("played on after the window closed", playingNow())
             SystemClock.sleep(100)
+        }
+        // Back in the app, a phone's closed video stays paused. A tablet's rebuilt screen cannot tell this return
+        // from an expand of the window, which plays on (PlayerFragment.playOnFocus).
+        if (!InstrumentationRegistry.getInstrumentation().targetContext.isTablet()) {
+            backToTheApp()
+            repeat(30) {
+                assertFalse("played again on return", playingNow())
+                SystemClock.sleep(100)
+            }
         }
     }
 

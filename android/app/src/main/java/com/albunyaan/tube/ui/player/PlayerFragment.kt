@@ -18,6 +18,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.view.MenuProvider
@@ -460,11 +461,15 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        viewModel.resumeAfterRebuild?.let { (stream, position, play) ->
+        viewModel.resumeAfterRebuild?.let { (stream, position, play, floating) ->
+            // The floating window ended in the rebuild, which brings no picture-in-picture callback: expanded or
+            // closed, told apart only by the window focus ([playOnFocus]).
+            val windowEnded = floating && !requireActivity().isInPictureInPictureMode
+            playOnFocus = play && windowEnded
             pendingResumeStreamId = stream
             pendingResumePositionMs = position.takeIf { it > 0L }
-            pendingResumePlayWhenReady = play
-            userWantsToPlay = play // onStart re-applies it: a paused video stays paused
+            pendingResumePlayWhenReady = play && !windowEnded
+            userWantsToPlay = play && !windowEnded // onStart re-applies it: a paused video stays paused
             viewModel.resumeAfterRebuild = null
         }
         // Use MenuProvider API instead of deprecated setHasOptionsMenu(true)
@@ -841,7 +846,31 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         castContext?.sessionManager?.addSessionManagerListener(castSessionListener, com.google.android.gms.cast.framework.CastSession::class.java)
     }
 
+    /**
+     * A floating window ended by a rebuild ([onViewCreated]): playing on is for the expand, which gives this screen the
+     * window focus. Closed, the screen is still reported resumed (Android 16 tablet) but the launcher keeps the focus.
+     */
+    private var playOnFocus = false
+    private val playOnFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (focused) playAfterExpand() }
+
+    private fun playAfterExpand() {
+        binding?.root?.viewTreeObserver?.removeOnWindowFocusChangeListener(playOnFocusListener)
+        if (!playOnFocus) return
+        playOnFocus = false
+        userWantsToPlay = true
+        if (pendingResumePlayWhenReady != null) pendingResumePlayWhenReady = true // not prepared yet
+        player?.play()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val root = binding?.root ?: return
+        if (playOnFocus) if (root.hasWindowFocus()) playAfterExpand() else root.viewTreeObserver.addOnWindowFocusChangeListener(playOnFocusListener)
+    }
+
     override fun onStop() {
+        playOnFocus = false // the window was closed: it stays paused
+        binding?.root?.viewTreeObserver?.removeOnWindowFocusChangeListener(playOnFocusListener)
         // Mark player UI as not visible - PlaybackService uses this combined with its own
         // ProcessLifecycleOwner observer to determine notification policy:
         // - Notification hidden only when: app foreground AND player UI visible
@@ -885,7 +914,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 // The floating window's fullscreen is [fitPictureInPicture]'s, whatever its shape (a square video's
                 // window reports portrait).
             } else if (requireContext().isTablet()) {
-                // A tablet's turn neither enters nor leaves fullscreen ([fullscreenIfLandscape]): its button does.
+                // A tablet's turn neither enters nor leaves fullscreen ([fullscreenIfLandscape]): its button does. A
+                // fullscreen fits the video to the new shape (a landscape zoom would crop it in portrait).
+                if (isFullscreen) updateFullscreenUi()
             } else if (isLandscape && userDismissedFullscreen) {
                 // Don't auto-enter fullscreen if user explicitly exited via button while in landscape.
                 // This prevents the "exit → orientation unlock → re-enter" loop.
@@ -960,7 +991,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     override fun onDestroyView() {
         // Rebuilt, not closed: the new view resumes the live position (the player is released below).
         if (activity?.isChangingConfigurations == true) {
-            viewModel.resumeAfterRebuild = player?.let { p -> preparedStreamKey?.first?.let { Triple(it, p.currentPosition, p.playWhenReady) } }
+            viewModel.resumeAfterRebuild = player?.let { p ->
+                preparedStreamKey?.first?.let {
+                    PlayerViewModel.RebuildResume(it, p.currentPosition, p.playWhenReady, activity?.isInPictureInPictureMode == true)
+                }
+            }
         }
         syncAutoPictureInPicture(allowed = false) // the activity keeps its params: a closed player floats nothing
         keepScreenOn(false) // The player's listener goes before its last state change (releasePlayerAsync).
