@@ -1,0 +1,19 @@
+android/app/src/main/java/com/albunyaan/tube/ui/MainShellFragment.kt
+  s_85f51f07df09b6::t_527efb136ff220 131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c34a77b73e4cacd2385f99dd014506132996313e",
+  "prompts": {},
+  "sessions": {
+    "s_85f51f07df09b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b70bfad-e205-4957-ac10-3d1423b8cda9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "farouq abou umar <farouqabouumar@farouqs-iMac.local>"
+    }
+  }
+}
